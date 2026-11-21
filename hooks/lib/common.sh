@@ -232,9 +232,22 @@ mk_msg() {
 # caller that loses leaves the directory to the winner; when the file could
 # not be made for another reason (a full disk), the rmdir removes the empty
 # directory, so it does not stand as a lock nobody holds.
+# 0.8.7 (D1): noclobber uses O_EXCL only when nothing is there; on a FIFO or
+# a link to a device it opens the existing thing (a FIFO blocks the open) and
+# reports success. So anything already at DIR/o fails the take before the
+# open, and after it the lock is held only by a regular file of the user, not
+# a link (a non-regular file that appeared in between is not ours). On a
+# failure only what this call made goes: the owner file only when it is the
+# regular file our O_EXCL open made (no -O on an odd file system), the
+# directory only by rmdir, which keeps one that holds another taker's file.
 mk_lock_take() {
   mkdir "$1" 2>/dev/null || return 1
-  ( set -o noclobber; : > "$1/o" ) 2>/dev/null && return 0
+  if [ ! -e "$1/o" ] && [ ! -L "$1/o" ] && ( set -o noclobber; : > "$1/o" ) 2>/dev/null; then
+    if [ -f "$1/o" ] && [ ! -L "$1/o" ]; then
+      [ -O "$1/o" ] && return 0
+      rm -f "$1/o" 2>/dev/null
+    fi
+  fi
   rmdir "$1" 2>/dev/null
   return 1
 }

@@ -1323,3 +1323,34 @@ EOF
   labels "$big${nl}echo x > /tmp/other-\$X"
   [ "$output" = too-large ] || { echo "plain: [$output]"; false; }
 }
+
+@test "0.8.7 A2: find in upper case, in a function body and in a case arm is rm-recursive" {
+  mk_project
+  local c
+  for c in 'FIND . -delete' 'Find . -delete -name x' '/usr/bin/FIND . -delete' \
+    'function f { find . -delete; }; f' 'f() { find . -delete; }; f' 'f(){ find . -delete; }' \
+    'case x in x) find . -delete;; esac' 'case $a in a|b) find . -delete ;; esac'; do
+    labels "$c"
+    [[ "$output" == *rm-recursive* ]] || { echo "no label: $c"; return 1; }
+  done
+  for c in 'find . -name "*.ts"' 'FIND . -print' 'function f { find . -print; }' 'echo find . -delete'; do
+    labels "$c"
+    [[ "$output" != *rm-recursive* ]] || { echo "label: $c"; return 1; }
+  done
+}
+
+@test "0.8.7: a find -exec tool word is matched in any letter case" {
+  mk_project
+  local c
+  for c in 'find . -exec Rmdir {} +' 'find . -exec RMDIR {} +' 'find . -execdir RMdir {} \;' \
+    'find / -ok /bin/Rmdir {} +' 'find . -exec UNLINK {} +' 'find . -exec SHRED {} +' \
+    'FIND . -exec Rmdir {} +' 'find . -exec R"M"dir {} +' 'find . -exec R\Mdir {} +' \
+    'find . -exec MV {} /tmp/x \;' 'find . -exec Find {} -delete \;'; do
+    labels "$c"
+    [[ "$output" == *rm-recursive* ]] || { echo "no label: $c -> [$output]"; return 1; }
+  done
+  for c in 'find . -exec Rmdirx {} +' 'find . -exec cat {} +' 'find . -exec Cat {} +'; do
+    labels "$c"
+    [[ "$output" != *rm-recursive* ]] || { echo "label: $c"; return 1; }
+  done
+}

@@ -41,6 +41,10 @@ rules (`--plugin-dir` project exemption). A permission record binds a link
 one outer call chain into a notice; the record lock's stale takeover is
 serialised and a lock owned by another user fails at once. `budget.sh` arms it with
 `MK_BUDGET_EVENT` so a timeout on Post is a reported change.
+A lock (`mk_lock_take`, `common.sh`) is a directory won by an owner file `o`
+that the take creates exclusively; since 0.8.7 an `o` that is not a regular
+file of the user (a symlink, a FIFO) is not a lock won, the take does not open
+one that is already there, and a failed take removes only what it created.
 `worktrees.sh` (leftover worktrees under `.claude/worktrees/` and `mk/*`
 branches) is sourced after `common.sh` by `session-start.sh` (`mk_wt_count`)
 and the sweep CLI (`mk_wt_list`); it is read-only and documents its statuses

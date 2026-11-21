@@ -634,6 +634,28 @@ mk_careful_strip() {
   printf '%s\n' "$1" 2>/dev/null | awk '/<</ { hd = 1 } match($0, /\\+$/) && RLENGTH % 2 == 1 { $0 = substr($0, 1, length($0) - 1); if (!hd && $0 !~ /[#'"'"']/) { buf = buf $0; next } } { print buf $0; buf = "" } END { if (buf != "") print buf }'
 }
 
+# MK_CF_FOLD -- the sed expressions that lower-case a tool name written as a
+# whole word in any letter case (mk_careful_flat), two per name: the first
+# pass folds every spelling; the second (an alternation: the first upper-case
+# letter at position 1, 2, ...) folds a spelling that still has an upper-case
+# letter, i.e. a word the first pass skipped because the match before it
+# consumed its left boundary. Built once when the library is sourced (no fork).
+_mk_cf_fold_build() {
+  local l='(^|[^[:alnum:]_.$-])' r='([^[:alnum:]_./-]|$)' pair lo up n i j cls alt pre
+  MK_CF_FOLD=()
+  for pair in rm:RM git:GIT kubectl:KUBECTL helm:HELM docker:DOCKER dotnet:DOTNET ssh:SSH scp:SCP sftp:SFTP rsync:RSYNC gh:GH find:FIND; do
+    lo="${pair%%:*}" up="${pair#*:}"; n=${#lo} cls='' alt='' i=0
+    while [ "$i" -lt "$n" ]; do
+      cls="${cls}[${up:i:1}${lo:i:1}]"
+      pre="${lo:0:i}${up:i:1}" j=$((i + 1))
+      while [ "$j" -lt "$n" ]; do pre="${pre}[${up:j:1}${lo:j:1}]" j=$((j + 1)); done
+      alt="$alt${alt:+|}$pre" i=$((i + 1))
+    done
+    MK_CF_FOLD+=(-e "s/$l$cls$r/\\1$lo\\2/g" -e "s/$l($alt)$r/\\1$lo\\3/g")
+  done
+}
+_mk_cf_fold_build
+
 # mk_careful_flat TEXT -- the flat view, in one linear sed pass (no parser).
 # The expressions, in order, with an example each:
 #   quotes, backslashes deleted     r""m 'rm' \rm      -> rm rm rm
@@ -645,10 +667,16 @@ mk_careful_strip() {
 #   rm git kubectl helm docker      RM -rf x, Git push  -> rm -rf x, git push
 #     dotnet ssh scp sftp rsync gh  (not after $: $GIT stays a variable)
 #     in any case -> lower           (the last five for lib/remote.sh)
-#     Only the leading boundary is matched, so no separator is consumed and
-#     an adjacent word (echo rm;RM) is not skipped. A longer word's prefix
-#     is lowercased too (RMDIR -> rmDIR): harmless, as every rule needs the
-#     tool word followed by a non-word character.
+#     Only a whole word: the byte before is the line start or not a
+#     letter, digit, _ . $ -; the byte after is the line end or not a
+#     letter, digit, _ . - / (MK_CF_FOLD). So /bin/RM, x;RM, RM>f, RM|x
+#     fold; GitHub/, RMDIR, Helmet, /x/Git/y, Docker-images, Find.txt keep
+#     their spelling (a path keeps its letter case). Matching the byte
+#     after consumes it, so a g pass skips a word that directly follows a
+#     folded one (RM;RM); a second pass that matches only a spelling with
+#     an upper-case letter folds those: a word it skipped in the first
+#     pass sits between two words that pass matched, so the second pass
+#     never consumes its boundary (rm RM;RM, RM RM RM -> all lower).
 #   $IFS / ${IFS}           rm${IFS}-rf${IFS}x  -> rm -rf x (a blank)
 #   ; | -> blank-padded             x;git push -f|cat   -> x ; git push -f | cat
 #   blank before < > after a word   rm>/dev/null -rf x  -> rm >/dev/null -rf x
@@ -657,23 +685,14 @@ mk_careful_strip() {
 #   blank after that &              true &git push -f   -> true & git push -f
 # Quoted prose is flattened too: those false positives are accepted
 # (README). A per-call sentinel line proves sed read to the end; exit 1
-# otherwise.
+# otherwise, and when MK_CF_FOLD is missing or empty.
 mk_careful_flat() {
   local out nl='
 ' tok="mk-sentinel-$$-$RANDOM-$RANDOM"
+  [ -n "${MK_CF_FOLD[0]+x}" ] || return 1 # no fold expressions: fail closed
   out="$(printf '%s\n%s\n' "$1" "$tok" 2>/dev/null | LC_ALL=C sed -E -e 's/["'\''\\]//g' -e 's/\$\{/$/g' -e 's/[$]IFS\}/ /g' -e 's/[$]IFS([^[:alnum:]_]|$)/ \1/g' -e 's/[$]IFS([^[:alnum:]_]|$)/ \1/g' -e 's/:-/ /g' \
     -e '/[{]/s/,/ /g' -e 's/[`(){}]/ /g' -e 's/\.[Ee][Xx][Ee]([^[:alnum:]_.-]|$)/\1/g' \
-    -e 's/(^|[^[:alnum:]_.$-])[Rr][Mm]/\1rm/g' \
-    -e 's/(^|[^[:alnum:]_.$-])[Gg][Ii][Tt]/\1git/g' \
-    -e 's/(^|[^[:alnum:]_.$-])[Kk][Uu][Bb][Ee][Cc][Tt][Ll]/\1kubectl/g' \
-    -e 's/(^|[^[:alnum:]_.$-])[Hh][Ee][Ll][Mm]/\1helm/g' \
-    -e 's/(^|[^[:alnum:]_.$-])[Dd][Oo][Cc][Kk][Ee][Rr]/\1docker/g' \
-    -e 's/(^|[^[:alnum:]_.$-])[Dd][Oo][Tt][Nn][Ee][Tt]/\1dotnet/g' \
-    -e 's/(^|[^[:alnum:]_.$-])[Ss][Ss][Hh]/\1ssh/g' \
-    -e 's/(^|[^[:alnum:]_.$-])[Ss][Cc][Pp]/\1scp/g' \
-    -e 's/(^|[^[:alnum:]_.$-])[Ss][Ff][Tt][Pp]/\1sftp/g' \
-    -e 's/(^|[^[:alnum:]_.$-])[Rr][Ss][Yy][Nn][Cc]/\1rsync/g' \
-    -e 's/(^|[^[:alnum:]_.$-])[Gg][Hh]/\1gh/g' \
+    "${MK_CF_FOLD[@]}" \
     -e 's/[;|]/ & /g' -e 's/([^0-9&<> ])([<>])/\1 \2/g' \
     -e 's/([^&<> ])&/\1 \&/g' -e 's/ &([^&>])/ \& \1/g')" || return 1
   case "$out" in *"$nl$tok") printf '%s' "${out%"$nl$tok"}" ;; *) return 1 ;; esac
@@ -769,9 +788,17 @@ _mk_cf_find() {
       return (w ~ /^\//)
     }
     { n = split($0, f, /[ \t]+/); i = 1
-      while (i <= n && (f[i] == "" || f[i] ~ /^[({!]$/ || f[i] ~ /=/ || f[i] ~ /^-/ ||
-             f[i] ~ /^(sudo|command|nohup|time|env|exec|builtin|eval|xargs|if|elif|while|until|then|do|else|coproc)$/)) i++
-      if (i > n || f[i] !~ /(^|\/)find$/) next
+      while (i <= n) {
+        w = f[i]
+        if (w == "" || w ~ /^[({!]$/ || w ~ /=/ || w ~ /^-/ ||
+            w ~ /^(sudo|command|nohup|time|env|exec|builtin|eval|xargs|if|elif|while|until|then|do|else|coproc)$/) { i++; continue }
+        # function NAME, NAME() and a case arm prefix (PATTERN) lead a body
+        if (w == "function") { i += 2; continue }
+        if (w ~ /^[A-Za-z_][A-Za-z0-9_.-]*\(\)[{]?$/ || w ~ /^[^ ]*\)$/) { i++; continue }
+        if (w == "case") { while (i <= n && f[i] !~ /\)$/) i++; i++; continue }
+        break
+      }
+      if (i > n || tolower(f[i]) !~ /(^|\/)find$/) next
       i++; rt = 0; any = 0; inx = 0; hit = 0; flt = 0; ex = 0; pr = ""; dep = 0; ng = 0
       for (; i <= n; i++) {
         w = f[i]; if (w == "") continue
@@ -782,7 +809,7 @@ _mk_cf_find() {
         }
         if (ex) {
           if (w ~ /^(\\?;|\\|\+|MKFSEMI)$/) ex = 0
-          else if (!flt && (w == "-delete" || w ~ /(^|\/)(rm|unlink|rmdir|shred|find|mv)$/)) hit = 1
+          else if (!flt && (w == "-delete" || tolower(w) ~ /(^|\/)(rm|unlink|rmdir|shred|find|mv)$/)) hit = 1
           pr = w; continue
         }
         if (w ~ /^-(exec|execdir|ok|okdir)$/) ex = 1
@@ -820,7 +847,7 @@ mk_careful_builtin() {
   esac
   # Only segments naming a tool (or holding a word the shell computes) can
   # match a segment rule; drop the rest and duplicates once, not per rule.
-  segs="$(printf '%s\n' "$all" 2>/dev/null | awk -v s="$tok" '/git|rm|kubectl|helm|docker|dotnet|find|[$*?]|\[/ && !seen[$0]++ { print } END { print s }')"
+  segs="$(printf '%s\n' "$all" 2>/dev/null | awk -v s="$tok" '/git|rm|kubectl|helm|docker|dotnet|[Ff][Ii][Nn][Dd]|[$*?]|\[/ && !seen[$0]++ { print } END { print s }')"
   case "$segs" in
     "$tok") segs="" ;;
     *"$nl$tok") segs="${segs%"$nl$tok"}" ;;
@@ -875,7 +902,7 @@ $rmsegs
 EOF
   fs="$segs"
   case "$1" in
-    *find*)
+    *[Ff][Ii][Nn][Dd]*)
       # The escaped or quoted ; ( ) of a find expression become tokens
       # (MKFSEMI, MKFLP, MKFRP) before the split.
       # shellcheck disable=SC2016  # sed programs, not expansions

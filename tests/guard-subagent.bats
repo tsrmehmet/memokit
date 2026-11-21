@@ -187,6 +187,8 @@ FLIP085=(
   mv\ a\ ~
   $'mv a \\\n$PWD'
   2\>/dev/null\ mv\ a\ \$PWD
+  # 0.8.7 Task 10b fix round 2: a cd passes only after a line start ; && || (.
+  'if cd src && rm -rf build; then :; fi'
 )
 sub_allowed_085() { # CMD
   local f want=allow
@@ -390,7 +392,7 @@ EOF")"
 @test "subagent: everyday removals stay allowed" {
   mk_project "$SRCFG"
   for c in 'cd src && rm -rf build' 'rm -rf build dist' 'rm -rf src/build' 'rm -rf "${PWD}/build"' 'rm -rf $PWD/build' \
-    'eval "$(direnv export bash)"' 'env FOO=1 npm test' 'cp a "$PWD/b"' "find . -name '*.pyc' -delete" \
+    'env FOO=1 npm test' 'cp a "$PWD/b"' "find . -name '*.pyc' -delete" \
     "find . -name node_modules -prune -exec rm -rf {} +" 'find build -delete' 'find src -exec rm -rf {} +' \
     'find . -type f -name x -delete' 'find . -print' 'echo $PWD' 'cd $OLDPWD' 'mv a.txt b.txt' 'mv a .' \
     'rm -rf "$(pwd)/build"' 'cd src && mv a b' 'rm -rf `pwd`/build' \
@@ -398,6 +400,8 @@ EOF")"
     'mv a $PWD' 'mv a.txt $PWD/' 'mv a "${PWD}/"' 'mv a "$(pwd)"' 'find . -exec echo {} +' 'rm -rf $PWD/../sibling'; do
     sub_allowed_085 "$c"
   done
+  # 0.8.7 Task 10c: eval runs the text of a substitution, a command built at run time.
+  sub_denied_with 'the command name is built at run time' 'eval "$(direnv export bash)"'
 }
 @test "subagent: find terminators and groups, flat parts of an ancestor, mv -t" {
   mk_project "$SRCFG"
@@ -818,10 +822,10 @@ lane_write() { # CWD PATH
   if [ -x /usr/bin/git ]; then
     for c in '/usr/bin/g?t commit -m x' '/usr/*/git push' '/u*/b*/git commit -m x'; do sub_denied_with 'may NOT' "$c"; done
   fi
-  # a glob command word that matches nothing is judged literally
+  # a glob command word that matches nothing is not denied by the git rules;
+  # 0.8.7 Task 10c denies it as a command name built at run time
   for c in "$d/nomatch/g?t commit -m x" "$d/bin/zz* push"; do
-    run_hook guard-subagent-authority.sh "$(bash_payload "$c" agent-1)"
-    [ "$(decision)" = "allow" ] || { echo "denied: $c: $(reason)"; false; }
+    sub_denied_with 'the command name is built at run time' "$c"
   done
   # a glob cd target into <root>/.claude is a base
   sub_denied_with 'may NOT change Claude Code settings' 'cd .cl*de && echo x > settings.json'
@@ -1580,9 +1584,13 @@ bash hooks/session-start.sh'; do
   done
   for c in 'cat hooks/session-start.sh' 'grep -n snapshot hooks/session-start.sh' \
     'grep -n x hooks/session-start.sh | head -5' 'wc -l hooks/session-start.sh' 'head -40 hooks/session-start.sh' \
-    'bash $ROOT/scripts/start.sh' 'sh ${APP}/start.sh --port 3000' './start.sh'; do
+    './start.sh'; do
     run_hook guard-subagent-authority.sh "$(bash_payload "$c" agent-1)"
     [ "$(decision)" = "allow" ] || { echo "denied: $c: $(reason)"; false; }
+  done
+  # 0.8.7 Task 10c: a script that a shell runs from a path built at run time.
+  for c in 'bash $ROOT/scripts/start.sh' 'sh ${APP}/start.sh --port 3000'; do
+    sub_denied_with 'the command name is built at run time' "$c"
   done
 }
 # Final review (item 4): text only, no filesystem resolution (copies of
@@ -1602,13 +1610,18 @@ bash hooks/session-start.sh'; do
     'bash x/*t.sh' 'bash hooks/*-start.sh'; do
     sub_denied_with 'session-start hook' "$c"
   done
-  for c in 'bash $ROOT/scripts/start.sh' 'bash $P/hooks/build.sh' '[ -x $F ] && ls *' 'cp x $OUT' \
-    'for f in $SRC/*.cs; do echo $f; done' 'cp {} $D/' 'bash ${APP}/*.py' 'bash x/*start.shx' \
-    'echo $(date) > out.txt' 'echo $((1 + 2)) $(ls (x))' 'bash $(dirname $0)/build.sh' 'bash scripts/start.sh' \
-    'chmod +x scripts/*.sh' 'cp src/*.sh dist/' 'rm -f build/*.sh' 'tar czf out.tgz *.sh' \
-    'for f in tests/*.sh; do bash -n $f; done' 'bash $DIR/$name.sh' 'bash scripts/${n}.sh'; do
+  for c in '[ -x $F ] && ls *' 'cp x $OUT' \
+    'for f in $SRC/*.cs; do echo $f; done' 'cp {} $D/' \
+    'echo $(date) > out.txt' 'echo $((1 + 2)) $(ls (x))' 'bash scripts/start.sh' \
+    'chmod +x scripts/*.sh' 'cp src/*.sh dist/' 'rm -f build/*.sh' 'tar czf out.tgz *.sh'; do
     run_hook guard-subagent-authority.sh "$(bash_payload "$c" agent-1)"
     [ "$(decision)" = "allow" ] || { echo "denied: $c: $(reason)"; false; }
+  done
+  # 0.8.7 Task 10c: in the simple command of a shell every word is a command
+  # position, so a script path built at run time is denied.
+  for c in 'bash $ROOT/scripts/start.sh' 'bash $P/hooks/build.sh' 'bash ${APP}/*.py' 'bash x/*start.shx' \
+    'bash $(dirname $0)/build.sh' 'for f in tests/*.sh; do bash -n $f; done' 'bash $DIR/$name.sh' 'bash scripts/${n}.sh'; do
+    sub_denied_with 'the command name is built at run time' "$c"
   done
 }
 # M3: an unreadable snapshot names itself, not .claude/memokit.json.
@@ -2168,6 +2181,36 @@ teardown() {
   [ -z "$bad" ] || { echo "$bad"; false; }
 }
 
+# 0.8.7 A4: a tr, sort or grep that fails (exit 1, or exit 0 printing nothing)
+# on every call must not turn a denied command into an allowed one.
+@test "subagent: a failing tr, sort or grep denies, it does not allow (0.8.7 A4)" {
+  mk_plugins
+  ln -s "$PROJ/.claude/memokit.json" "$PROJ/src/m.json"
+  local stub="$BATS_TEST_TMPDIR/stub" tool body c bad=""
+  # shellcheck disable=SC2016  # commands for the guard, not expansions
+  local cmds=('mv $(pwd) /tmp/x' 'find $PWD -delete' 'echo x > $PWD/src/m.json' 'echo x > .claude/settings.json'
+    'rm -rf ../x' 'git commit -m x' 'cat .claude/memokit.json > /tmp/x; echo y > .claude/memokit.json'
+    'bash hooks/session-start.sh' 'bash ~/x/memokit-window.sh'
+    'echo "MKPIPERC0 0 0" > .claude/settings.json; echo MKPIPERC0 0 0 0 > $PWD/src/m.json')
+  for c in "${cmds[@]}"; do
+    sub_cmd "$c"
+    [ "$(decision)" = deny ] || { echo "without a stub, allowed: $c"; false; }
+  done
+  mkdir -p "$stub"
+  for tool in tr sort grep; do
+    for body in 'cat >/dev/null; exit 1' 'cat >/dev/null; exit 0'; do
+      printf '#!/bin/bash\n%s\n' "$body" > "$stub/$tool"
+      chmod +x "$stub/$tool"
+      for c in "${cmds[@]}"; do
+        run env PATH="$stub:$PATH" "$MK_BASH" -c 'printf "%s" "$2" | "$0" "$1"' "$MK_BASH" "$HOOKS/guard-subagent-authority.sh" "$(bash_payload "$c" agent-1)"
+        [ "$(decision)" = deny ] || bad="$bad|$tool '$body' allowed: $c"
+      done
+      rm -f "$stub/$tool"
+    done
+  done
+  [ -z "$bad" ] || { printf '%s\n' "$bad" | tr '|' '\n'; false; }
+}
+
 # Fix round 2 (re-review of Task 3).
 @test "subagent: every leading redirection spelling is skipped before the command word" {
   mk_project "$SRCFG"
@@ -2271,7 +2314,7 @@ teardown() {
     sub_denied_with 'configuration' "$c"
   done
   for c in 'cmd | mv a b' 'echo x | tee f' "echo '>' | cat" 'mv a b >| log' \
-    'cd src && rm -rf build' 'rm -rf build dist' 'eval "$(direnv export bash)"' 'env FOO=1 npm test' 'cp a "$PWD/b"' \
+    'cd src && rm -rf build' 'rm -rf build dist' 'env FOO=1 npm test' 'cp a "$PWD/b"' \
     "find . -name '*.pyc' -delete" 'find . -name node_modules -prune -exec rm -rf {} +' 'echo x > "src/my dir/a.txt"'; do
     sub_allowed_085 "$c" || bad="$bad|denied: $c"
   done
@@ -2313,6 +2356,29 @@ teardown() {
     [ "$(decision)" = "deny" ] || bad="$bad|allowed: $c"
   done
   [ -z "$bad" ] || { echo "$bad"; false; }
+}
+@test "0.8.7 A3: a nameref bound to PWD by for or select fails closed" {
+  mk_plugins
+  local c
+  ln -s "$PLUG/hooks/guard-edit.sh" "$PROJ/src/l.sh"
+  for c in 'declare -n r; for r in PWD; do r=$PWD/src; done; echo x > $PWD/l.sh' \
+    'typeset -n r; for r in OLDPWD; do :; done; echo x > $PWD/l.sh' \
+    'local -n r; select r in PWD; do break; done; echo x > $PWD/l.sh' \
+    'declare -n r; for r in a PWD b; do :; done; echo x > $PWD/l.sh' \
+    $'declare -n r\nset -- PWD\nfor r; do r=/x; done\necho x > $PWD/l.sh' \
+    $'declare -n r=x\necho $PWD' $'declare \\\n-n r=x; echo x > $PWD/l.sh' 'echo $PWD; declare -n r=x' \
+    'declare -n r; for r in "PWD"; do :; done; echo x > $PWD/l.sh' \
+    "declare -n r; for r in 'PWD'; do :; done; echo x > \$PWD/l.sh" \
+    'declare -n r; select r in OLDPWD; do break; done; echo x > $PWD/l.sh' \
+    'for PWD in /tmp; do echo x > $PWD/l.sh; done' 'select OLDPWD in /tmp; do break; done; echo x > $PWD/l.sh' \
+    'for ((PWD=1; PWD<2; PWD++)); do :; done; echo x > $PWD/l.sh'; do
+    sub_cmd "$c"; [ "$(decision)" = deny ] || { echo "allowed: $c"; return 1; }
+  done
+  for c in 'for f in src/a src/b; do echo x > $PWD/src/$f.txt; done' 'for f in a b; do echo $PWD; done' \
+    'for f in a b; do echo x > $PWD/src/$f; done' \
+    $'local err\nsudo -n true\necho x > $PWD/src/a.txt' $'local a\ngrep -n x f\necho x > $PWD/src/a.txt'; do
+    sub_cmd "$c"; [ "$(decision)" != deny ] || { echo "denied: $c: $(reason)"; return 1; }
+  done
 }
 
 # Task 3 carry: blank quoted redirect targets, redirects inside skip regions.
@@ -2423,4 +2489,57 @@ teardown() {
   for c in 'echo x > ~/lnk.json' 'cp a -t~/lnk.json'; do
     sub_denied_with 'may NOT change Claude Code settings' "$c"
   done
+}
+
+# 0.8.7 5b: the two non-ASCII code points that a case-insensitive file system
+# folds to an ASCII letter (U+212A -> k, U+017F -> s).
+@test "0.8.7: a letter that folds to ASCII on a case-insensitive file system is denied for a subagent" {
+  mk_project "$SRCFG"
+  local K=$'\xe2\x84\xaa' S=$'\xc5\xbf' c
+  for c in "bash memo${K}it-window.sh" "bash hooks/${S}ession-start.sh" "echo ${K}" "cat 'a${S}b'" "rm -rf .c${K}aude"; do
+    sub_cmd "$c"; [ "$(decision)" = deny ] || { echo "allowed: $c"; return 1; }
+    [[ "$(reason)" == *U+212A* ]] || { echo "wrong reason: $c -- $(reason)"; return 1; }
+  done
+  # other non-ASCII text stays allowed (Turkish letters, an em dash)
+  for c in 'echo "İşlem tamam — şğüöçı"' 'git log --grep="düzeltme"'; do
+    sub_cmd "$c"; [ "$(decision)" != deny ] || { echo "denied: $c -- $(reason)"; return 1; }
+  done
+}
+
+@test "0.8.7: the folding letters are denied in a subagent file path, not for the main session" {
+  mk_project "$SRCFG"
+  local K=$'\xe2\x84\xaa' S=$'\xc5\xbf' t
+  for t in Write Edit NotebookEdit; do
+    run_hook guard-subagent-authority.sh "$(jq -nc --arg p "$PROJ/src/a${S}b.cs" --arg cwd "$PROJ" --arg t "$t" '{tool_name:$t,tool_input:{file_path:$p},cwd:$cwd,agent_id:"a1"}')"
+    [ "$(decision)" = deny ] || { echo "allowed: $t"; return 1; }
+    [[ "$(reason)" == *U+017F* ]] || { echo "wrong reason: $t"; return 1; }
+  done
+  run_hook guard-subagent-authority.sh "$(jq -nc --arg c "echo ${K}" --arg cwd "$PROJ" '{tool_name:"Bash",tool_input:{command:$c},cwd:$cwd}')"
+  [ "$(decision)" != deny ]
+}
+
+# 0.8.7 5b fix round 1: every path field is read, the JSON escape form is seen,
+# and a letter that is only data does not deny.
+@test "0.8.7: fold letters are found in every path field, in escaped form, and not in file content" {
+  mk_project "$SRCFG"
+  local K=$'\xe2\x84\xaa' S=$'\xc5\xbf' t p
+  # a decoy command field must not hide the real path
+  run_hook guard-subagent-authority.sh "$(jq -nc --arg p "$PROJ/src/a${S}b.cs" --arg cwd "$PROJ" '{tool_name:"Write",tool_input:{command:"x",file_path:$p},cwd:$cwd,agent_id:"a1"}')"
+  [ "$(decision)" = deny ] || { echo "decoy allowed"; return 1; }
+  # NotebookEdit with its real field, MultiEdit
+  run_hook guard-subagent-authority.sh "$(jq -nc --arg p "$PROJ/src/n${K}.ipynb" --arg cwd "$PROJ" '{tool_name:"NotebookEdit",tool_input:{notebook_path:$p},cwd:$cwd,agent_id:"a1"}')"
+  [ "$(decision)" = deny ] || { echo "notebook_path allowed"; return 1; }
+  run_hook guard-subagent-authority.sh "$(jq -nc --arg p "$PROJ/src/m${S}.cs" --arg cwd "$PROJ" '{tool_name:"MultiEdit",tool_input:{file_path:$p,edits:[]},cwd:$cwd,agent_id:"a1"}')"
+  [ "$(decision)" = deny ] || { echo "MultiEdit allowed"; return 1; }
+  # escaped form: the JSON text holds six characters, not the raw letter
+  for p in 'K' 'K' 'ſ' 'ſ'; do
+    run_hook guard-subagent-authority.sh "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo $p\"},\"cwd\":\"$PROJ\",\"agent_id\":\"a1\"}"
+    [ "$(decision)" = deny ] || { echo "escape allowed: $p"; return 1; }
+    [[ "$(reason)" == *U+212A* ]] || { echo "wrong reason: $p"; return 1; }
+  done
+  # data only: the letter in a Write's content, or an escaped backslash then u212a
+  run_hook guard-subagent-authority.sh "$(jq -nc --arg p "$PROJ/src/new.cs" --arg c "x${K}${S}" --arg cwd "$PROJ" '{tool_name:"Write",tool_input:{file_path:$p,content:$c},cwd:$cwd,agent_id:"a1"}')"
+  [ "$(decision)" != deny ] || { echo "content denied: $(reason)"; return 1; }
+  run_hook guard-subagent-authority.sh "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo \\\\u212a\"},\"cwd\":\"$PROJ\",\"agent_id\":\"a1\"}"
+  [ "$(decision)" != deny ] || { echo "escaped backslash denied: $(reason)"; return 1; }
 }

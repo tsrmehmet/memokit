@@ -1406,3 +1406,66 @@ chain_two() {
   [ "$status" -ne 0 ]
   [ -d "$f.lock" ]
 }
+
+# 0.8.7 (D1): the owner file decides who holds the lock, so a thing already
+# standing at DIR/o (a link, a FIFO, another taker's file) is not a lock won,
+# and the take neither follows a link nor blocks on a FIFO. A take on an
+# existing directory stops at mkdir; racy_take runs it under a mkdir that
+# succeeds on one (the racy mkdir of the 0.8.6 test above), which is what
+# reaches the owner-file branch.
+# in5 CMD... -- run CMD; after 5 s it is killed with all it forked, status
+# 124. timeout(1) when there is one, else perl (on every CI runner; a macOS
+# image may lack timeout). perl runs CMD in a process group of its own and
+# kills the group, as timeout(1) does: a bare alarm kills CMD only, and the
+# subshell left blocked on a FIFO would keep run waiting for its output.
+in5() {
+  if command -v timeout >/dev/null 2>&1; then timeout 5 "$@"; return; fi
+  perl -e '
+    my $p = fork; defined $p or exit 127;
+    if (!$p) { setpgrp(0, 0); exec @ARGV or exit 127 }
+    $SIG{ALRM} = sub { kill "KILL", -$p; waitpid $p, 0; exit 124 };
+    alarm 5; waitpid $p, 0;
+    exit(($? & 127) ? 128 + ($? & 127) : $? >> 8)' -- "$@"
+}
+# racy_take DIR -- run mk_lock_take DIR under that mkdir, within 5 s (in5).
+racy_take() {
+  local bin="$BATS_TEST_TMPDIR/bin" real
+  real="$(command -v mkdir)"
+  "$real" -p "$bin"
+  printf '%s\n' '#!/bin/bash' "exec '$real' -p \"\$@\"" > "$bin/mkdir"
+  chmod +x "$bin/mkdir"
+  run in5 env PATH="$bin:$PATH" "$MK_BASH" -c '. "$1/lib/common.sh"; mk_lock_take "$2"' _ "$IH" "$1"
+}
+
+@test "integrity (0.8.7 D1): an owner file that is a symlink or another taker's file is not a lock won, and stays" {
+  local l="$BATS_TEST_TMPDIR/L"
+  mkdir "$l"; ln -s /dev/null "$l/o"
+  racy_take "$l"
+  [ "$status" -eq 1 ] || { echo "link to /dev/null: status $status"; false; }
+  [ -L "$l/o" ] && [ "$(readlink "$l/o")" = /dev/null ] && [ -d "$l" ]
+  # a link to a missing target: not followed (nothing made there)
+  rm -f "$l/o"; ln -s "$BATS_TEST_TMPDIR/gone" "$l/o"
+  racy_take "$l"
+  [ "$status" -eq 1 ] || { echo "dangling link: status $status"; false; }
+  [ -L "$l/o" ] && [ ! -e "$BATS_TEST_TMPDIR/gone" ] && [ ! -L "$BATS_TEST_TMPDIR/gone" ] && [ -d "$l" ]
+  # another taker's owner file: the failing take leaves it and its directory
+  rm -f "$l/o"; printf 'x\n' > "$l/o"
+  racy_take "$l"
+  [ "$status" -eq 1 ] || { echo "held: status $status"; false; }
+  [ -f "$l/o" ] && [ "$(cat "$l/o")" = x ] && [ -d "$l" ]
+}
+
+@test "integrity (0.8.7 D1): an owner file that is a FIFO is not a lock won and does not block; a clean take still wins" {
+  local l="$BATS_TEST_TMPDIR/L"
+  mkdir "$l"; mkfifo "$l/o"
+  racy_take "$l"
+  [ "$status" -eq 1 ] || { echo "fifo: status $status (124: blocked)"; false; }
+  [ -p "$l/o" ] && [ -d "$l" ]
+  # a clean directory: the take wins with a regular owner file of the user
+  rm -rf "$l"
+  racy_take "$l"
+  [ "$status" -eq 0 ] || { echo "clean: status $status"; false; }
+  [ -f "$l/o" ] && [ ! -L "$l/o" ] && [ -O "$l/o" ]
+  run "$MK_BASH" -c '. "$1/lib/common.sh"; mk_lock_drop "$2"' _ "$IH" "$l"
+  [ ! -e "$l" ]
+}

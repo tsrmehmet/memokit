@@ -767,3 +767,56 @@ mv --target-directory="${PWD}/sub" a; mv -t"${PWD}/sub" a
 printf %s\\n "$(pwd)/a" `pwd -P`/b
 EOF
 }
+
+# 0.8.7: a tool name folds to lower case only as a whole word (the next byte
+# is the line end or not a letter, digit, _ . - /), so a path component such
+# as GitHub keeps its spelling; adjacent words all fold.
+@test "0.8.7: the flat view folds a tool name only as a whole word" {
+  local in want
+  while IFS='#' read -r in want; do
+    [ -n "$in" ] || continue
+    run "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; . '$HOOKS/lib/careful.sh'; mk_careful_flat \"\$1\"" _ "$in"
+    [ "$status" -eq 0 ] || { echo "status $status: $in"; return 1; }
+    [ "$output" = "$want" ] || { printf 'in:   [%s]\ngot:  [%s]\nwant: [%s]\n' "$in" "$output" "$want"; return 1; }
+  done <<'EOF'
+GIT push -f#git push -f
+RM -rf x#rm -rf x
+/bin/RM -rf x#/bin/rm -rf x
+x;RM -rf x#x ; rm -rf x
+RM>/dev/null -rf x#rm >/dev/null -rf x
+RM|x#rm | x
+RM#rm
+rm RM;RM#rm rm ; rm
+RM RM RM#rm rm rm
+RM RM RM RM RM#rm rm rm rm rm
+RM;RM;RM;RM#rm ; rm ; rm ; rm
+GIT;GIT#git ; git
+GIT;GIT;GIT#git ; git ; git
+x RM|RM#x rm | rm
+rM Rm RM rm#rm rm rm rm
+KUBECTL HELM;DOCKER DOTNET SSH SCP SFTP RSYNC GH FIND#kubectl helm ; docker dotnet ssh scp sftp rsync gh find
+KuBeCtL KUBECTL kUBECTL kubectL#kubectl kubectl kubectl kubectl
+RM RMDIR RM#rm RMDIR rm
+GitHub/#GitHub/
+Findings#Findings
+RMDIR#RMDIR
+Helmet#Helmet
+/x/Git/y#/x/Git/y
+Docker-images#Docker-images
+Find.txt#Find.txt
+GH_TOKEN Rm_x Ssh2 Git.cfg#GH_TOKEN Rm_x Ssh2 Git.cfg
+/Users/u/Documents/GitHub/p/src/x#/Users/u/Documents/GitHub/p/src/x
+rm -rf /Users/u/Documents/GitHub/p/src/x#rm -rf /Users/u/Documents/GitHub/p/src/x
+cd /Users/u/Documents/GitHub/p&&RM -rf dist#cd /Users/u/Documents/GitHub/p &&rm -rf dist
+$RM $GIT#$RM $GIT
+EOF
+}
+
+@test "0.8.7: the flat view fails closed when the fold expressions are missing" {
+  run "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; . '$HOOKS/lib/careful.sh'; unset MK_CF_FOLD; mk_careful_flat 'RM -rf x'"
+  [ "$status" -eq 1 ] && [ -z "$output" ] || { echo "no set -u: status $status [$output]"; false; }
+  run "$MK_BASH" -c "set -u; . '$HOOKS/lib/common.sh'; . '$HOOKS/lib/careful.sh'; unset MK_CF_FOLD; mk_careful_flat 'RM -rf x'; echo rc=\$?"
+  [ "$output" = "rc=1" ] || { echo "set -u: status $status [$output]"; false; }
+  run "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; . '$HOOKS/lib/careful.sh'; MK_CF_FOLD=(); mk_careful_flat 'RM -rf x'"
+  [ "$status" -eq 1 ] && [ -z "$output" ] || { echo "empty: status $status [$output]"; false; }
+}

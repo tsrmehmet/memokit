@@ -260,7 +260,7 @@ MK_RM_RSYNC_FLAG=" --archive --verbose --compress --recursive --links --perms --
 # "<label>\t<target> [<target>...]\t<segment>". Prints "unparsed\t\t" when a
 # stage fails (and goes on with the raw text). No output: no remote label.
 mk_remote_scan() {
-  local tok joined stripped views flat ansi all segs seg n piped qsep nl='
+  local tok joined stripped views flat ansi all segs seg n piped qsep plain nl='
 ' mark=$'\001'
   # Per-scan caches and fork budget, seen by the helpers through dynamic scope.
   local _rm_forks=0 _rm_lk_cache="" _rm_rb_cache="" _rm_dlok=0
@@ -392,7 +392,16 @@ EOF
   fi
   # The pipe marks dropped by tr (M5: ${all//<mark>/} is the per-position
   # pattern op class, 1.9 s for 32 KB with 40 marks under a UTF-8 locale).
-  _mk_rm_patterns "$(printf '%s' "$all" | LC_ALL=C tr -d '\001')"
+  # A tr that fails, or prints nothing for text that holds more than pipe
+  # marks, blanks, quotes, backslashes and ; | & (as _mk_cf_empty), is
+  # unparsed; the patterns then read the segments with their marks.
+  if ! plain="$(printf '%s' "$all" | LC_ALL=C tr -d '\001')"; then
+    printf 'unparsed\t\t\n'; plain="$all"
+  elif [ -z "$plain" ]; then
+    # shellcheck disable=SC2101  # [:space:] is inside the bracket; the quoted mark confuses the check
+    case "$all" in *[!"$mark"\\\"\'\;\|\&[:space:]]*) printf 'unparsed\t\t\n'; plain="$all" ;; esac
+  fi
+  _mk_rm_patterns "$plain"
 }
 
 # _mk_rm_qpass TEXT TOKEN -- every rule on each segment of a quote-aware

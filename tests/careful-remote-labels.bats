@@ -210,3 +210,25 @@ branch:deploy'
   rlib 'mk_remote_scan() { exit 3; }; mk_careful_labels "$1"' 'ls -la'
   [ "$output" = "unparsed" ]
 }
+
+# 0.8.7 A4: the tr that drops the pipe marks before the project patterns. A tr
+# that prints nothing for a text is unparsed; a text of pipe marks and blanks
+# only is honestly empty (the full parse is forced: no remote word in it).
+@test "pattern pass: a tr that prints nothing is unparsed, a pure pipe text is not" {
+  mk_project "$RCFG"
+  local stub="$BATS_TEST_TMPDIR/stub" realtr c
+  realtr="$(command -v tr)"
+  mkdir -p "$stub"
+  printf '#!/bin/bash\ncase "$*" in *"-d "*) cat >/dev/null; exit 0 ;; esac\nexec %s "$@"\n' "$realtr" > "$stub/tr"
+  chmod +x "$stub/tr"
+  for c in '|' ' | | '; do
+    rlib '_mk_rm_too_large() { return 1; }; mk_remote_scan "$1"' "$c"
+    [ -z "$output" ] || { echo "no stub, $c: $output"; false; }
+    PATH="$stub:$PATH" rlib '_mk_rm_too_large() { return 1; }; mk_remote_scan "$1"' "$c"
+    [ -z "$output" ] || { echo "stub, $c: $output"; false; }
+  done
+  rlib '_mk_rm_too_large() { return 1; }; mk_remote_scan "$1"' 'a | b'
+  [ -z "$output" ]
+  PATH="$stub:$PATH" rlib '_mk_rm_too_large() { return 1; }; mk_remote_scan "$1"' 'a | b'
+  [ "$output" = "$(printf 'unparsed\t\t')" ]
+}
