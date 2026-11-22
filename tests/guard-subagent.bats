@@ -837,6 +837,7 @@ lane_write() { # CWD PATH
 # a word whose last component can match git or gh is expanded, and only as
 # DIR/git or DIR/gh.
 @test "noglob: case arms are not expanded as command words" {
+  need_zsh
   mk_project '{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en"}'
   local d="$BATS_TEST_TMPDIR/j" c
   mkdir -p "$d"
@@ -845,6 +846,19 @@ lane_write() { # CWD PATH
   for c in 'case $x in a) echo a ;; *) echo b ;; esac' 'case $f in x) ;; *.json) echo j ;; esac' "$c"; do
     lane_cmd "$d" "$c"
     [ "$(decision)" = "allow" ] || { echo "denied: ${c:0:80}: $(reason)"; false; }
+  done
+}
+@test "noglob: without zsh, a case with glob arms is denied as a command word built at run time" {
+  need_no_zsh
+  mk_project '{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en"}'
+  local d="$BATS_TEST_TMPDIR/j" c
+  mkdir -p "$d"
+  (cd "$d" && awk 'BEGIN { for (i = 0; i < 80; i++) print "f" i ".json" }' | xargs touch)
+  c="case \$x in"; for i in $(seq 1 150); do c="$c a$i|*) echo $i ;; x$i*) ;;"; done; c="$c esac"
+  for c in 'case $x in a) echo a ;; *) echo b ;; esac' 'case $f in x) ;; *.json) echo j ;; esac' "$c"; do
+    lane_cmd "$d" "$c"
+    [ "$(decision)" = "deny" ] || { echo "not denied: ${c:0:80}"; false; }
+    case "$(reason)" in "A subagent command must name each command it runs as literal text"*) ;; *) echo "wrong reason: ${c:0:80}: $(reason | cut -c1-200)"; false ;; esac
   done
 }
 @test "subagent: lane globs without an expansion and scratchpad paths are ordinary" {

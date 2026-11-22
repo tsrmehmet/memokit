@@ -632,6 +632,7 @@ EOF")"
 # the remote scan denies 40 glob segments as a remote change (as it does in
 # an empty directory; not a globbing cost).
 @test "noglob: the subagent guard does not glob the command against a 20 000-directory project" {
+  need_zsh
   mk_project
   local d="$BATS_TEST_TMPDIR" f
   (cd "$PROJ" && awk 'BEGIN { for (i = 0; i < 20000; i++) print "d" i }' | xargs mkdir &&
@@ -645,6 +646,29 @@ EOF")"
     echo "$f: ${ms} ms wall, ${cpu} ms cpu" >&3
     [ "$status" -eq 0 ] || { echo "$f: status $status"; false; }
     [ -z "$output" ] || [ "$(decision)" = allow ] || { echo "$f: $(reason | cut -c1-200)"; false; }
+    [ "$cpu" -lt 2000 ] || { echo "$f: ${cpu} ms cpu (${ms} ms wall)"; false; }
+  done
+}
+@test "noglob: without zsh, the subagent guard does not glob the command and denies the case arms within 2 s of CPU" {
+  need_no_zsh
+  mk_project '{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en"}'
+  local d="$BATS_TEST_TMPDIR" f
+  (cd "$PROJ" && awk 'BEGIN { for (i = 0; i < 20000; i++) print "d" i }' | xargs mkdir &&
+    awk 'BEGIN { for (i = 0; i < 20000; i++) print "d" i "/a\nd" i "/b" }' | xargs touch)
+  printf 'ls */*' > "$d/ng_one"
+  rep 'ls */* ; ' 40 > "$d/ng_40"
+  { printf 'case $x in'; awk 'BEGIN { for (i = 0; i < 150; i++) printf " a%d|*) echo %d ;; g%d*) ;;", i, i, i }'; printf ' esac'; } > "$d/ng_case"
+  cd "$PROJ"
+  for f in ng_one ng_40 ng_case; do
+    hook_file guard-subagent-authority.sh "$d/$f" agent-1
+    echo "$f: ${ms} ms wall, ${cpu} ms cpu" >&3
+    [ "$status" -eq 0 ] || { echo "$f: status $status"; false; }
+    if [ "$f" = ng_case ]; then
+      [ "$(decision)" = deny ] || { echo "$f: expected deny"; false; }
+      case "$(reason)" in "A subagent command must name each command it runs as literal text"*) ;; *) echo "$f: $(reason | cut -c1-200)"; false ;; esac
+    else
+      [ -z "$output" ] || [ "$(decision)" = allow ] || { echo "$f: $(reason | cut -c1-200)"; false; }
+    fi
     [ "$cpu" -lt 2000 ] || { echo "$f: ${cpu} ms cpu (${ms} ms wall)"; false; }
   done
 }

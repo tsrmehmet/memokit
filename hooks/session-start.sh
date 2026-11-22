@@ -189,6 +189,9 @@ WARN_TXT=""
 if [ -n "$MK_CONFIG_WARN" ]; then
   WARN_TXT="${nl}${nl}$(mk_msg SS_UNKNOWN_KEYS "$MK_CONFIG_WARN")"
 fi
+if ! mk_zsh_path >/dev/null; then
+  WARN_TXT="${WARN_TXT}${nl}${nl}$(mk_msg SS_NO_ZSH)"
+fi
 # shellcheck source-path=SCRIPTDIR source=lib/careful.sh
 . "$MK_LIB_DIR/careful.sh"
 BAD_CF="$(mk_careful_bad_patterns | paste -sd, - | sed 's/,/, /g')"

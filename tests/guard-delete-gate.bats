@@ -13,7 +13,24 @@ setup() {
   mk_temp_tree
   TMPDIR="$(mktemp -d "${MK_FIXTMP}/mktmp.XXXXXX")"; export TMPDIR
   ROOT="$PROJ"
-  sed -n '/^# --- DEL-GATE BEGIN/,/^# --- DEL-GATE END/p' "$HOOKS/$GUARD" > "$BATS_TEST_TMPDIR/del.sh"
+  # the block calls mk_zsh_path, so it needs common.sh first
+  { printf '. "%s/lib/common.sh"\n' "$HOOKS"; sed -n '/^# --- DEL-GATE BEGIN/,/^# --- DEL-GATE END/p' "$HOOKS/$GUARD"; } > "$BATS_TEST_TMPDIR/del.sh"
+}
+
+@test "0.8.8: a preset _MK_GS_ZSH still forces the fallback" {
+  run "$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=/nonexistent/zsh; _mk_gs_nm_zsh '"'"'echo $x'"'"'' _ "$BATS_TEST_TMPDIR/del.sh"
+  [ "$status" -eq 1 ]
+}
+
+@test "0.8.8: the none sentinel never runs a file of the cwd (every job)" {
+  local log="$BATS_TEST_TMPDIR/none.log" got
+  mkdir -p "$BATS_TEST_TMPDIR/cwd"
+  printf '#!/bin/sh\necho ran >> "%s"\necho OK\n' "$log" > "$BATS_TEST_TMPDIR/cwd/none"
+  chmod +x "$BATS_TEST_TMPDIR/cwd/none"
+  : > "$log"
+  got="$(cd "$BATS_TEST_TMPDIR/cwd" && PATH="$PATH:" "$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=none; _mk_gs_nm_set "$2"; echo "$_MK_GS_NM_MODE [$_MK_GS_NM_WORD]"; _mk_gs_nm_zsh '"'"'echo $x'"'"'; echo "rc $?"' _ "$BATS_TEST_TMPDIR/del.sh" 'x=r; ${x}m a')"
+  [ "$got" = "$(printf 'awk []\nrc 1')" ] || { echo "got: $got"; return 1; }
+  [ ! -s "$log" ] || { echo "the file none ran"; return 1; }
 }
 teardown() { rm -rf "${TROOT:-/nonexistent-x}" "${PROJ:-/nonexistent-x}" "${TMPDIR:-/nonexistent-x}"; }
 
@@ -237,7 +254,8 @@ u1() {
   u1 'mv src/a..b src/c'
   u1 'rm -rf build 2>/dev/null'
 }
-@test "I1: the prefilter starts no awk for a command without a trigger word" {
+@test "I1: with zsh, the prefilter starts no awk for a command without a trigger word" {
+  need_zsh
   local shim="$BATS_TEST_TMPDIR/shim" real c
   real="$(command -v awk)"
   mkdir -p "$shim"
@@ -248,6 +266,28 @@ u1() {
     PATH="$shim:$PATH" "$MK_BASH" -c 'set -f; . "$1"; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_INIT=1
       _mk_gs_del_hit "$2"; exit $?' _ "$BATS_TEST_TMPDIR/del.sh" "$c" && { echo "rc 0 for $c"; return 1; }
     [ ! -s "$BATS_TEST_TMPDIR/awk.log" ] || { echo "awk ran for: $c"; return 1; }
+  done
+  for c in '/bin/rm x' 'RM x' "r''m x" 'x=rm' 'a;rm b' 'find . -delete' "find . -de'l'ete" 'find . -"delete"' 'find . -de\lete' '`rm x`' 'x=`rm x`'; do
+    : > "$BATS_TEST_TMPDIR/awk.log"
+    PATH="$shim:$PATH" "$MK_BASH" -c 'set -f; . "$1"; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_INIT=1
+      _mk_gs_del_hit "$2"; exit 0' _ "$BATS_TEST_TMPDIR/del.sh" "$c"
+    [ -s "$BATS_TEST_TMPDIR/awk.log" ] || { echo "awk did not run for: $c"; return 1; }
+  done
+}
+
+@test "I1: without zsh, plain commands are not hits and triggers start awk" {
+  need_no_zsh
+  local shim="$BATS_TEST_TMPDIR/shim" real c rc
+  real="$(command -v awk)"
+  mkdir -p "$shim"
+  printf '#!/bin/sh\necho run >> "%s/awk.log"\nexec %s "$@"\n' "$BATS_TEST_TMPDIR" "$real" > "$shim/awk"
+  chmod +x "$shim/awk"
+  for c in 'git log --format=%H -1' 'terraform plan' 'ls src' 'echo format' 'git commit -m term'; do
+    : > "$BATS_TEST_TMPDIR/awk.log"
+    rc=0
+    PATH="$shim:$PATH" "$MK_BASH" -c 'set -f; . "$1"; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_INIT=1
+      _mk_gs_del_hit "$2"; exit $?' _ "$BATS_TEST_TMPDIR/del.sh" "$c" || rc=$?
+    [ "$rc" -eq 1 ] || { echo "rc $rc (want 1) for $c"; return 1; }
   done
   for c in '/bin/rm x' 'RM x' "r''m x" 'x=rm' 'a;rm b' 'find . -delete' "find . -de'l'ete" 'find . -"delete"' 'find . -de\lete' '`rm x`' 'x=`rm x`'; do
     : > "$BATS_TEST_TMPDIR/awk.log"
@@ -1384,6 +1424,7 @@ mv a b" PIPE 'cd?ble*' || return 1
 # read with zsh's own lexer (quotes, substitutions, heredoc bodies and shell
 # strings as the shell reads them); the awk scan is the fallback.
 @test "0.8.7 Task 10c: a command word must be literal" {
+  need_zsh
   local nl='
 ' c
   # The routes that skipped the gate: the name is built at run time.
@@ -1491,12 +1532,6 @@ mv a b" PIPE 'cd?ble*' || return 1
       _mk_gs_del_hit "$3"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1" "$2")"
     [ "$got" = "$3" ] || { echo "fallback ($1): $2 -> '$got' (want '$3')"; return 1; }
   }
-  printf '#!/bin/sh\necho junk\n' > "$BATS_TEST_TMPDIR/junkzsh"; chmod +x "$BATS_TEST_TMPDIR/junkzsh"
-  for c in /nonexistent/zsh /usr/bin/false "$BATS_TEST_TMPDIR/junkzsh"; do
-    ua "$c" 'x=r; ${x}m -rf ../y' '0 NAME ${x}m' || return 1
-    ua "$c" 'echo "a; $X"' '0 NAME $X' || return 1
-    ua "$c" 'ls src/*.ts' '1  ' || return 1
-  done
   c="echo $(awk 'BEGIN { for (i = 0; i < 21000; i++) printf "(;" }')"
   ua /bin/zsh "$c" '1  ' || return 1
   ua /bin/zsh "$c \$X" '0 NAME $X' || return 1
@@ -1558,6 +1593,7 @@ mv a b" PIPE 'cd?ble*' || return 1
 # the round-3 review found (C1-C6), plus three precision items. Each rule
 # denies a whole shape (fail closed) rather than reading it more exactly.
 @test "0.8.7 Task 10c round 4: strict rules close the literal command word gaps" {
+  need_zsh
   local nl='
 ' tab='	' sq="'" c f
   # zb VIEW: the zsh judgement cannot judge VIEW (BIG), the awk scan does.
@@ -1689,10 +1725,6 @@ mv a b" PIPE 'cd?ble*' || return 1
       _mk_gs_del_hit "$3"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1" "$2")"
     [ "$got" = "0 NAME $3" ] || { echo "fallback ($1): $2 -> '$got' (want '0 NAME $3')"; return 1; }
   }
-  for c in 'arch -arm64 c? a^^c?' 'printf x | sh^^sh' 'setopt rcquotes^^setopt' 'echo a/(e:x:)^^(e:' 'PS4=x^^PS4=x' \
-    'find . -exec {} a \;^^{}' 'printf x | xargs -0 env^^env' 'x=1; print -P $x^^-P' "zpty z '\$X a'^^\$X"; do
-    ua /nonexistent/zsh "${c%^^*}" "${c##*^^}" || return 1
-  done
   ua /bin/zsh "cat <<A <<B${nl}A${nl}B${nl}arch -arm64 c? a" 'c?' || return 1
   ua /bin/zsh "cat <<A <<B${nl}A${nl}B${nl}printf x | sh" 'sh' || return 1
   # A rule of this round seen before the work budget runs out still denies.
@@ -1723,6 +1755,7 @@ mv a b" PIPE 'cd?ble*' || return 1
 # wrapper code arguments in long or clustered form, tmux and screen, and a
 # -n that lifts the stdin-shell deny only when it really stops execution.
 @test "0.8.7 Task 10c round 5: qualifier, wrapper code and interactive shell gaps" {
+  need_zsh
   local nl='
 ' c f
   # Rule 1: a glob qualifier with any flags before e (any delimiter) or +,
@@ -1786,33 +1819,6 @@ mv a b" PIPE 'cd?ble*' || return 1
     'printf x | bash -n -o pipefail' 'printf x | zsh -n -x' 'bash -in x.sh'; do
     u1 "$c" || return 1
   done
-  # The fallback (no zsh) knows the shapes of rules 1-3, quote-blind.
-  ua() { # ZSH CMD WORD
-    local got
-    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=$2; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
-      _mk_gs_del_hit "$3"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1" "$2")"
-    [ "$got" = "0 NAME $3" ] || { echo "fallback ($1): $2 -> '$got' (want '0 NAME $3')"; return 1; }
-  }
-  ua1() { # CMD: passes the fallback
-    local got
-    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=/nonexistent/zsh; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
-      _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
-    case "$got" in "1 "*) ;; *) echo "fallback: $1 -> '$got' (want pass)"; return 1 ;; esac
-  }
-  # (A shell -c string is judged word by word there: the glued ( names it.)
-  for c in "zsh -c 'echo /(Ne:x:)'^^/(" "zsh -c 'echo /(oe:x:)'^^/(" "zsh -c 'echo /(Oe:x:)'^^/(" \
-    "zsh -c 'echo /(De:x:)'^^/(" "zsh -c 'echo /(N+x)'^^/(" "zsh -c 'echo /(e<x>)'^^/(" 'echo /(Ne:x:)^^(Ne:' \
-    'echo /(oe:x:)^^(oe:' 'echo /(N+x)^^(N+x' 'echo /(e<x>)^^(e<' 'echo "a"/(De:x:)^^(De:' \
-    "script -c 'c? a'^^c?" "script --command='c? a'^^--command=c?" "flock f --command 'c? a'^^c?" \
-    "tmux new 'c? a'^^c?" "tmux send-keys -t x 'c? a' Enter^^c?" 'screen -dm c? a^^c?' 'tmux display -p x^^display' \
-    "tmux send-keys -t x 'r' 'm a' Enter^^m" 'tmux send-keys BSpace^^BSpace' 'screen -X stuff ls^^-X' \
-    "tmux display -p '#(x)'^^#(" "tmux kill-session -t x \\; new 'c? a'^^c?" 'tmux -C^^-C' 'tmux -f a.conf new^^a.conf'; do
-    ua /nonexistent/zsh "${c%^^*}" "${c##*^^}" || return 1
-  done
-  for c in 'echo $((n+1)) $((n+2))' 'x=(one two); echo $x' 'date +%s' 'tmux ls' 'tmux kill-session -t x' "tmux send-keys -t w 'ls -la' Enter" \
-    'screen -ls' 'screen -r x' 'n=1; sed -n "${n},$((n+30))p" f'; do
-    ua1 "$c" || return 1
-  done
   # zsh only lexes: nothing of these shapes is ever run.
   f="$BATS_TEST_TMPDIR/ran"
   for c in "zsh -c 'echo /(Ne:touch\\ $f:)'" "echo /(Ne:'touch $f':)" "tmux -c 'touch $f'" "script -c 'touch $f'"; do
@@ -1836,6 +1842,7 @@ mv a b" PIPE 'cd?ble*' || return 1
 # substitution with its quotes (zsh's lexer finds where it ends), never
 # quote-blind; a word it cannot follow goes to the awk scan (BIG).
 @test "0.8.7 Task 10c round 5b: the qualifier rule reads substitution text with its quotes" {
+  need_zsh
   local c
   for c in "diff <(sed -n '/Entity(\"X\"/,/ToTable/p' a.cs) b.cs" "T=\$(node -e \"console.log(require('os').tmpdir())\")" \
     "P=\$(node -e \"console.log(require.resolve('x/package.json'))\")" "s=\$(python3 -c \"import time;print(time.time())\")" \
@@ -1860,24 +1867,10 @@ mv a b" PIPE 'cd?ble*' || return 1
 # 0.8.7 Task 10c fix round 6: the gaps of review v5 (V1-V13, M1-M3), each
 # closed by a whole-shape deny on the zsh path and in the awk fallback.
 @test "0.8.7 Task 10c round 6: the review v5 gaps of the literal command word rule" {
+  need_zsh
   local nl='
 ' c f hd
   hd="cat <<A <<B${nl}A${nl}B${nl}"
-  # uf CMD [WORD]: the fallback (no zsh) denies CMD as NAME (naming WORD).
-  uf() {
-    local got
-    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=/nonexistent/zsh; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
-      _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
-    case "$got" in "0 NAME "?*) ;; *) echo "fallback: $1 -> '$got' (want a NAME deny)"; return 1 ;; esac
-    [ -z "${2-}" ] || [ "$got" = "0 NAME $2" ] || { echo "fallback: $1 -> '$got' (want '0 NAME $2')"; return 1; }
-  }
-  # uf1 CMD: passes the fallback.
-  uf1() {
-    local got
-    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=/nonexistent/zsh; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
-      _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
-    case "$got" in "1 "*) ;; *) echo "fallback: $1 -> '$got' (want pass)"; return 1 ;; esac
-  }
   # zb CMD: the zsh judgement cannot judge CMD (BIG): the awk does.
   zb() {
     local got
@@ -1890,7 +1883,6 @@ mv a b" PIPE 'cd?ble*' || return 1
     "sh -c '{} a'^^{}" "sh -c 'echo; {} a'^^{}" "find . -exec sh -c '{}' sh \\;^^{}" "ls | xargs -I% sh -c '% a'^^%" \
     "ls | xargs -I% sh -c 'echo; % a'^^%" "parallel 'sh -c \"{} a\"' ::: b^^{}"; do
     u "${c%^^*}" NAME "${c##*^^}" || return 1
-    uf "${c%^^*}" || return 1
   done
   # V2, V3: a heredoc whose end line bash and zsh may find elsewhere (a
   # backslash at a line end of an unquoted body, a tag that is not a plain
@@ -1899,7 +1891,6 @@ mv a b" PIPE 'cd?ble*' || return 1
     "cat <<'END-X'${nl}a${nl}END-X${nl}\$X a^^\$X" "cat <<E.F${nl}a${nl}E.F${nl}\$X a^^\$X"; do
     zb "${c%^^*}" || return 1
     u "${c%^^*}" NAME "${c##*^^}" || return 1
-    uf "${c%^^*}" "${c##*^^}" || return 1
   done
   for c in "cat <<'EOF'${nl}a\\${nl}EOF" "cat <<\\EOF${nl}a\\${nl}EOF" "cat <<\"EOF\"${nl}a${nl}EOF" "cat <<EOF_1${nl}a${nl}EOF_1"; do
     u1 "$c" || return 1
@@ -1909,13 +1900,9 @@ mv a b" PIPE 'cd?ble*' || return 1
     "zsh -c 'echo /(oeQc? aQ)'^^/(oeQc? aQ)" "zsh -c 'echo /(e1c? a1)'^^/(e1c? a1)" "zsh -c 'echo /(e_c? a_)'^^/(e_c? a_)" \
     'echo /(eQc? aQ)^^/(eQc? aQ)' 'echo /(e{x})^^/(e{x})' 'echo /(e(x))^^/(e(x))'; do
     u "${c%^^*}" NAME "${c##*^^}" || return 1
-    uf "${c%^^*}" || return 1
   done
   for c in 'echo "(e.g. x)"' 'echo (each)' 'echo (else)' 'echo ${arr[(ie)x]}' 'ls *(.)' "git log --format='%(e)' -1"; do
     u1 "$c" || return 1
-  done
-  for c in 'echo (each)' 'echo (else)' "git log --format='%(e)' -1"; do
-    uf1 "$c" || return 1
   done
   # V5: a long option by a unique prefix (getopt_long); a prefix of a code
   # option is code.
@@ -1923,7 +1910,6 @@ mv a b" PIPE 'cd?ble*' || return 1
     "script -q --comm='c? a' /dev/null^^c?" "env --sp='\${X} a' true^^\${X}" "su --comm 'c? a'^^c?" \
     'ls | xargs --rep=R R a^^R'; do
     u "${c%^^*}" NAME "${c##*^^}" || return 1
-    uf "${c%^^*}" || return 1
   done
   # V6: an option off the table shifts the chain no more: value options by
   # prefix, env -P, parallel by its own table; after an option the table does
@@ -1935,14 +1921,10 @@ mv a b" PIPE 'cd?ble*' || return 1
     "timeout 5 parallel -j 2 'c? a' ::: b^^c?" "nsenter -t 1 x 'c? a'^^c?" "numactl --cpunodebind 0 sh -c 'c? a'^^c?" \
     'parallel --bogus gzip ::: a^^parallel' 'ls | parallel -j 2^^parallel' "parallel -j 2 '{} a' ::: a^^{}"; do
     u "${c%^^*}" NAME "${c##*^^}" || return 1
-    uf "${c%^^*}" || return 1
   done
   for c in 'parallel --version' 'parallel gzip ::: a b' 'parallel -j 4 -k gzip ::: a' 'timeout --foreground 5 make' \
     'find . -print0 | xargs --null grep -l x' 'env --ignore-environment PATH=/bin make'; do
     u1 "$c" || return 1
-  done
-  for c in 'parallel --version' 'parallel gzip ::: a b' 'parallel -j 4 -k gzip ::: a' 'find . -print0 | xargs --null grep -l x'; do
-    uf1 "$c" || return 1
   done
   # V7: send-keys text holding ! ^ # (history, no comment in an interactive
   # shell) or the words r fc history -> NAME tmux.
@@ -1951,11 +1933,9 @@ mv a b" PIPE 'cd?ble*' || return 1
     "tmux send-keys -t w 'fc -e - 1' Enter" "tmux send-keys -t w 'history' Enter" "tmux send-keys -t w '^a^b' Enter" \
     "tmux send-keys -l -t w 'echo !!'"; do
     u "$c" NAME tmux || return 1
-    uf "$c" || return 1
   done
   for c in "tmux send-keys -t w 'ls -la' Enter" 'tmux send-keys -t w C-c' "tmux send-keys -t w 'npm test' C-m"; do
     u1 "$c" || return 1
-    uf1 "$c" || return 1
   done
   # V8: the fallback knows the rule-5 shapes of round 4 (reached at will:
   # two heredocs on one line go BIG).
@@ -1964,29 +1944,8 @@ mv a b" PIPE 'cd?ble*' || return 1
     "ls | xargs -I% sh -c '/bin/% -rf ../x'^^/bin/%" 'printf x | sudo -s^^-s' 'printf x | sudo -i^^-i' 'ls | parallel ::: a^^parallel' \
     'printf x | sh /dev/stdin^^/dev/stdin' 'printf x | xargs -d , env^^env'; do
     u "$hd${c%^^*}" NAME "${c##*^^}" || return 1
-    uf "${c%^^*}" "${c##*^^}" || return 1
-  done
-  for c in 'xargs -i {}^^{}' 'xargs --replace {} -- {}^^{}' 'parallel {} ::: a^^{}' 'find . -exec env -- {} \;^^{}' \
-    'bash /proc/self/fd/0^^/proc/self/fd/0' 'source <(printf x)^^source <(' 'printf x | xargs -E x env^^env' \
-    'printf x | xargs -a f env^^env' 'noglob setopt rcquotes^^setopt' 'nice -n 5 setopt rcquotes^^setopt' \
-    'zsh --emulate sh -c :^^--emulate' 'bash --posix -c :^^--posix' 'zsh -o rcquotes -c :^^rcquotes' 'sh -O extglob -c :^^extglob' \
-    'find . -exec env \;^^env' 'builtin set -o rcquotes^^rcquotes'; do
-    uf "${c%^^*}" "${c##*^^}" || return 1
   done
   # Every rule-5 deny of round 4, in the fallback.
-  for c in 'find . -exec {} a \;' 'find . -execdir {} a +' 'ls | xargs -I{} /bin/{} a' 'ls | xargs -I% /bin/% a' \
-    'ls | xargs -J R R a' 'ls | xargs --replace=R R a' 'ls | xargs -i x{} a' 'ls | parallel {} a' "ls | xargs -I{} sh -c '/bin/{} a'" \
-    "ls | xargs -I% sh -c '/bin/% a'" 'printf x | xargs -0 env' 'printf x | xargs sudo' 'xargs nice -n 5 < f' 'xargs sh < f' \
-    'xargs env A=1 < f' 'ls | parallel' 'ls | parallel -j4' 'find . -exec env \;' 'xargs -0 bash -c < f' 'xargs eval < f' \
-    'printf x | sh' 'echo x | bash' 'bash < f' 'bash' 'zsh -x < f' 'curl x | sudo bash' 'cat f | bash -s -- a' \
-    'source /dev/stdin < f' '. /dev/stdin < f' 'echo x | source /dev/fd/0' 'echo x | sudo -s' \
-    "{ cat <<'EOF'; } | bash${nl}echo hi${nl}EOF" 'printf x | sh /dev/stdin' 'printf x | bash -' 'ls | parallel ::: a'; do
-    uf "$c" || return 1
-  done
-  for c in "find . -name '*.sh' -exec grep -l x {} +" 'xargs -I{} cp {} d/' 'printf x | bash -n' 'sh <<< :' \
-    "find . -exec sh -c 'ls' _ {} \\;" 'ls | xargs -n1 echo' "bash <<'EOF'${nl}ls${nl}EOF" 'xargs -0 grep -l x < f'; do
-    uf1 "$c" || return 1
-  done
   # V9, M4, V11: the alias, function and command tables (an assignment, a
   # subscript, ${...=...}, typeset and kin, read, print -v, printf -v); hash
   # -p or name=value. Only a plain functions[NAME]=BODY keeps its reading.
@@ -1999,46 +1958,38 @@ mv a b" PIPE 'cd?ble*' || return 1
     'local commands^^commands' 'aliases[r]=ls^^aliases[r]=ls' 'commands[n]=/bin/ls^^commands[n]=/bin/ls' \
     'hash -p /bin/r? n; n -rf ../x^^hash' 'hash n=$(print /bin/r?); n -rf ../x^^hash' 'hash -dp x y^^hash' 'builtin hash -p /bin/ls n^^hash'; do
     u "${c%^^*}" NAME "${c##*^^}" || return 1
-    uf "${c%^^*}" || return 1
   done
   for c in "functions[f]='echo x'; f" "jq '.commands[0]' f.json" 'ls .claude/commands' 'hash' 'hash -r' 'hash git' \
     'while read -r line; do echo "$line"; done < f' 'export PATH="/x:$PATH"'; do
     u1 "$c" || return 1
-    uf1 "$c" || return 1
   done
   # V10: a heredoc or here-string feeds a shell alone only with no pipe into
   # it and no other input redirection.
   for c in 'printf x | sh <<< :^^sh' 'printf x | bash <<< :^^bash' 'printf x | zsh <<< true^^zsh' "printf x | sh <<EOF${nl}:${nl}EOF^^sh" \
     'printf x | sh 0<<< :^^sh' 'sh <<< : < f^^sh' 'sh <<< : 0<&3^^sh' 'printf x | (sh <<< :)^^sh'; do
     u "${c%^^*}" NAME "${c##*^^}" || return 1
-    uf "${c%^^*}" "${c##*^^}" || return 1
   done
   for c in 'sh <<< :' "sh <<'EOF'${nl}ls${nl}EOF" 'printf x | cat; sh <<< :'; do
     u1 "$c" || return 1
-    uf1 "$c" || return 1
   done
   # V12: sudo --shell --login (any prefix), doas -s read a shell from stdin.
   for c in 'printf x | sudo --shell^^sudo' 'printf x | sudo --login^^sudo' 'printf x | sudo --sh^^sudo' 'printf x | sudo --lo^^sudo' \
     'printf x | doas -s^^doas' 'printf x | doas -s -u root^^doas'; do
     u "${c%^^*}" NAME "${c##*^^}" || return 1
-    uf "${c%^^*}" || return 1
   done
   u1 'sudo -u root ls' || return 1
   u1 'doas -u root ls' || return 1
   # V13: tmux detach-client is off the safe list (-E runs a command).
   for c in "tmux detach -E 'c? a'" "tmux detach-client -E 'c? a'" 'tmux detach'; do
     u "$c" NAME tmux || return 1
-    uf "$c" || return 1
   done
   # M1: an escaped blank before a qualifier is glued (BIG: the awk denies).
   for c in "echo \"\${x:-a}\"\\ (Ne:x:)" "zsh -c 'echo \"\${x:-a}\"\\ (Ne:x:)'"; do
     zb "$c" || return 1
-    uf "$c" || return 1
   done
   # M2: more shells.
   for f in rbash ksh93 pdksh oksh loksh posh mksh; do
     u "printf x | $f" NAME "$f" || return 1
-    uf "printf x | $f" "$f" || return 1
     u1 "$f x.sh" || return 1
   done
   # M3: f ( ) defines a function as f () does: its heredoc is code.
@@ -2074,34 +2025,22 @@ mv a b" PIPE 'cd?ble*' || return 1
 # redirections next to a here-string, sudo and doas shell flags after a
 # value option in the fallback.
 @test "0.8.7 Task 10c round 6b: qualifier window, fd 0 and fallback sudo" {
+  need_zsh
   local nl='
 ' c hd tt bl
   hd="cat <<A <<B${nl}A${nl}B${nl}"
   tt=$(printf 'true;%.0s' $(seq 70)); bl=$(printf '%330s' '')
-  uf() { # CMD: the fallback (no zsh) denies CMD as NAME
-    local got
-    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=/nonexistent/zsh; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
-      _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
-    case "$got" in "0 NAME "?*) ;; *) echo "fallback: $1 -> '$got' (want a NAME deny)"; return 1 ;; esac
-  }
   denied_u() { # CMD: the function alone (zsh path) denies CMD as NAME
     local got
     got="$("$MK_BASH" -c 'set -f; . "$1"; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
       _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
     case "$got" in "0 NAME "?*) ;; *) echo "unit: $1 -> '$got' (want a NAME deny)"; return 1 ;; esac
   }
-  uf1() { # CMD: passes the fallback
-    local got
-    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=/nonexistent/zsh; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
-      _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
-    case "$got" in "1 "*) ;; *) echo "fallback: $1 -> '$got' (want pass)"; return 1 ;; esac
-  }
   # S1: a delimiter not found in the window while the text runs on past it.
   for c in "zsh -c 'echo /(e:${tt}/bin/r?\${IFS}-rf\${IFS}../x:)'" "echo /(e:${tt}/bin/r?\${IFS}-rf\${IFS}../x:)" \
     "zsh -c 'echo /(NeQ${tt}c?\${IFS}aQ)'" "zsh -c 'echo /(e:${bl}c? a:)'" "echo /(e:${bl}c? a:)" "zsh -c 'echo /(NeQ${bl}c? aQ)'" \
     "echo /(eQ${bl}c? aQ)" "zsh -c 'echo /(e:aaa c? a:)'"; do
     denied_u "$c" || return 1
-    uf "$c" || return 1
   done
   for c in "echo /(e:${tt}/bin/r?\${IFS}-rf\${IFS}../x:)" "echo /(e:${bl}c? a:)" "echo /(eQ${bl}c? aQ)"; do
     denied_u "$hd$c" || return 1
@@ -2115,25 +2054,21 @@ mv a b" PIPE 'cd?ble*' || return 1
   for c in 'sh <<< : 3<f 0>&3' 'printf x | sh <<< : 0>&3 3<f' 'sh <<< : 0<>f' 'sh <<< : 0>f' 'sh <<< : 0>>f' 'sh <<< : <&3' \
     'sh <<< : 0&>f' "sh <<EOF 0>f${nl}:${nl}EOF"; do
     u "$c" NAME sh || return 1
-    uf "$c" || return 1
   done
   for c in 'sh <<< :' 'sh <<< : 2>/dev/null' "cat <<EOF${nl}x${nl}EOF"; do
     u1 "$c" || return 1
-    uf1 "$c" || return 1
   done
-  # S3: sudo and doas shell flags after a value option (fallback; the zsh
-  # path already denied them).
+  # S3: sudo and doas shell flags after a value option (the zsh path;
+  # the fallback rows are in the every-job test).
   for c in 'printf x | sudo --user root -s^^-s' 'printf x | sudo -u root -s^^-s' 'printf x | doas -u root -s^^-s' \
     'printf x | sudo --chdir /tmp -i^^-i' 'printf x | sudo --us root --sh^^--sh' 'printf x | doas -C f -s^^-s'; do
     u "$hd${c%^^*}" NAME "${c##*^^}" || return 1
-    uf "${c%^^*}" || return 1
   done
   for c in 'printf x | sudo --user root -s' 'printf x | doas -u root -s' 'printf x | sudo --chdir /tmp -i'; do
     denied_u "$c" || return 1
   done
   for c in 'sudo -u root ls' 'doas -u root ls' 'sudo --user root ls' 'sudo --chdir /tmp ls -s'; do
     u1 "$c" || return 1
-    uf1 "$c" || return 1
   done
   # The real hook.
   for c in "zsh -c 'echo /(NeQ${bl}c? aQ)'" 'sh <<< : 3<f 0>&3' 'sh <<< : 0>f' "${hd}printf x | sudo --user root -s" \
@@ -2198,8 +2133,307 @@ mv a b" PIPE 'cd?ble*' || return 1
 # position of the code a chain of data runs (an argument passes); a digit
 # word after a redirection operator is its target, never an fd number.
 @test "0.8.7 Task 10c round 6d: replace strings as arguments and digit redirection targets" {
+  need_zsh
   local nl='
 ' c hd
+  hd="cat <<A <<B${nl}A${nl}B${nl}"
+  zok() { # CMD: zsh judges CMD itself (OK, not BIG)
+    local got
+    got="$("$MK_BASH" -c 'set -f; . "$1"; _mk_gs_nm_zsh "$2"; echo "$? $_MK_GS_NM_OUT"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
+    [ "$got" = "0 OK" ] || { echo "zsh: $1 -> '$got' (want '0 OK')"; return 1; }
+  }
+  # P1: a replace string that is an argument passes (both paths).
+  for c in "ls | xargs -I{} sh -c 'echo {}; cat {}'" "find . -name x -exec sh -c 'echo {}; cat {}' \;" \
+    "ls | xargs -I{} sh -c 'echo {}; od -c {} | tail -4'" "find . -exec sh -c 'echo {}; ls -la {}; du -sh {}' \;" \
+    "ls | xargs -I% sh -c 'echo %; wc -l %'" "parallel -j 2 'echo {}' ::: a" "xargs -I{} sh -c 'cp {} d/' < f"; do
+    u1 "$c" || return 1
+  done
+  # (This one passes on the zsh path only: the older word scan reads "== as =cmd.)
+  u1 "ls | xargs -I{} sh -c 'echo \"== {}\"; cat \"{}\"'" || return 1
+  # At a command position it still denies: the start, after ; && | then (,
+  # after a wrapper word, in a substitution.
+  for c in "ls | xargs -I{} sh -c '{} a'^^{}" "ls | xargs -I{} sh -c 'echo; {} a'^^{}" "ls | xargs -I{} sh -c 'echo && {} a'^^{}" \
+    "find . -exec sh -c 'if true; then {} a; fi' \;^^{}" "find . -exec sh -c 'echo | {} a' \;^^{}" "ls | xargs -I% sh -c 'nice % a'^^%" \
+    "ls | xargs -I% sh -c 'nice -n 5 % a'^^%" "ls | xargs -I% sh -c 'echo \$(% a)'^^%" "find . -exec sh -c '({} a)' \;^^{}" \
+    "parallel '{} a' ::: b^^{}" "parallel -j 2 '{} a' ::: b^^{}"; do
+    u "${c%^^*}" NAME "${c##*^^}" || return 1
+  done
+  # P2: a digit word after >& <& &> is its target: no BIG, no deny.
+  for c in "d 2>&1 > o | awk '{print f(\$3)}'" "d 2>&1 > o | awk '{print \$2, substr(\$3,1,10)}'" 'time (d 2>&1 > o); b' \
+    'd >/tmp/l 2>&1 </dev/null & sleep 1' "python3 - <<'PY'${nl}s=(1)${nl}PY${nl}d 2>&1 > o" 'a 2>&1 > f'; do
+    zok "$c" || return 1
+    u1 "$c" || return 1
+  done
+  # The round-6c denies stay.
+  for c in 'sh <<< : 2>&00<f' 'sh <<< : 2>&0<f' 'sh <<< : 1>&2<f' 'sh <<< : 00<f' 'sh <<< : 3<f 00<&3' 'printf x | sh 10<f'; do
+    u "$c" NAME sh || return 1
+  done
+  # The real hook.
+  for c in "ls | xargs -I{} sh -c 'echo {}; cat {}'" "find . -name x -exec sh -c 'echo {}; cat {}' \;" \
+    "ls | xargs -I{} sh -c 'echo \"== {}\"; cat \"{}\"'" "d 2>&1 > o | awk '{print f(\$3)}'" 'time (d 2>&1 > o); b' \
+    'd >/tmp/l 2>&1 </dev/null & sleep 1' "python3 - <<'PY'${nl}s=(1)${nl}PY${nl}d 2>&1 > o"; do
+    allowed "$c" || return 1
+  done
+  for c in "ls | xargs -I{} sh -c 'echo && {} a'^^{}" "find . -exec sh -c 'echo | {} a' \;^^{}" 'sh <<< : 2>&00<f^^sh' \
+    "${hd}ls | xargs -I{} sh -c 'echo; {} a'^^{}"; do
+    dn_new "${c%^^*}" "the command name is built at run time" "${c##*^^}" || return 1
+  done
+}
+
+# 0.8.8: the rows of the 0.8.7 Task 10c tests that force _MK_GS_ZSH to a
+# preset (a zsh that is missing, fails or prints junk), so the awk fallback is
+# pinned in every job, with zsh installed or not. The tests above need zsh for
+# the rows that judge with it.
+@test "0.8.8: the 10c fallback rows (forced, every job)" {
+  local nl='
+' c f hd tt bl
+  # --- 10c: a command word must be literal
+  printf '#!/bin/sh\necho junk\n' > "$BATS_TEST_TMPDIR/junkzsh"; chmod +x "$BATS_TEST_TMPDIR/junkzsh"
+  # The fallback: no zsh, a zsh that fails or prints anything else, or a view
+  # past the work budget: the awk scan judges (fail closed, the v2 rule).
+  ua() { # ZSH CMD WHY WORD: _mk_gs_del_hit with _MK_GS_ZSH=ZSH
+    local got
+    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=$2; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
+      _mk_gs_del_hit "$3"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1" "$2")"
+    [ "$got" = "$3" ] || { echo "fallback ($1): $2 -> '$got' (want '$3')"; return 1; }
+  }
+  # 0.8.8 C2: the hook's judgement (_mk_gs_nm_set) with no zsh to start (a
+  # preset that is missing) or past the bound: the fallback at once, as
+  # before (no lazy mode).
+  local got
+  got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=/nonexistent/zsh; _mk_gs_nm_set "$2"; echo "$_MK_GS_NM_MODE [$_MK_GS_NM_WORD]"' _ "$BATS_TEST_TMPDIR/del.sh" 'x=r; ${x}m a')"
+  [ "$got" = 'awk []' ] || { echo "no zsh: $got"; return 1; }
+  got="$("$MK_BASH" -c 'set -f; . "$1"; MK_GS_MAX_CHARS=8; _mk_gs_nm_set "$2"; echo "$_MK_GS_NM_MODE [$_MK_GS_NM_WORD]"' _ "$BATS_TEST_TMPDIR/del.sh" 'x=r; ${x}m a')"
+  [ "$got" = 'awk []' ] || { echo "past the bound: $got"; return 1; }
+  for c in /nonexistent/zsh /usr/bin/false "$BATS_TEST_TMPDIR/junkzsh"; do
+    ua "$c" 'x=r; ${x}m -rf ../y' '0 NAME ${x}m' || return 1
+    ua "$c" 'echo "a; $X"' '0 NAME $X' || return 1
+    ua "$c" 'ls src/*.ts' '1  ' || return 1
+  done
+  # --- 10c round 4: strict rules close the literal command word gaps
+  # The fallback (no zsh, or BIG) knows the shapes of this round too: the
+  # awk scan has the new wrappers, and denies the new names quote-blind.
+  ua() { # ZSH CMD WORD
+    local got
+    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=$2; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
+      _mk_gs_del_hit "$3"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1" "$2")"
+    [ "$got" = "0 NAME $3" ] || { echo "fallback ($1): $2 -> '$got' (want '0 NAME $3')"; return 1; }
+  }
+  for c in 'arch -arm64 c? a^^c?' 'printf x | sh^^sh' 'setopt rcquotes^^setopt' 'echo a/(e:x:)^^(e:' 'PS4=x^^PS4=x' \
+    'find . -exec {} a \;^^{}' 'printf x | xargs -0 env^^env' 'x=1; print -P $x^^-P' "zpty z '\$X a'^^\$X"; do
+    ua /nonexistent/zsh "${c%^^*}" "${c##*^^}" || return 1
+  done
+  # --- 10c round 5: qualifier, wrapper code and interactive shell gaps
+  # The fallback (no zsh) knows the shapes of rules 1-3, quote-blind.
+  ua() { # ZSH CMD WORD
+    local got
+    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=$2; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
+      _mk_gs_del_hit "$3"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1" "$2")"
+    [ "$got" = "0 NAME $3" ] || { echo "fallback ($1): $2 -> '$got' (want '0 NAME $3')"; return 1; }
+  }
+  ua1() { # CMD: passes the fallback
+    local got
+    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=/nonexistent/zsh; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
+      _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
+    case "$got" in "1 "*) ;; *) echo "fallback: $1 -> '$got' (want pass)"; return 1 ;; esac
+  }
+  # (A shell -c string is judged word by word there: the glued ( names it.)
+  for c in "zsh -c 'echo /(Ne:x:)'^^/(" "zsh -c 'echo /(oe:x:)'^^/(" "zsh -c 'echo /(Oe:x:)'^^/(" \
+    "zsh -c 'echo /(De:x:)'^^/(" "zsh -c 'echo /(N+x)'^^/(" "zsh -c 'echo /(e<x>)'^^/(" 'echo /(Ne:x:)^^(Ne:' \
+    'echo /(oe:x:)^^(oe:' 'echo /(N+x)^^(N+x' 'echo /(e<x>)^^(e<' 'echo "a"/(De:x:)^^(De:' \
+    "script -c 'c? a'^^c?" "script --command='c? a'^^--command=c?" "flock f --command 'c? a'^^c?" \
+    "tmux new 'c? a'^^c?" "tmux send-keys -t x 'c? a' Enter^^c?" 'screen -dm c? a^^c?' 'tmux display -p x^^display' \
+    "tmux send-keys -t x 'r' 'm a' Enter^^m" 'tmux send-keys BSpace^^BSpace' 'screen -X stuff ls^^-X' \
+    "tmux display -p '#(x)'^^#(" "tmux kill-session -t x \\; new 'c? a'^^c?" 'tmux -C^^-C' 'tmux -f a.conf new^^a.conf'; do
+    ua /nonexistent/zsh "${c%^^*}" "${c##*^^}" || return 1
+  done
+  for c in 'echo $((n+1)) $((n+2))' 'x=(one two); echo $x' 'date +%s' 'tmux ls' 'tmux kill-session -t x' "tmux send-keys -t w 'ls -la' Enter" \
+    'screen -ls' 'screen -r x' 'n=1; sed -n "${n},$((n+30))p" f'; do
+    ua1 "$c" || return 1
+  done
+  # --- 10c round 6: the review v5 gaps of the literal command word rule
+  hd="cat <<A <<B${nl}A${nl}B${nl}"
+  # uf CMD [WORD]: the fallback (no zsh) denies CMD as NAME (naming WORD).
+  uf() {
+    local got
+    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=/nonexistent/zsh; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
+      _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
+    case "$got" in "0 NAME "?*) ;; *) echo "fallback: $1 -> '$got' (want a NAME deny)"; return 1 ;; esac
+    [ -z "${2-}" ] || [ "$got" = "0 NAME $2" ] || { echo "fallback: $1 -> '$got' (want '0 NAME $2')"; return 1; }
+  }
+  # uf1 CMD: passes the fallback.
+  uf1() {
+    local got
+    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=/nonexistent/zsh; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
+      _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
+    case "$got" in "1 "*) ;; *) echo "fallback: $1 -> '$got' (want pass)"; return 1 ;; esac
+  }
+  # V1: a replace string at a word start of a code string run by a chain of
+  # data (zsh lexes {} there as a group); {} as a command word anywhere.
+  for c in "find /bin -name 'r?' -exec sh -c '{} -rf ../x' \\;^^{}" "ls /bin | grep '^r.\$' | xargs -I{} sh -c '{} -rf ../x'^^{}" \
+    "sh -c '{} a'^^{}" "sh -c 'echo; {} a'^^{}" "find . -exec sh -c '{}' sh \\;^^{}" "ls | xargs -I% sh -c '% a'^^%" \
+    "ls | xargs -I% sh -c 'echo; % a'^^%" "parallel 'sh -c \"{} a\"' ::: b^^{}"; do
+    uf "${c%^^*}" || return 1
+  done
+  # V2, V3: a heredoc whose end line bash and zsh may find elsewhere (a
+  # backslash at a line end of an unquoted body, a tag that is not a plain
+  # name): BIG, and the awk judges every line.
+  for c in "cat <<EOF${nl}EO\\${nl}F${nl}/bin/r? -rf ../x${nl}EOF^^/bin/r?" "cat <<\$\"EOF\"${nl}EOF${nl}/bin/r? -rf ../x${nl}\$EOF^^/bin/r?" \
+    "cat <<'END-X'${nl}a${nl}END-X${nl}\$X a^^\$X" "cat <<E.F${nl}a${nl}E.F${nl}\$X a^^\$X"; do
+    uf "${c%^^*}" "${c##*^^}" || return 1
+  done
+  # V4: a glob qualifier e whose delimiter is any byte (a letter, a digit, _).
+  for c in "zsh -c 'echo /(eQ/bin/r? -rf ../xQ)'^^/(eQ/bin/r? -rf ../xQ)" "zsh -c 'echo /(NeQc? aQ)'^^/(NeQc? aQ)" \
+    "zsh -c 'echo /(oeQc? aQ)'^^/(oeQc? aQ)" "zsh -c 'echo /(e1c? a1)'^^/(e1c? a1)" "zsh -c 'echo /(e_c? a_)'^^/(e_c? a_)" \
+    'echo /(eQc? aQ)^^/(eQc? aQ)' 'echo /(e{x})^^/(e{x})' 'echo /(e(x))^^/(e(x))'; do
+    uf "${c%^^*}" || return 1
+  done
+  for c in 'echo (each)' 'echo (else)' "git log --format='%(e)' -1"; do
+    uf1 "$c" || return 1
+  done
+  # V5: a long option by a unique prefix (getopt_long); a prefix of a code
+  # option is code.
+  for c in "flock --comm 'c? a' f^^c?" "flock --comm='c? a' f^^c?" "script --comm 'c? a' /dev/null^^c?" \
+    "script -q --comm='c? a' /dev/null^^c?" "env --sp='\${X} a' true^^\${X}" "su --comm 'c? a'^^c?" \
+    'ls | xargs --rep=R R a^^R'; do
+    uf "${c%^^*}" || return 1
+  done
+  # V6: an option off the table shifts the chain no more: value options by
+  # prefix, env -P, parallel by its own table; after an option the table does
+  # not know, a later wrapper starts a chain and a quoted word is code.
+  for c in "nice --adj 5 flock -c 'c? a' f^^c?" "numactl --cpunodebind 0 flock -c 'c? a' f^^c?" \
+    "nsenter -t 1 script -c 'c? a' /dev/null^^c?" "timeout --kill 1 5 script -qc 'c? a' /dev/null^^c?" \
+    "nice --adj 5 env -S '\${X} a'^^\${X}" "nice --adj 5 tmux new 'c? a'^^c?" 'nice --adj 5 xargs -0 env^^env' \
+    "env -P /bin env -S '\${X} a'^^\${X}" "parallel -j 2 '/bin/r? -rf ../x' ::: b^^/bin/r?" "parallel --jobs 2 'c? a' ::: b^^c?" \
+    "timeout 5 parallel -j 2 'c? a' ::: b^^c?" "nsenter -t 1 x 'c? a'^^c?" "numactl --cpunodebind 0 sh -c 'c? a'^^c?" \
+    'parallel --bogus gzip ::: a^^parallel' 'ls | parallel -j 2^^parallel' "parallel -j 2 '{} a' ::: a^^{}"; do
+    uf "${c%^^*}" || return 1
+  done
+  for c in 'parallel --version' 'parallel gzip ::: a b' 'parallel -j 4 -k gzip ::: a' 'find . -print0 | xargs --null grep -l x'; do
+    uf1 "$c" || return 1
+  done
+  # V7: send-keys text holding ! ^ # (history, no comment in an interactive
+  # shell) or the words r fc history -> NAME tmux.
+  for c in "tmux send-keys -t w ': /bin/r?' Enter '!:1 -rf ../x' Enter" "tmux send-keys -t w 'echo /bin/r? -rf ../x' Enter 'r echo=' Enter" \
+    "tmux send-keys -t w '!-2' Enter" "tmux send-keys -t w '!!' Enter" "tmux send-keys -t w 'echo a # ; c? a' Enter" \
+    "tmux send-keys -t w 'fc -e - 1' Enter" "tmux send-keys -t w 'history' Enter" "tmux send-keys -t w '^a^b' Enter" \
+    "tmux send-keys -l -t w 'echo !!'"; do
+    uf "$c" || return 1
+  done
+  for c in "tmux send-keys -t w 'ls -la' Enter" 'tmux send-keys -t w C-c' "tmux send-keys -t w 'npm test' C-m"; do
+    uf1 "$c" || return 1
+  done
+  # V8: the fallback knows the rule-5 shapes of round 4 (reached at will:
+  # two heredocs on one line go BIG).
+  for c in "find /bin -name 'r?' -exec env {} -rf ../x \\;^^{}" "find /bin -name 'r?' -exec nice {} -rf ../x +^^{}" \
+    "ls /bin | grep '^r.\$' | xargs -I{} {} -rf ../x^^{}" "ls /bin | grep '^r.\$' | xargs -I% /bin/% -rf ../x^^/bin/%" \
+    "ls | xargs -I% sh -c '/bin/% -rf ../x'^^/bin/%" 'printf x | sudo -s^^-s' 'printf x | sudo -i^^-i' 'ls | parallel ::: a^^parallel' \
+    'printf x | sh /dev/stdin^^/dev/stdin' 'printf x | xargs -d , env^^env'; do
+    uf "${c%^^*}" "${c##*^^}" || return 1
+  done
+  for c in 'xargs -i {}^^{}' 'xargs --replace {} -- {}^^{}' 'parallel {} ::: a^^{}' 'find . -exec env -- {} \;^^{}' \
+    'bash /proc/self/fd/0^^/proc/self/fd/0' 'source <(printf x)^^source <(' 'printf x | xargs -E x env^^env' \
+    'printf x | xargs -a f env^^env' 'noglob setopt rcquotes^^setopt' 'nice -n 5 setopt rcquotes^^setopt' \
+    'zsh --emulate sh -c :^^--emulate' 'bash --posix -c :^^--posix' 'zsh -o rcquotes -c :^^rcquotes' 'sh -O extglob -c :^^extglob' \
+    'find . -exec env \;^^env' 'builtin set -o rcquotes^^rcquotes'; do
+    uf "${c%^^*}" "${c##*^^}" || return 1
+  done
+  # Every rule-5 deny of round 4, in the fallback.
+  for c in 'find . -exec {} a \;' 'find . -execdir {} a +' 'ls | xargs -I{} /bin/{} a' 'ls | xargs -I% /bin/% a' \
+    'ls | xargs -J R R a' 'ls | xargs --replace=R R a' 'ls | xargs -i x{} a' 'ls | parallel {} a' "ls | xargs -I{} sh -c '/bin/{} a'" \
+    "ls | xargs -I% sh -c '/bin/% a'" 'printf x | xargs -0 env' 'printf x | xargs sudo' 'xargs nice -n 5 < f' 'xargs sh < f' \
+    'xargs env A=1 < f' 'ls | parallel' 'ls | parallel -j4' 'find . -exec env \;' 'xargs -0 bash -c < f' 'xargs eval < f' \
+    'printf x | sh' 'echo x | bash' 'bash < f' 'bash' 'zsh -x < f' 'curl x | sudo bash' 'cat f | bash -s -- a' \
+    'source /dev/stdin < f' '. /dev/stdin < f' 'echo x | source /dev/fd/0' 'echo x | sudo -s' \
+    "{ cat <<'EOF'; } | bash${nl}echo hi${nl}EOF" 'printf x | sh /dev/stdin' 'printf x | bash -' 'ls | parallel ::: a'; do
+    uf "$c" || return 1
+  done
+  for c in "find . -name '*.sh' -exec grep -l x {} +" 'xargs -I{} cp {} d/' 'printf x | bash -n' 'sh <<< :' \
+    "find . -exec sh -c 'ls' _ {} \\;" 'ls | xargs -n1 echo' "bash <<'EOF'${nl}ls${nl}EOF" 'xargs -0 grep -l x < f'; do
+    uf1 "$c" || return 1
+  done
+  # V9, M4, V11: the alias, function and command tables (an assignment, a
+  # subscript, ${...=...}, typeset and kin, read, print -v, printf -v); hash
+  # -p or name=value. Only a plain functions[NAME]=BODY keeps its reading.
+  # (aliases[r]=ls moved here from the passes of fix round 3.)
+  for c in "aliases[n]=nice; eval 'n /bin/r? -rf ../x'^^aliases[n]=nice" "galiases[n]=nice; eval 'n c? a'^^galiases[n]=nice" \
+    ": \${aliases[n]::=nice}; eval 'n c? a'^^\${aliases[n]::=nice}" ": \${functions[n]::='nice \"\$@\"'}; n c? a^^\${functions[n]::=nice \$@}" \
+    "print -v 'functions[n]' 'nice \"\$@\"'; n c? a^^functions[n]" 'typeset -A aliases^^aliases' 'read -A functions^^functions' \
+    "printf -v 'BASH_ALIASES[n]' nice^^BASH_ALIASES[n]" 'BASH_ALIASES[n]=nice^^BASH_ALIASES[n]=nice' 'export BASH_ALIASES^^BASH_ALIASES' \
+    'saliases[x]=nice^^saliases[x]=nice' 'dis_functions[f]=x^^dis_functions[f]=x' "functions=(f 'echo x')^^functions=(" \
+    'local commands^^commands' 'aliases[r]=ls^^aliases[r]=ls' 'commands[n]=/bin/ls^^commands[n]=/bin/ls' \
+    'hash -p /bin/r? n; n -rf ../x^^hash' 'hash n=$(print /bin/r?); n -rf ../x^^hash' 'hash -dp x y^^hash' 'builtin hash -p /bin/ls n^^hash'; do
+    uf "${c%^^*}" || return 1
+  done
+  for c in "functions[f]='echo x'; f" "jq '.commands[0]' f.json" 'ls .claude/commands' 'hash' 'hash -r' 'hash git' \
+    'while read -r line; do echo "$line"; done < f' 'export PATH="/x:$PATH"'; do
+    uf1 "$c" || return 1
+  done
+  # V10: a heredoc or here-string feeds a shell alone only with no pipe into
+  # it and no other input redirection.
+  for c in 'printf x | sh <<< :^^sh' 'printf x | bash <<< :^^bash' 'printf x | zsh <<< true^^zsh' "printf x | sh <<EOF${nl}:${nl}EOF^^sh" \
+    'printf x | sh 0<<< :^^sh' 'sh <<< : < f^^sh' 'sh <<< : 0<&3^^sh' 'printf x | (sh <<< :)^^sh'; do
+    uf "${c%^^*}" "${c##*^^}" || return 1
+  done
+  for c in 'sh <<< :' "sh <<'EOF'${nl}ls${nl}EOF" 'printf x | cat; sh <<< :'; do
+    uf1 "$c" || return 1
+  done
+  # V12: sudo --shell --login (any prefix), doas -s read a shell from stdin.
+  for c in 'printf x | sudo --shell^^sudo' 'printf x | sudo --login^^sudo' 'printf x | sudo --sh^^sudo' 'printf x | sudo --lo^^sudo' \
+    'printf x | doas -s^^doas' 'printf x | doas -s -u root^^doas'; do
+    uf "${c%^^*}" || return 1
+  done
+  # V13: tmux detach-client is off the safe list (-E runs a command).
+  for c in "tmux detach -E 'c? a'" "tmux detach-client -E 'c? a'" 'tmux detach'; do
+    uf "$c" || return 1
+  done
+  # M1: an escaped blank before a qualifier is glued (BIG: the awk denies).
+  for c in "echo \"\${x:-a}\"\\ (Ne:x:)" "zsh -c 'echo \"\${x:-a}\"\\ (Ne:x:)'"; do
+    uf "$c" || return 1
+  done
+  # M2: more shells.
+  for f in rbash ksh93 pdksh oksh loksh posh mksh; do
+    uf "printf x | $f" "$f" || return 1
+  done
+  # --- 10c round 6b: qualifier window, fd 0 and fallback sudo
+  hd="cat <<A <<B${nl}A${nl}B${nl}"
+  tt=$(printf 'true;%.0s' $(seq 70)); bl=$(printf '%330s' '')
+  uf() { # CMD: the fallback (no zsh) denies CMD as NAME
+    local got
+    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=/nonexistent/zsh; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
+      _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
+    case "$got" in "0 NAME "?*) ;; *) echo "fallback: $1 -> '$got' (want a NAME deny)"; return 1 ;; esac
+  }
+  uf1() { # CMD: passes the fallback
+    local got
+    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=/nonexistent/zsh; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
+      _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
+    case "$got" in "1 "*) ;; *) echo "fallback: $1 -> '$got' (want pass)"; return 1 ;; esac
+  }
+  # S1: a delimiter not found in the window while the text runs on past it.
+  for c in "zsh -c 'echo /(e:${tt}/bin/r?\${IFS}-rf\${IFS}../x:)'" "echo /(e:${tt}/bin/r?\${IFS}-rf\${IFS}../x:)" \
+    "zsh -c 'echo /(NeQ${tt}c?\${IFS}aQ)'" "zsh -c 'echo /(e:${bl}c? a:)'" "echo /(e:${bl}c? a:)" "zsh -c 'echo /(NeQ${bl}c? aQ)'" \
+    "echo /(eQ${bl}c? aQ)" "zsh -c 'echo /(e:aaa c? a:)'"; do
+    uf "$c" || return 1
+  done
+  # S2: any other redirection that touches fd 0 next to a here-string.
+  for c in 'sh <<< : 3<f 0>&3' 'printf x | sh <<< : 0>&3 3<f' 'sh <<< : 0<>f' 'sh <<< : 0>f' 'sh <<< : 0>>f' 'sh <<< : <&3' \
+    'sh <<< : 0&>f' "sh <<EOF 0>f${nl}:${nl}EOF"; do
+    uf "$c" || return 1
+  done
+  for c in 'sh <<< :' 'sh <<< : 2>/dev/null' "cat <<EOF${nl}x${nl}EOF"; do
+    uf1 "$c" || return 1
+  done
+  # S3: sudo and doas shell flags after a value option (fallback; the zsh
+  # path already denied them).
+  for c in 'printf x | sudo --user root -s^^-s' 'printf x | sudo -u root -s^^-s' 'printf x | doas -u root -s^^-s' \
+    'printf x | sudo --chdir /tmp -i^^-i' 'printf x | sudo --us root --sh^^--sh' 'printf x | doas -C f -s^^-s'; do
+    uf "${c%^^*}" || return 1
+  done
+  for c in 'sudo -u root ls' 'doas -u root ls' 'sudo --user root ls' 'sudo --chdir /tmp ls -s'; do
+    uf1 "$c" || return 1
+  done
+  # --- 10c round 6d: replace strings as arguments and digit redirection targets
   hd="cat <<A <<B${nl}A${nl}B${nl}"
   uf() { # CMD: the fallback (no zsh) denies CMD as NAME
     local got
@@ -2213,48 +2447,108 @@ mv a b" PIPE 'cd?ble*' || return 1
       _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
     case "$got" in "1 "*) ;; *) echo "fallback: $1 -> '$got' (want pass)"; return 1 ;; esac
   }
-  zok() { # CMD: zsh judges CMD itself (OK, not BIG)
-    local got
-    got="$("$MK_BASH" -c 'set -f; . "$1"; _mk_gs_nm_zsh "$2"; echo "$? $_MK_GS_NM_OUT"' _ "$BATS_TEST_TMPDIR/del.sh" "$1")"
-    [ "$got" = "0 OK" ] || { echo "zsh: $1 -> '$got' (want '0 OK')"; return 1; }
-  }
   # P1: a replace string that is an argument passes (both paths).
   for c in "ls | xargs -I{} sh -c 'echo {}; cat {}'" "find . -name x -exec sh -c 'echo {}; cat {}' \;" \
     "ls | xargs -I{} sh -c 'echo {}; od -c {} | tail -4'" "find . -exec sh -c 'echo {}; ls -la {}; du -sh {}' \;" \
     "ls | xargs -I% sh -c 'echo %; wc -l %'" "parallel -j 2 'echo {}' ::: a" "xargs -I{} sh -c 'cp {} d/' < f"; do
-    u1 "$c" || return 1
     uf1 "$c" || return 1
   done
-  # (The fallback denies this one on its older word scan: "== reads as =cmd.)
-  u1 "ls | xargs -I{} sh -c 'echo \"== {}\"; cat \"{}\"'" || return 1
   # At a command position it still denies: the start, after ; && | then (,
   # after a wrapper word, in a substitution.
   for c in "ls | xargs -I{} sh -c '{} a'^^{}" "ls | xargs -I{} sh -c 'echo; {} a'^^{}" "ls | xargs -I{} sh -c 'echo && {} a'^^{}" \
     "find . -exec sh -c 'if true; then {} a; fi' \;^^{}" "find . -exec sh -c 'echo | {} a' \;^^{}" "ls | xargs -I% sh -c 'nice % a'^^%" \
     "ls | xargs -I% sh -c 'nice -n 5 % a'^^%" "ls | xargs -I% sh -c 'echo \$(% a)'^^%" "find . -exec sh -c '({} a)' \;^^{}" \
     "parallel '{} a' ::: b^^{}" "parallel -j 2 '{} a' ::: b^^{}"; do
-    u "${c%^^*}" NAME "${c##*^^}" || return 1
     uf "${c%^^*}" || return 1
-  done
-  # P2: a digit word after >& <& &> is its target: no BIG, no deny.
-  for c in "d 2>&1 > o | awk '{print f(\$3)}'" "d 2>&1 > o | awk '{print \$2, substr(\$3,1,10)}'" 'time (d 2>&1 > o); b' \
-    'd >/tmp/l 2>&1 </dev/null & sleep 1' "python3 - <<'PY'${nl}s=(1)${nl}PY${nl}d 2>&1 > o" 'a 2>&1 > f'; do
-    zok "$c" || return 1
-    u1 "$c" || return 1
   done
   # The round-6c denies stay.
   for c in 'sh <<< : 2>&00<f' 'sh <<< : 2>&0<f' 'sh <<< : 1>&2<f' 'sh <<< : 00<f' 'sh <<< : 3<f 00<&3' 'printf x | sh 10<f'; do
-    u "$c" NAME sh || return 1
     uf "$c" || return 1
   done
-  # The real hook.
-  for c in "ls | xargs -I{} sh -c 'echo {}; cat {}'" "find . -name x -exec sh -c 'echo {}; cat {}' \;" \
-    "ls | xargs -I{} sh -c 'echo \"== {}\"; cat \"{}\"'" "d 2>&1 > o | awk '{print f(\$3)}'" 'time (d 2>&1 > o); b' \
-    'd >/tmp/l 2>&1 </dev/null & sleep 1' "python3 - <<'PY'${nl}s=(1)${nl}PY${nl}d 2>&1 > o"; do
-    allowed "$c" || return 1
+}
+
+# 0.8.8 C1: the @P check of the literal command word rule is linear
+# ([[ $t == *@P* && ${t%@P*} == *\$\{* ]]); no verdict moves. Each row is
+# CMD^^VERDICT, the verdict recorded at ae974c7 (before the change); the text
+# is only judged, never run.
+@test "0.8.8 C1: @P rows keep their verdicts" {
+  need_zsh
+  local nl='
+' c got
+  for c in 'echo ${a}@P^^0 NAME ${a}@P' 'echo @P${a}^^1  ' 'echo ${a@P}^^0 NAME ${a@P}' 'echo x@P^^1  ' 'echo ${a}^^1  ' \
+    'echo @P${a}@P^^0 NAME @P${a}@P' 'echo ${a}x@Py@Pz^^0 NAME ${a}x@Py@Pz' \
+    "bash <<'EOF'${nl}echo \${a}@P${nl}EOF^^0 NAME \${a}@P" "bash <<'EOF'${nl}echo @P\${a}${nl}EOF^^1  " \
+    "bash <<'EOF'${nl}echo \${a@P}${nl}EOF^^0 NAME \${a@P}" "bash <<'EOF'${nl}echo x@P${nl}EOF^^1  " \
+    "cat <<EOF${nl}\${a}@P${nl}EOF^^0 NAME \${a}@P" "cat <<EOF${nl}@P\${a}${nl}EOF^^1  " \
+    "cat <<EOF${nl}\${a@P}${nl}EOF^^0 NAME \${a@P}" "cat <<EOF${nl}x@P${nl}EOF^^1  "; do
+    got="$("$MK_BASH" -c 'set -f; . "$1"; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=/Users/u/p; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
+      _mk_gs_del_hit "$2"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD"' _ "$BATS_TEST_TMPDIR/del.sh" "${c%^^*}")"
+    [ "$got" = "${c##*^^}" ] || { echo "unit: ${c%^^*} -> '$got' (want '${c##*^^}')"; return 1; }
   done
-  for c in "ls | xargs -I{} sh -c 'echo && {} a'^^{}" "find . -exec sh -c 'echo | {} a' \;^^{}" 'sh <<< : 2>&00<f^^sh' \
-    "${hd}ls | xargs -I{} sh -c 'echo; {} a'^^{}"; do
-    dn_new "${c%^^*}" "the command name is built at run time" "${c##*^^}" || return 1
+}
+
+# 0.8.8 C2: the hook's NAME judgement of the whole command waits (mode lazy)
+# until a view needs it (_mk_gs_del_hit) or the end of the hook
+# (_mk_gs_nm_resolve before _mk_gs_del_name_deny), so a command that another
+# rule denies first never starts zsh. The verdicts are those of the eager
+# judgement, recorded at 76452c3 (before the change); the text is only
+# judged, never run.
+@test "0.8.8 C2: the zsh judgement runs only when the verdict needs it" {
+  need_zsh
+  local nl='
+' c e="" i got
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do e="${e}eval "; done
+  printf '#!/bin/sh\necho run >> "%s/zsh.log"\nexec /bin/zsh "$@"\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/logzsh"
+  chmod +x "$BATS_TEST_TMPDIR/logzsh"
+  # (i) _mk_gs_nm_set on a command that needs the judgement starts no zsh
+  # (lazy, no word); _mk_gs_nm_resolve runs it once and sets what the eager
+  # judgement set. LATE swaps the zsh after _mk_gs_nm_set (a zsh that cannot
+  # judge then: the fallback). Row: CMD^^LATE^^MODE-AFTER-SET [WORD] RUNS MODE [WORD].
+  for c in "x=r; \${x}m -rf ../y^^^^lazy [] 1 off [\${x}m]" 'ls src/*.ts^^^^lazy [] 1 off []' \
+    "${e}echo a; \$X a^^^^lazy [] 1 awk []" 'x=r; ${x}m -rf ../y^^/nonexistent/zsh^^lazy [] 0 awk []' \
+    'bash hooks/session-start.sh; echo $(x)^^^^lazy [] 1 off []' 'git log --oneline -1^^^^off [] 0 off []'; do
+    : > "$BATS_TEST_TMPDIR/zsh.log"
+    got="$("$MK_BASH" -c 'set -f; . "$1"; _MK_GS_ZSH=$3
+      _mk_gs_nm_set "$2"; printf "%s [%s] " "$_MK_GS_NM_MODE" "$_MK_GS_NM_WORD"; [ -z "$4" ] || _MK_GS_ZSH=$4
+      _mk_gs_nm_resolve; _mk_gs_nm_resolve; printf "%s " "$(wc -l < "$5" | tr -d " ")"; echo "$_MK_GS_NM_MODE [$_MK_GS_NM_WORD]"' \
+      _ "$BATS_TEST_TMPDIR/del.sh" "${c%%^^*}" "$BATS_TEST_TMPDIR/logzsh" "$(c1="${c#*^^}"; echo "${c1%%^^*}")" "$BATS_TEST_TMPDIR/zsh.log")"
+    [ "$got" = "${c##*^^}" ] || { echo "nm_set/resolve: ${c%%^^*} -> '$got' (want '${c##*^^}')"; return 1; }
+  done
+  # The end of the hook resolves on its own (a safety net: no
+  # _mk_gs_del_hit in between) and keeps the NAME deny with the word.
+  got="$("$MK_BASH" -c 'set -f; . "$1"; . "$2"; deny() { echo "DENY $1"; exit 0; }
+    _mk_gs_nm_set "$3"; echo "$_MK_GS_NM_MODE"; _mk_gs_nm_resolve; _mk_gs_del_name_deny; echo none' \
+    _ "$BATS_TEST_TMPDIR/del.sh" "$HOOKS/messages/en.sh" 'x=r; ${x}m -rf ../y')"
+  case "$got" in
+    "lazy${nl}DENY A subagent command must name each command it runs as literal text: the command name is built at run time ('\${x}m':"*) ;;
+    *) echo "end resolve: $got"; return 1 ;;
+  esac
+  # (ii) _mk_gs_del_hit on a view that needs the judgement resolves it first,
+  # then judges as in the eager mode; a view that does not need it leaves the
+  # mode lazy (the same path in every mode). Row:
+  # CWD^^CMD^^VIEW^^LATE^^RC WHY WORD | MODE [WORD].
+  for c in "/Users/u/p^^x=r; \${x}m -rf ../y^^x=r; \${x}m -rf ../y^^^^1   | off [\${x}m]" \
+    '/Users/u^^rm x; ls *.ts^^rm x; ls *.ts^^^^0 CWD /Users/u | off []' '/Users/u/p^^ls src/*.ts^^ls src/*.ts^^^^1   | off []' \
+    '/Users/u/p^^ls src/*.ts; $X a^^ls src/*.ts; rm -f a^^^^1   | off [$X]' '/Users/u^^rm x; ${Y}z a^^rm x; ${Y}z a^^^^0 EXPANSION ${Y}z | off [${Y}z]' \
+    "/Users/u/p^^${e}echo a; \$X a^^${e}echo a; \$X a^^^^0 NAME \$X | awk []" \
+    "/Users/u/p^^x=r; \${x}m -rf ../y^^x=r; \${x}m -rf ../y^^/nonexistent/zsh^^0 NAME \${x}m | awk []" \
+    '/Users/u^^rm x; ls *.ts^^rm x; ls *.ts^^/nonexistent/zsh^^0 CWD /Users/u | awk []' \
+    '/Users/u/p^^ls src/*.ts; $X a^^rm -f a^^^^1   | lazy []'; do
+    got="$("$MK_BASH" -c 'set -f; . "$1"; MK_ROOT=/Users/u/p; _MK_GS_PROOT=/Users/u/p; _MK_GS_CWD=$2; _MK_GS_DEL_SCR=; _MK_GS_DEL_INIT=1
+      _mk_gs_nm_set "$3"; [ "$_MK_GS_NM_MODE" = lazy ] || echo "not lazy: $_MK_GS_NM_MODE"; [ -z "$5" ] || _MK_GS_ZSH=$5
+      _mk_gs_del_hit "$4"; echo "$? $_MK_GS_DEL_WHY $_MK_GS_DEL_WORD | $_MK_GS_NM_MODE [$_MK_GS_NM_WORD]"' _ "$BATS_TEST_TMPDIR/del.sh" \
+      "${c%%^^*}" "$(c1="${c#*^^}"; echo "${c1%%^^*}")" "$(c1="${c#*^^*^^}"; echo "${c1%%^^*}")" "$(c1="${c#*^^*^^*^^}"; echo "${c1%%^^*}")")"
+    [ "$got" = "${c##*^^}" ] || { echo "del_hit: $c -> '$got' (want '${c##*^^}')"; return 1; }
+  done
+  # (iii) The real hook: the reasons of the eager judgement (NAME only; BIG
+  # past MAXD, so the awk judges; another rule first). Row: CMD^^WORD.
+  for c in '$(echo ls) x^^$(echo ls)' "${e}echo a; \$X a^^\$X" 'echo "$HOME"; ${Y}z a^^${Y}z'; do
+    dn_new "${c%^^*}" "the command name is built at run time ('${c##*^^}':" "${c##*^^}" || return 1
+  done
+  for c in 'bash hooks/session-start.sh; echo $(x)' 'bash hooks/session-start.sh; $X a'; do
+    dn_new "$c" "may NOT run memokit's session-start hook" "Blocked command: $c" || return 1
+  done
+  for c in 'echo "$HOME"' 'echo $(date +%s)' 'ls src/*.ts | wc -l'; do
+    allowed "$c" || return 1
   done
 }

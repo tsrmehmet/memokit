@@ -45,6 +45,9 @@ A lock (`mk_lock_take`, `common.sh`) is a directory won by an owner file `o`
 that the take creates exclusively; since 0.8.7 an `o` that is not a regular
 file of the user (a symlink, a FIFO) is not a lock won, the take does not open
 one that is already there, and a failed take removes only what it created.
+`mk_zsh_path` (`common.sh`, 0.8.8) is the one lookup of zsh (`/bin/zsh`, else an
+absolute `zsh` on `PATH`) for the subagent guard and `session-start.sh`, which
+warns once when it finds none; there is no override.
 `worktrees.sh` (leftover worktrees under `.claude/worktrees/` and `mk/*`
 branches) is sourced after `common.sh` by `session-start.sh` (`mk_wt_count`)
 and the sweep CLI (`mk_wt_list`); it is read-only and documents its statuses

@@ -44,10 +44,16 @@ load helpers
   grep -qF '`remote.hosts[]`' "$MK_REPO/README.md"
   grep -qF '`careful.patterns[].target`' "$MK_REPO/README.md"
 }
-@test "changelog: 0.8.7 entry matches plugin.json version" {
+@test "changelog: 0.8.8 entry matches plugin.json version" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.8.7" ]
+  [ "$v" = "0.8.8" ]
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
+  sec="$(awk '/^## 0\.8\.8/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  printf '%s' "$sec" | grep -qF '### Guards'
+  printf '%s' "$sec" | grep -qF '### Session start'
+  printf '%s' "$sec" | grep -qF '### CI and tests'
+}
+@test "changelog: 0.8.7 entry is still present" {
   sec="$(awk '/^## 0\.8\.7/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
   printf '%s' "$sec" | grep -qF '### Guards'
   printf '%s' "$sec" | grep -qF '### Locks'

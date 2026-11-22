@@ -4175,7 +4175,7 @@ endpipe() {
     if (( pcr )); then jl "$HB[$k]" l $(( dp + 1 )) 1
     elif [[ $HQ[$k] == 0 ]]; then
       evx "$HB[$k]" && hit "$HB[$k]"
-      { [[ $HB[$k] == *\$\{*@P* ]] || evp "$HB[$k]" } && pend "$HB[$k]"
+      { [[ $HB[$k] == *@P* && ${HB[$k]%@P*} == *\$\{* ]] || evp "$HB[$k]" } && pend "$HB[$k]"
       scan "$HB[$k]" $dp body
     fi
   done
@@ -4240,7 +4240,7 @@ jl() {
     fi
     if [[ $md == l ]]; then
       case $t in
-        (*\$\{*|*\$\~*|*\$[\^=+#]*) evx "$t" && hit "$t"; { [[ $t == *\$\{*@P* ]] || evp "$t" } && pend "$t" ;|
+        (*\$\{*|*\$\~*|*\$[\^=+#]*) evx "$t" && hit "$t"; { [[ $t == *@P* && ${t%@P*} == *\$\{* ]] || evp "$t" } && pend "$t" ;|
         (*\(*) [[ $st == AF ]] || ! gq "$t" || pend "$t" ;|
         (*[\$\<\>=]\(*|*\`*) scan "$t" $dp ;;
       esac
@@ -4425,18 +4425,26 @@ jl "$MK_NM_V" l 0 1
 [[ -n $PEND ]] && hit "$PEND"
 print -r -- OK
 '
-_MK_GS_ZSH=""; _MK_GS_NM_OUT=""; _MK_GS_NM_MODE=""; _MK_GS_NM_WORD=""; _MK_GS_DEL_NMA=0
+_MK_GS_ZSH=""; _MK_GS_NM_OUT=""; _MK_GS_NM_MODE=""; _MK_GS_NM_WORD=""; _MK_GS_NM_CMD=""; _MK_GS_DEL_NMA=0
+# _mk_gs_zsh_ok -- zsh is there: sets _MK_GS_ZSH once (the path of mk_zsh_path,
+# else the sentinel none) and succeeds only for an absolute executable path; a
+# relative name (none) would be looked up in the cwd or on PATH.
+_mk_gs_zsh_ok() {
+  if [ -z "$_MK_GS_ZSH" ]; then
+    _MK_GS_ZSH="$(mk_zsh_path)" || _MK_GS_ZSH=none
+  fi
+  case "$_MK_GS_ZSH" in
+    /*) [ -x "$_MK_GS_ZSH" ] ;;
+    *) return 1 ;;
+  esac
+}
 # _mk_gs_nm_zsh VIEW -- the zsh judgement of VIEW: 0 with _MK_GS_NM_OUT OK or
 # the word, 1 when zsh cannot judge it (no zsh: /bin/zsh, else the one on
 # PATH; a failure, BIG or any other output).
 _mk_gs_nm_zsh() {
   local out tab="	"
   _MK_GS_NM_OUT=""
-  if [ -z "$_MK_GS_ZSH" ]; then
-    if [ -x /bin/zsh ]; then _MK_GS_ZSH=/bin/zsh; else _MK_GS_ZSH="$(command -v zsh 2>/dev/null)" || _MK_GS_ZSH=""; fi
-    case "$_MK_GS_ZSH" in /*) ;; *) _MK_GS_ZSH=none ;; esac
-  fi
-  [ -x "$_MK_GS_ZSH" ] || return 1
+  _mk_gs_zsh_ok || return 1
   out="$(MK_NM_V="$1" LC_ALL=C "$_MK_GS_ZSH" -f -c "$_MK_GS_NM_ZSH" 2>/dev/null)" || return 1
   case "$out" in
     OK) _MK_GS_NM_OUT=OK ;;
@@ -4465,18 +4473,37 @@ _mk_gs_nm_need() {
 # came (heredoc bodies and quoting are read by the lexer): a NAME word waits
 # in _MK_GS_NM_WORD for _mk_gs_del_name_deny, and _mk_gs_del_hit judges no
 # NAME on any view (_MK_GS_NM_MODE off). When zsh cannot judge, every view
-# goes to the awk scan, as in v2 (_MK_GS_NM_MODE awk).
+# goes to the awk scan, as in v2 (_MK_GS_NM_MODE awk). The zsh run itself
+# waits (0.8.8; _MK_GS_NM_MODE lazy, the command in _MK_GS_NM_CMD) until the
+# verdict needs it: _mk_gs_nm_resolve.
 _mk_gs_nm_set() {
   local LC_ALL=C
-  _MK_GS_NM_MODE=off
+  _MK_GS_NM_MODE=off; _MK_GS_NM_CMD=""
   # (Past the bound the command is denied as too large; the awk judges.)
   [ "${#1}" -le "${MK_GS_MAX_CHARS:-65536}" ] || { _MK_GS_NM_MODE="awk"; return 0; }
   _mk_gs_nm_need "$1" || return 0
-  if _mk_gs_nm_zsh "$1"; then
+  # No zsh (the lookup of _mk_gs_nm_zsh): the awk at once, as before.
+  _mk_gs_zsh_ok || { _MK_GS_NM_MODE="awk"; return 0; }
+  _MK_GS_NM_MODE=lazy; _MK_GS_NM_CMD="$1"
+  return 0
+}
+# _mk_gs_nm_resolve -- the waiting judgement of _mk_gs_nm_set, run once
+# (mode lazy only): mode off with the NAME word, or mode awk when zsh cannot
+# judge the command (BIG, a failure), exactly what the judgement at once set.
+# Called by _mk_gs_del_hit before it reads the mode of a view that needs the
+# judgement, and before _mk_gs_del_name_deny. Until then a deny comes from a
+# rule that reads neither the mode nor the word, or from _mk_gs_del_hit on a
+# view that does not need the judgement (the same path in every mode).
+_mk_gs_nm_resolve() {
+  [ "$_MK_GS_NM_MODE" = lazy ] || return 0
+  local LC_ALL=C
+  _MK_GS_NM_MODE=off
+  if _mk_gs_nm_zsh "$_MK_GS_NM_CMD"; then
     [ "$_MK_GS_NM_OUT" = OK ] || _MK_GS_NM_WORD="$_MK_GS_NM_OUT"
   else
     _MK_GS_NM_MODE="awk"
   fi
+  _MK_GS_NM_CMD=""
   return 0
 }
 _MK_GS_DEL_SCR=""; _MK_GS_DEL_INIT=0; _MK_GS_DEL_WHY=""; _MK_GS_DEL_WORD=""
@@ -4729,10 +4756,14 @@ _mk_gs_del_hit() {
   # # ^ < >): such a view is judged by zsh (_mk_gs_nm_zsh; mode zsh, the
   # default) or by the awk (mode awk, the fallback); in mode off (the hook,
   # which judges NAME once, _mk_gs_nm_set) not here. Any other view keeps
-  # this no-process path.
+  # this no-process path. In mode lazy (the hook's judgement still waits) a
+  # view that needs it resolves it first (_mk_gs_nm_resolve: off or awk).
   # shellcheck disable=SC2016  # a regex, not an expansion
   local LC_ALL=C re Q='' nm='' b1='(^|[[:space:];|&<>()=/`!])' b2='($|[[:space:];|&<>()=`${])'
-  [ "$nmm" = off ] || ! _mk_gs_nm_need "$view" || nm=1
+  if [ "$nmm" != off ] && _mk_gs_nm_need "$view"; then
+    [ "$nmm" = lazy ] && { _mk_gs_nm_resolve; nmm="$_MK_GS_NM_MODE"; }
+    [ "$nmm" = off ] || nm=1
+  fi
   case "$view" in
     *'"'*|*"'"*|*\\*)
       b1=''; b2=''; Q='["'"'"'\\$]*'
@@ -4935,7 +4966,8 @@ if [ "${MK_REMOTE_ENABLED:-0}" = 1 ]; then
   . "$MK_LIB_DIR/remote.sh" 2>/dev/null
 fi
 # The literal command word rule judges the command once, as it came (0.8.7
-# Task 10c); its deny waits for the end (_mk_gs_del_name_deny).
+# Task 10c); its deny waits for the end (_mk_gs_del_name_deny), and its zsh
+# run until the verdict needs it (0.8.8, _mk_gs_nm_resolve).
 _mk_gs_nm_set "$CMD_ORIG"
 _mk_gs_rule3 "$CMD_ORIG"
 [ "$CMD" = "$CMD_ORIG" ] || _mk_gs_rule3 "$CMD"
@@ -5199,5 +5231,9 @@ done <<EOF
 $SEGMENTS
 EOF
 
+# A safety net: today the delete gate on the command (or its view without
+# heredoc bodies) has always resolved the judgement by here; should a later
+# change add a path that skips the delete gate, the NAME deny still holds.
+_mk_gs_nm_resolve
 _mk_gs_del_name_deny
 exit 0

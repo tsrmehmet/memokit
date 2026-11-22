@@ -324,3 +324,32 @@ libp() { "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; $1" _ "$2"; }
     [ "$output" = "convert" ] || { echo "accepted: $c -> $output"; false; }
   done
 }
+
+@test "0.8.8: mk_zsh_path finds zsh on PATH when /bin/zsh is missing" {
+  [ -x /bin/zsh ] && skip "/bin/zsh exists"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/zsh"
+  chmod +x "$BATS_TEST_TMPDIR/bin/zsh"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run lib 'mk_zsh_path'
+  [ "$status" -eq 0 ]
+  [ "$output" = "$BATS_TEST_TMPDIR/bin/zsh" ]
+}
+
+@test "0.8.8: mk_zsh_path refuses a relative PATH entry" {
+  [ -x /bin/zsh ] && skip "/bin/zsh exists"
+  PATH=/usr/bin:/bin command -v zsh >/dev/null 2>&1 && skip "zsh on the plain PATH"
+  mkdir -p "$BATS_TEST_TMPDIR/cwd"
+  printf '#!/bin/sh\nexit 0\n' > "$BATS_TEST_TMPDIR/cwd/zsh"
+  chmod +x "$BATS_TEST_TMPDIR/cwd/zsh"
+  cd "$BATS_TEST_TMPDIR/cwd"
+  PATH=".:/usr/bin:/bin" run lib 'mk_zsh_path'
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "0.8.8: mk_zsh_path prints /bin/zsh when it exists" {
+  [ -x /bin/zsh ] || skip "/bin/zsh missing"
+  run lib 'mk_zsh_path'
+  [ "$status" -eq 0 ]
+  [ "$output" = "/bin/zsh" ]
+}

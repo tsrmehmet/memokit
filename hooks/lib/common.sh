@@ -319,3 +319,16 @@ $MK_GUARDED_DIRS
 EOF
   return 1
 }
+
+# mk_zsh_path -- print the absolute path of zsh and return 0, or print
+# nothing and return 1. /bin/zsh when executable, else the zsh on PATH when
+# command -v gives an absolute, executable path (a relative PATH entry gives
+# a relative path and is refused). One lookup for the guard and session-start.
+mk_zsh_path() {
+  local z
+  if [ -x /bin/zsh ]; then printf '%s\n' /bin/zsh; return 0; fi
+  z="$(command -v zsh 2>/dev/null)" || return 1
+  case "$z" in /*) ;; *) return 1 ;; esac
+  [ -x "$z" ] || return 1
+  printf '%s\n' "$z"
+}

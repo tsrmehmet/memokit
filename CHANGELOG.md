@@ -2,6 +2,25 @@
 
 Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.8.8 — 2026-11-22
+
+A hotfix of 0.8.7: zsh is now a stated requirement of the subagent guard (with a warning when it is missing), the literal command word rule costs about what the guard cost before it, and CI tests the path with zsh and the path without. No guard verdict and no deny reason changes, with zsh or without. No configuration change is needed.
+
+### Guards
+- **zsh is a requirement.** The literal command word rule (0.8.7) reads a command with zsh's own lexer; without zsh an older quote-blind scan judges, and the 0.8.7 note "denies more" understated it. Replayed on the author's past subagent commands with zsh forced off: on a random sample of 5,000 commands without a delete word, 1,557 (31 %) pass with zsh and are denied without it (about 30 % of ordinary subagent commands, weighted to all 83,256 past commands: `case $x in …`, quoted text with a parenthesis); of the 3,193 commands that hold a delete or move word, 13 (0.4 %). On the combined 8,193-command sample of 0.8.7 that is 5,444 allowed with zsh and 3,874 without. The README now lists zsh with the requirements (English and Turkish). macOS ships zsh; on Linux install it (`apt install zsh`). The fallback is unchanged and still fails closed.
+- **One zsh lookup.** `mk_zsh_path` (`hooks/lib/common.sh`) finds zsh as `/bin/zsh`, else an absolute `zsh` on `PATH`; the guard and the session start use it, so the two cannot disagree. There is no way to point the guard at another binary (a fake `zsh` that prints `OK` would turn the rule off).
+- **The literal command word rule costs less on a 64 KiB command.** One zsh pattern of the rule (`[[ $t == *\$\{*@P* ]]`) rescanned the rest of the word for every `${` (quadratic): a 63 KB word read 685 ms. It is now linear (the same set of strings). And the zsh judgement runs only when the verdict needs it, so a command that another rule denies first (too large, session-start, settings, remote) no longer starts zsh. CPU of the whole hook on a developer Mac, median of five, fixtures of `tests/guard-budget.bats`, in ms (before the rule `07353cf` / 0.8.7 / 0.8.8): `ss_long` 711 / 1,427 / 734, `set_inode` 476 / 929 / 492, `set_phys` 466 / 649 / 462, `set_user` 400 / 695 / 397, `ss_tail` 122 / 546 / 216, `ss_words` 616 / 846 / 837, `dg_words` 536 / 659 / 642. Four of the seven are back within 10 % of their level before the rule; no fixture is slower than in 0.8.7. A decision on a command of normal size still takes 0.14-0.25 s.
+
+### Session start
+- **A warning when zsh is missing.** In a memokit project the session start adds one notice per session when `mk_zsh_path` finds no zsh: the guard reads commands with a stricter fallback and denies many ordinary subagent commands; install zsh. No warning where zsh is present (message `SS_NO_ZSH`, English and Turkish).
+
+### CI and tests
+- **Both zsh paths are tested.** The Linux jobs are `ubuntu-24.04` with zsh and `ubuntu-26.04` without (a step fails that job if zsh appears on the runner), plus `macos-26` with zsh; the check names say "with zsh" or "no zsh". The tests that depend on the path are split (`need_zsh`, `need_no_zsh`), and a test pins the fallback's deny of `case $x in …` without zsh, so a later relaxation of the fallback has to change it on purpose.
+
+### Known residuals
+- Not done, moved to "Open for 0.8.9" in the README: the zsh program's cost per token on a command of many lines (about 20 µs per token; `ss_words` +220 ms is such a zsh run of its own, 219 ms, because its remote deny comes after the delete gate), and the CPU growth outside zsh (`dg_words` about +100 ms, `ss_tail` +94 ms against the build before the rule). Three of the seven fixtures above stay over a 10 % margin until then. The macos-26 runner's CPU reads up to 30 % apart between runs; the 2 s bound of `guard-budget.bats` is unchanged, and a macOS job can still read a fixture over it.
+- Every other "Open for 0.8.8" item of the README is unchanged and now reads "Open for 0.8.9".
+
 ## 0.8.7 — 2026-11-21
 
 A security fix of the subagent guard (a command name built at run time no longer passes the delete/move gate), fewer false denies of that gate, a few stricter rules around it, and locks that only an owner file of your own wins. No configuration change is needed. Measured on a sample of 8,181 past subagent commands of the author's own projects (all 3,181 that hold a delete or move word, plus 5,000 others) against 0.8.6: 128 denies turn into allows, 24 allows turn into denies, 78 denies now name another word or class; 5,011 → 5,115 allowed.
