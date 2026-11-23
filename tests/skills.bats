@@ -764,3 +764,20 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   printf '%s' "$h" | grep -qF 'backticked phase key'
   printf '%s' "$h" | grep -qF 'talk-first stamp'
 }
+@test "0.9.1 init: memory folder and templates in the adopt flow" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  grep -qF '`$INIT detect "$ROOT" --memory-dir' "$f"
+  grep -qF 'auto-memory path' "$f"
+  grep -qF '`memoryType`' "$f"
+  grep -qF '`(source: memory/<file>)`' "$f"
+  grep -qF 'memory content goes into a tracked file' "$f"
+  grep -qF 'kept in place: unfilled template' "$f"
+  grep -qF 'never edited' "$f"
+  grep -qF 'is not a readable directory' "$f"
+  grep -qF 'is no memory' "$f"
+  grep -qF 'is replaced by the `CLAUDE.md` memokit writes' "$f"
+  grep -qF '`null` or any other type' "$f"
+  grep -qF 'an unfilled root `CLAUDE.md` template' "$f"
+  grep -qF 'root `AGENTS.md`: "kept in place: unfilled template (not imported)"' "$f"
+  grep -qF 'if `remove` refuses with exit 4, say so and leave the file' "$f"
+}

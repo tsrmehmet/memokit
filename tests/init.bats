@@ -444,3 +444,37 @@ EOF
   run INIT scaffold "$PROJ" en adopt; [ "$status" -eq 2 ]
   [ ! -e "$PROJ/CLAUDE.md" ]
 }
+
+@test "0.9.1 detect: a lone CLAUDE.md template is not an AI setup" {
+  mk_project none
+  mkdir -p "$PROJ/templates"; printf '%s' $'# {{NAME}}\n' > "$PROJ/templates/CLAUDE.md"
+  run INIT detect "$PROJ"
+  printf '%s' "$output" | jq -e '.aiSetup == false and .sources == 0'
+}
+
+@test "0.9.1 detect: a CLAUDE.md with a real rule and a placeholder is an AI setup" {
+  mk_project none
+  printf '%s' $'# Rules\n\n- keep {{DATABASE_URL}} out of git\n' > "$PROJ/CLAUDE.md"
+  run INIT detect "$PROJ"
+  printf '%s' "$output" | jq -e '.aiSetup == true'
+}
+
+@test "0.9.1 detect: memory topic files alone make an AI setup" {
+  mk_project none
+  local MEM="$PROJ/../mem dir $RANDOM"
+  mkdir -p "$MEM"; printf '%s' $'---\ntype: feedback\n---\nrule\n' > "$MEM/coding.md"
+  run INIT detect "$PROJ" --memory-dir "$MEM"
+  printf '%s' "$output" | jq -e '.aiSetup == true and .sources == 1 and .memoryError == false'
+  rm -f "$MEM/coding.md"; printf '%s' '- x' > "$MEM/MEMORY.md"
+  run INIT detect "$PROJ" --memory-dir "$MEM"
+  printf '%s' "$output" | jq -e '.aiSetup == false'
+  printf '%s' x > "$PROJ/afile"
+  run INIT detect "$PROJ" --memory-dir "$PROJ/afile"
+  printf '%s' "$output" | jq -e '.memoryError == true'
+  run INIT detect "$PROJ"
+  printf '%s' "$output" | jq -e '.memoryError == false'
+  run "$MK_BASH" -c '"$1" detect "$2" --bogus 2>/dev/null' _ "$MK_REPO/skills/init/scripts/memokit-init.sh" "$PROJ"
+  [ "$status" -eq 2 ]; [ -z "$output" ]
+  run INIT detect "$PROJ" --bogus
+  [ "$status" -eq 2 ]; [[ "$output" == *"usage: memokit-init.sh detect <root> [--memory-dir <dir>]"* ]]
+}

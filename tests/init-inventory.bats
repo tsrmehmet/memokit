@@ -319,3 +319,165 @@ src() { printf '%s' "$output" | jq -e --arg p "$1" ".sources[] | select(.path ==
   printf '%s' "$output" | jq -e '.adoptable == false and (.sources | length) == 1'
   run INIT detect "$PROJ"; printf '%s' "$output" | jq -e '.aiSetup == false and .sources == 0'
 }
+
+@test "0.9.1 inventory: an unfilled CLAUDE.md template is listed with template true and is not adoptable" {
+  mk_project none
+  put skills/init/templates/CLAUDE.md $'> x\n\n# {{NAME}}\n\n## Stack\n'
+  inv
+  src skills/init/templates/CLAUDE.md '.template == true and .group == "claude"'
+  printf '%s' "$output" | jq -e '.adoptable == false'
+}
+
+@test "0.9.1 inventory: AGENTS.md template, and a filled CLAUDE.md beside it still counts" {
+  mk_project none
+  put AGENTS.md '# {{PROJECT_NAME}}'
+  inv
+  src AGENTS.md '.template == true'
+  printf '%s' "$output" | jq -e '.adoptable == false'
+  put CLAUDE.md '# Real rules'
+  inv
+  src CLAUDE.md '.template == false'
+  printf '%s' "$output" | jq -e '.adoptable == true'
+}
+
+@test "0.9.1 inventory: lowercase {{name}} is not a template" {
+  mk_project none
+  put CLAUDE.md $'# Rules\nUse {{name}} in views\n'
+  inv
+  src CLAUDE.md '.template == false'
+  printf '%s' "$output" | jq -e '.adoptable == true'
+}
+
+@test "0.9.1 inventory: an upper-case placeholder outside CLAUDE.md/AGENTS.md is not a template" {
+  mk_project none
+  put .cursor/rules/a.mdc '# {{NAME}}'
+  inv
+  src .cursor/rules/a.mdc '.template == false'
+  printf '%s' "$output" | jq -e '.adoptable == true'
+}
+
+@test "0.9.1 inventory: a CLAUDE.md with real rules and an inline placeholder is not a template" {
+  mk_project none
+  put CLAUDE.md $'# Rules\n\n- never commit secrets\nSet {{DATABASE_URL}} before tests\n'
+  inv
+  src CLAUDE.md '.template == false'
+  printf '%s' "$output" | jq -e '.adoptable == true'
+}
+
+@test "0.9.1 inventory: an AGENTS.md with prose and a fenced placeholder is not a template" {
+  mk_project none
+  put AGENTS.md $'# Release\n\nRun the release script.\n\n```\nrelease {{RELEASE_NAME}}\n```\n'
+  inv
+  src AGENTS.md '.template == false'
+}
+
+@test "0.9.1 inventory: memokit's own CLAUDE.md template is a template" {
+  mk_project none
+  mkdir -p "$PROJ/skills/init/templates"
+  cp "$BATS_TEST_DIRNAME/../skills/init/templates/CLAUDE.md" "$PROJ/skills/init/templates/CLAUDE.md"
+  inv
+  src skills/init/templates/CLAUDE.md '.template == true'
+}
+
+@test "0.9.1 inventory: a pure template with CRLF line endings is a template" {
+  mk_project none
+  put CLAUDE.md $'> note\r\n\r\n# {{NAME}}\r\n\r\n<!-- fill me -->\r\n## Stack\r\n'
+  inv
+  src CLAUDE.md '.template == true'
+}
+
+@test "0.9.1 inventory: a memory symlink to a file is read through; a broken link is skipped" {
+  mk_project none
+  MEM="$PROJ/../mem dir $RANDOM"
+  mkdir -p "$MEM"
+  printf '%s' $'---\ntype: feedback\n---\nrule\n' > "$PROJ/real-target.md"
+  ln -s "$PROJ/real-target.md" "$MEM/linked.md"
+  ln -s "$PROJ/no-such-file.md" "$MEM/broken.md"
+  run INIT inventory "$PROJ" --memory-dir "$MEM"
+  [ "$status" -eq 0 ]
+  src memory/linked.md '.memoryType == "feedback" and .bytes > 0 and .group == "memory"'
+  printf '%s' "$output" | jq -e '[.sources[] | select(.path == "memory/broken.md")] == []'
+  printf '%s' "$output" | jq -e '.adoptable == true and .memoryError == false'
+}
+
+mem() { mkdir -p "$MEM"; printf '%s' "$2" > "$MEM/$1"; }
+
+@test "0.9.1 inventory: memory topic files are sources with their type" {
+  mk_project none
+  MEM="$PROJ/../mem dir $RANDOM"
+  mem coding.md $'---\nname: c\nmetadata:\n  type: feedback\n---\nrule\n'
+  mem old.md $'---\ntype: project\n---\nx\n'
+  mem bare.md 'no frontmatter'
+  mem MEMORY.md '- [c](coding.md)'
+  run INIT inventory "$PROJ" --memory-dir "$MEM"; [ "$status" -eq 0 ]
+  src memory/coding.md '.group == "memory" and .memoryType == "feedback" and .tracked == false'
+  src memory/old.md '.memoryType == "project"'
+  src memory/bare.md '.memoryType == null'
+  src memory/MEMORY.md '.memoryType == "index"'
+  printf '%s' "$output" | jq -e --arg m "$MEM" '.memoryDir == $m and .memoryError == false and .adoptable == true'
+  printf '%s' "$output" | jq -e '[.sources[] | select(.group == "memory") | .path | startswith("memory/")] | all'
+  printf '%s' "$output" | jq -e '[.sources[] | select(.group != "memory") | has("memoryType")] | any | not'
+}
+
+@test "0.9.1 inventory: a memory folder with only MEMORY.md is not adoptable" {
+  mk_project none
+  MEM="$PROJ/../mem dir $RANDOM"
+  mem MEMORY.md '- nothing'
+  run INIT inventory "$PROJ" --memory-dir "$MEM"; [ "$status" -eq 0 ]
+  printf '%s' "$output" | jq -e '.adoptable == false and .memoryDir != null'
+}
+
+@test "0.9.1 inventory: a missing memory folder is no memory, not an error" {
+  mk_project none
+  put CLAUDE.md '# Real rules'
+  run INIT inventory "$PROJ" --memory-dir /nonexistent-mk-mem; [ "$status" -eq 0 ]
+  printf '%s' "$output" | jq -e '.memoryDir == null and .memoryError == false'
+  src CLAUDE.md '.group == "claude"'
+}
+
+@test "0.9.1 inventory: a memory path that is a file sets memoryError" {
+  mk_project none
+  put CLAUDE.md '# Real rules'
+  put afile 'x'
+  run INIT inventory "$PROJ" --memory-dir "$PROJ/afile"; [ "$status" -eq 0 ]
+  printf '%s' "$output" | jq -e '.memoryDir == null and .memoryError == true'
+  src CLAUDE.md '.group == "claude"'
+}
+
+@test "0.9.1 inventory: without --memory-dir memoryDir is null" {
+  mk_project none
+  put CLAUDE.md '# Real rules'
+  inv
+  printf '%s' "$output" | jq -e '.memoryDir == null and .memoryError == false'
+  printf '%s' "$output" | jq -e '[.sources[] | select(.group == "memory")] == []'
+}
+
+@test "0.9.1 inventory: --memory-dir without a value or an unknown flag exits 2" {
+  mk_project none
+  local sh="$MK_REPO/skills/init/scripts/memokit-init.sh"
+  run "$MK_BASH" -c '"$1" inventory "$2" --memory-dir 2>/dev/null' _ "$sh" "$PROJ"
+  [ "$status" -eq 2 ]; [ -z "$output" ]
+  run "$MK_BASH" -c '"$1" inventory "$2" --bogus 2>/dev/null' _ "$sh" "$PROJ"
+  [ "$status" -eq 2 ]; [ -z "$output" ]
+  run INIT inventory "$PROJ" --memory-dir
+  [ "$status" -eq 2 ]; [[ "$output" == *"usage: memokit-init.sh inventory <root> [--memory-dir <dir>]"* ]] || false
+  run INIT inventory "$PROJ" --bogus
+  [ "$status" -eq 2 ]; [[ "$output" == *"usage: memokit-init.sh inventory <root> [--memory-dir <dir>]"* ]]
+}
+
+@test "0.9.1 inventory: an unreadable memory file is listed and the inventory continues" {
+  [ "$(id -u)" -ne 0 ] || skip "root can read mode 000 files"
+  mk_project none
+  MEM="$PROJ/../mem dir $RANDOM"
+  mem good.md $'---\ntype: feedback\n---\nrule\n'
+  mem locked.md $'---\ntype: user\n---\nx\n'
+  mem MEMORY.md $'- [x](locked.md) - index\n'
+  chmod 000 "$MEM/locked.md" "$MEM/MEMORY.md"
+  run INIT inventory "$PROJ" --memory-dir "$MEM"
+  chmod 644 "$MEM/locked.md" "$MEM/MEMORY.md"
+  [ "$status" -eq 0 ]
+  src memory/locked.md '.bytes == null and .memoryType == null'
+  src memory/MEMORY.md '.bytes == null and .memoryType == "index"'
+  src memory/good.md '.memoryType == "feedback"'
+  printf '%s' "$output" | jq -e '.adoptable == true and .memoryError == false'
+}

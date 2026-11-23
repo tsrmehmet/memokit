@@ -81,8 +81,29 @@ mk_detect_docs_site() {
   if [ -f "$root/docs/_config.yml" ]; then printf 'jekyll'; return 0; fi
 }
 
+# mk_parse_memory_dir CMD ARGS... -- accepts only `--memory-dir <dir>`; sets the
+# global MK_MEMORY_DIR (empty when the flag is absent). Returns 2 on usage errors.
+mk_parse_memory_dir() {
+  local cmd="$1"
+  shift
+  MK_MEMORY_DIR=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --memory-dir)
+        if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+          printf 'usage: memokit-init.sh %s <root> [--memory-dir <dir>]\n' "$cmd" >&2; return 2
+        fi
+        MK_MEMORY_DIR="$2"; shift 2 ;;
+      *) printf 'usage: memokit-init.sh %s <root> [--memory-dir <dir>]\n' "$cmd" >&2; return 2 ;;
+    esac
+  done
+}
+
 cmd_detect() {
   local root="$1"
+  shift
+  mk_parse_memory_dir detect "$@" || return 2
+  local mdir="$MK_MEMORY_DIR" mem_error=false
   local is_git=false is_clean=false is_legacy=false is_configured=false
   local has_claude_md=false has_state=false has_decisions=false
   local stack docs_site status inv ai_setup src_count inv_error=false inv_rc=0
@@ -107,18 +128,24 @@ cmd_detect() {
   # through is seen as a non-zero status (not as partial JSON); any failure
   # degrades to "no AI setup found" with inventoryError:true.
   set +e
-  inv="$(set -e; cmd_inventory "$root" 2>/dev/null)"
+  if [ -n "$mdir" ]; then
+    inv="$(set -e; cmd_inventory "$root" --memory-dir "$mdir" 2>/dev/null)"
+  else
+    inv="$(set -e; cmd_inventory "$root" 2>/dev/null)"
+  fi
   inv_rc=$?
   set -e
   [ "$inv_rc" -eq 0 ] || inv_error=true
   ai_setup="$(printf '%s' "$inv" | jq -c '.adoptable == true' 2>/dev/null || true)"
-  src_count="$(printf '%s' "$inv" | jq -c '[.sources[] | select(.group == "claude" or .group == "shared" or .group == "other")] | length' 2>/dev/null || true)"
+  src_count="$(printf '%s' "$inv" | jq -c '[.sources[] | select((.template != true and (.group == "claude" or .group == "shared" or .group == "other")) or (.group == "memory" and .memoryType != "index"))] | length' 2>/dev/null || true)"
+  if [ "$(printf '%s' "$inv" | jq -c '.memoryError == true' 2>/dev/null || true)" = true ]; then mem_error=true; fi
   case "$ai_setup" in true|false) ;; *) ai_setup=false; inv_error=true ;; esac
   case "$src_count" in ''|*[!0-9]*) src_count=0 ;; esac
 
   jq -n \
     --argjson aiSetup "$ai_setup" \
     --argjson invError "$inv_error" \
+    --argjson memError "$mem_error" \
     --argjson sources "$src_count" \
     --argjson git "$is_git" \
     --argjson clean "$is_clean" \
@@ -134,7 +161,7 @@ cmd_detect() {
       stack: ($stack | split(" ") | map(select(length > 0))),
       files: { claudeMd: $claudeMd, state: $state, decisions: $decisions },
       docsSite: (if $docsSite == "" then null else $docsSite end),
-      aiSetup: $aiSetup, sources: $sources, inventoryError: $invError
+      aiSetup: $aiSetup, sources: $sources, inventoryError: $invError, memoryError: $memError
     }'
 }
 
@@ -866,9 +893,36 @@ mk_inv_frontmatter() {
   ' "$1"
 }
 
+# mk_inv_memory_type FILE -- prints the frontmatter `type` (top level, or
+# indented under `metadata:`) of a leading `---` block; nothing otherwise.
+mk_inv_memory_type() {
+  awk '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function unq(s) {
+      if (s ~ /^".*"$/ || s ~ /^'"'"'.*'"'"'$/) s = substr(s, 2, length(s) - 2)
+      return s
+    }
+    { sub(/\r$/, "") }
+    NR == 1 { if ($0 != "---") exit; open = 1; next }
+    open && $0 == "---" { closed = 1; exit }
+    open {
+      if ($0 ~ /^type:/) { meta = 0; if (!found) { val = unq(trim(substr($0, 6))); found = 1 } }
+      else if ($0 ~ /^metadata:[ \t]*$/) { meta = 1 }
+      else if ($0 ~ /^[^ \t]/) { meta = 0 }
+      else if (meta && $0 ~ /^[ \t]+type:/) {
+        t = $0; sub(/^[ \t]+type:/, "", t); if (!found) { val = unq(trim(t)); found = 1 }
+      }
+    }
+    END { if (closed && found && val != "") print val }
+  ' "$1"
+}
+
 cmd_inventory() {
-  local root="${1:-}" rel kind gt group tool bytes link tracked ignored fm in_git=false entries=""
+  local root="${1:-}" template rel kind gt group tool bytes link tracked ignored fm in_git=false entries=""
   if [ -z "$root" ] || [ ! -d "$root" ]; then printf 'inventory: not a directory: %s\n' "$root" >&2; return 2; fi
+  shift
+  mk_parse_memory_dir inventory "$@" || return 2
+  local mdir="$MK_MEMORY_DIR" memory_dir="" memory_error=false mf mbase mtype
   # Only candidates reach the shell loop: the nested basenames anywhere, the
   # rest at specific root locations (cost must not grow with repo size).
   local cand=(-name CLAUDE.md -o -name CLAUDE.local.md -o -name AGENTS.md -o -name GEMINI.md)
@@ -914,15 +968,61 @@ cmd_inventory() {
           fm="$(mk_inv_frontmatter "$root/$rel" | jq -Rn '[inputs | capture("^(?<k>[^\t]*)\t(?<v>.*)$") | {(.k): .v}] | add // {}')"
         fi ;;
     esac
+    template=false
+    case "$rel" in
+      CLAUDE.md|AGENTS.md|*/CLAUDE.md|*/AGENTS.md)
+        # Structural rule: an upper-case placeholder and nothing but blank,
+        # heading, quote and one-line HTML comment lines (CR ignored). A
+        # multi-line comment counts as content, the safe side.
+        if [ -f "$root/$rel" ] && awk 'BEGIN { p = 0; ok = 1 }
+            { sub(/\r$/, "") }
+            /[{][{][A-Z][A-Z0-9_]*[}][}]/ { p = 1 }
+            /^[ \t]*$/ || /^[ \t]*#/ || /^[ \t]*>/ || /^[ \t]*<!--.*-->[ \t]*$/ { next }
+            { ok = 0 }
+            END { exit !(p && ok) }' "$root/$rel" 2>/dev/null; then template=true; fi ;;
+    esac
     entries="$entries$(jq -nc --arg path "$rel" --arg group "$group" --arg tool "$tool" --arg kind "$kind" \
       --argjson bytes "$bytes" --argjson tracked "$tracked" --argjson ignored "$ignored" \
       --arg link "$link" --arg islink "$([ -L "$root/$rel" ] && echo 1 || echo 0)" --argjson fm "$fm" \
+      --argjson template "$template" \
       '{path:$path,group:$group,tool:$tool,kind:$kind,bytes:$bytes,tracked:$tracked,ignored:$ignored,
-        linkTarget:(if $islink == "1" then $link else null end),frontmatter:$fm}')
+        linkTarget:(if $islink == "1" then $link else null end),frontmatter:$fm,template:$template}')
 "
   done < <(cd "$root" && find . -mindepth 1 \( -name .git -o -name node_modules -o -name vendor -o -name dist \
       -o -name build -o -name bin -o -name obj -o -name target -o -name .venv -o -name .worktrees \
       -o -name worktrees -o -path ./.claude/worktrees \) -prune -o \( "${cand[@]}" \) -print0)
+  # Memory folder: read only, listed after the repo scan. A missing path is
+  # no memory; a path that exists but is not a readable directory is an error.
+  if [ -n "$mdir" ]; then
+    if [ -d "$mdir" ] && [ -r "$mdir" ] && [ -x "$mdir" ]; then
+      memory_dir="$mdir"
+      for mf in "$mdir"/*.md; do
+        # -f follows a symlink: a link to a file is read through, a broken
+        # link or a link to a non-file is skipped.
+        if [ ! -f "$mf" ]; then continue; fi
+        mbase="${mf##*/}"
+        # An unreadable file is still listed (bytes and type null); it must
+        # never fail the whole inventory.
+        bytes=null; mtype=null
+        if [ -r "$mf" ]; then
+          bytes="$(wc -c < "$mf" | tr -d ' ')"
+          if [ "$mbase" = MEMORY.md ]; then
+            mtype='"index"'
+          else
+            mtype="$(mk_inv_memory_type "$mf" 2>/dev/null | jq -Rs 'rtrimstr("\n") | if . == "" then null else . end')"
+          fi
+        elif [ "$mbase" = MEMORY.md ]; then
+          mtype='"index"'
+        fi
+        entries="$entries$(jq -nc --arg path "memory/$mbase" --argjson bytes "$bytes" --argjson mtype "$mtype" \
+          '{path:$path,group:"memory",tool:"claude-code",kind:"file",bytes:$bytes,tracked:false,ignored:false,
+            linkTarget:null,frontmatter:{},template:false,memoryType:$mtype}')
+"
+      done
+    elif [ -e "$mdir" ] || [ -L "$mdir" ]; then
+      memory_error=true
+    fi
+  fi
   local stracked=false signored=false settings_f="$root/.claude/settings.json"
   if [ "$in_git" = true ] && [ -e "$settings_f" ]; then
     git -C "$root" ls-files --error-unmatch -- .claude/settings.json >/dev/null 2>&1 && stracked=true
@@ -977,8 +1077,11 @@ EOF
   fi
   printf '%s' "$entries" | jq -s --argjson hooks "$hooks_json" --argjson serr "$serr" --argjson legacy "$legacy_json" \
     --argjson st "$stracked" --argjson si "$signored" \
+    --arg memdir "$memory_dir" --argjson memerr "$memory_error" \
     '{sources: (sort_by(.path)), hooks: $hooks, settingsError: $serr, settingsTracked: $st, settingsIgnored: $si, legacy: $legacy,
-      adoptable: (any(.[]; .group == "claude" or .group == "shared" or .group == "other")
+      memoryDir: (if $memdir == "" then null else $memdir end), memoryError: $memerr,
+      adoptable: (any(.[]; (.template != true and (.group == "claude" or .group == "shared" or .group == "other"))
+          or (.group == "memory" and .memoryType != "index"))
         or any($hooks[]; .legacy == false) or $legacy != null)}'
 }
 
@@ -1032,7 +1135,7 @@ case "${1:-}" in
     cmd_inventory "$@"
     ;;
   *)
-    printf 'usage: memokit-init.sh {detect|write-config|scaffold|settings|deny-tools|allow-tools|remote-config|extract-legacy|remove|remove-legacy|inventory} <root> [args...]\n' >&2
+    printf 'usage: memokit-init.sh {detect|write-config|scaffold|settings|deny-tools|allow-tools|remote-config|extract-legacy|remove|remove-legacy|inventory} <root> [args...] (detect, inventory: [--memory-dir <dir>])\n' >&2
     exit 2
     ;;
 esac

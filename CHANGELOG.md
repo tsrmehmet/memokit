@@ -2,6 +2,15 @@
 
 Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.9.1 — 2026-11-23
+
+Adopting an existing project now finds the rules kept in Claude Code's auto-memory folder, and memokit no longer mistakes an unfilled CLAUDE.md template for a project's AI setup. No configuration change is needed; memory files are never edited.
+
+### Init inventory
+- **Memory folder.** `memokit-init.sh inventory` and `detect` take `--memory-dir <dir>`; `/memokit:init` passes the auto-memory path Claude Code gives the session (so a relocated folder works too). Each `*.md` there (a symlink is read through to its target; a broken one is skipped) is a source with `group: "memory"`, `path: "memory/<file>"` (the absolute path appears only in `memoryDir`) and `memoryType` from its frontmatter (`type:` at top level or under `metadata:`; `MEMORY.md` is `index`). Topic files count toward `aiSetup`; the index does not. A memory path that does not exist means no memory (`memoryDir: null`); one that exists but is not a readable directory sets `memoryError` (in `detect` too) and the inventory continues. An unreadable memory file is listed with `bytes` and `memoryType` null. Without a memory path, init asks once whether project rules live anywhere else.
+- **Adopt rows for memory.** Memory sources stay byte-identical; usable content is copied and tagged `(source: memory/<file>)`. `feedback`/`user` entries go to the rule targets (`rules.md`, `.claude/rules/`, `CLAUDE.md`) or are marked covered; `project` entries go to `docs/DECISIONS.md` or `docs/STATE.md` when still current, finished progress stays in place; `reference` entries go to CLAUDE.md "Where things live" or stay; `MEMORY.md` stays, and an entry without a known type is classified by its content. A memory row whose target is a tracked file says so, so personal details can be checked before approval.
+- **Templates.** A CLAUDE.md or AGENTS.md that holds an unfilled `{{UPPER_CASE}}` placeholder and nothing but headings, blank lines, `>` quote lines and HTML comments is listed with `template: true`; it no longer makes `aiSetup` true on its own. A file with any other line (a rule, prose, a code block) is ordinary content even if it shows a placeholder. An unfilled root `CLAUDE.md` is replaced by memokit's own when it is tracked and unchanged and the user approves; any other template is kept in place. A lowercase `{{name}}` (a Handlebars or Jinja sample) is ordinary content.
+
 ## 0.9.0 — 2026-11-23
 
 A new-project flow: `/memokit:init` asks three questions and hands over to `/memokit:discover`, which walks the project through discovery, design and the tech decision before any code is written. Every review now runs on Opus, with Fable as an escalation the user approves. superpowers is the base practice. No guard changes: the guard layer is frozen. No configuration change is needed; `review.model` is ignored and warns once if it is set to anything other than `opus`.
