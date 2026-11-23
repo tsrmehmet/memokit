@@ -194,6 +194,20 @@ if ! mk_zsh_path >/dev/null; then
 fi
 # shellcheck source-path=SCRIPTDIR source=lib/careful.sh
 . "$MK_LIB_DIR/careful.sh"
+# review.model is ignored since 0.9.0 (every review runs on Opus): warn when the
+# key is set in the file (the defaulted MK_REVIEW_MODEL cannot tell).
+REVIEW_SET="$(jq -r '.review.model // empty' "$MK_CONFIG" 2>/dev/null)"
+if [ -n "$REVIEW_SET" ] && [ "$REVIEW_SET" != "opus" ]; then
+  WARN_TXT="${WARN_TXT}${nl}${nl}$(mk_msg SS_REVIEW_MODEL_IGNORED "$REVIEW_SET")"
+fi
+# Orchestrator model: no-op when the payload carries no model field.
+SESSION_MODEL="$(printf '%s' "$PAYLOAD" | jq -r '.model | if type=="object" then (.id // .display_name // "") elif type=="string" then . else "" end' 2>/dev/null)"
+if [ -n "$SESSION_MODEL" ]; then
+  case "$SESSION_MODEL" in
+    *[Oo][Pp][Uu][Ss]*) ;;
+    *) WARN_TXT="${WARN_TXT}${nl}${nl}$(mk_msg SS_NOT_OPUS "$SESSION_MODEL")" ;;
+  esac
+fi
 BAD_CF="$(mk_careful_bad_patterns | paste -sd, - | sed 's/,/, /g')"
 if [ -n "$BAD_CF" ]; then
   WARN_TXT="${WARN_TXT}${nl}${nl}$(mk_msg SS_CAREFUL_BAD_REGEX "$BAD_CF")"

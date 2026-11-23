@@ -524,3 +524,53 @@ sp_old_file() { : > "$1"; touch -t 202001010000 "$1"; }
   run_hook session-start.sh "$(jq -nc --arg cwd "$PROJ" '{cwd:$cwd,session_id:"s1",source:"startup"}')"
   [ -z "$output" ]
 }
+
+mk_review_cfg() {
+  mk_project "{\"version\":1,\"project\":{\"name\":\"D\",\"tag\":\"DMO\"},\"language\":\"en\"$1}"
+}
+@test "review.model sonnet: valid config, one warning" {
+  mk_review_cfg ',"review":{"model":"sonnet"}'
+  run_hook session-start.sh '{}'
+  [ "$(ctx | grep -c 'every review runs on Opus')" -eq 1 ]
+  ctx | grep -q 'review.model is "sonnet"'
+  [ "$(ctx | grep -ci 'invalid')" -eq 0 ]
+}
+# assert_no_warn PATTERN -- the hook ran (status 0, STATE injected), PATTERN absent.
+assert_no_warn() {
+  [ "$status" -eq 0 ]
+  ctx | grep -q 'Sıradaki adım: demo'
+  [ "$(ctx | grep -c "$1")" -eq 0 ]
+}
+@test "review.model auto set explicitly: warns" {
+  mk_review_cfg ',"review":{"model":"auto"}'
+  run_hook session-start.sh '{}'
+  ctx | grep -q 'review.model is "auto"'
+}
+@test "review.model opus or absent: no review warning" {
+  mk_review_cfg ',"review":{"model":"opus"}'
+  run_hook session-start.sh '{}'
+  assert_no_warn 'every review runs on Opus'
+  mk_review_cfg ''
+  run_hook session-start.sh '{}'
+  assert_no_warn 'every review runs on Opus'
+}
+@test "non-Opus session model: one warning" {
+  mk_review_cfg ''
+  run_hook session-start.sh '{"model":"claude-sonnet-5-5"}'
+  [ "$(ctx | grep -c 'expects the orchestrator on Opus')" -eq 1 ]
+  ctx | grep -q 'This session runs on claude-sonnet-5-5'
+  run_hook session-start.sh '{"model":{"id":"claude-sonnet-5-5"}}'
+  ctx | grep -q 'This session runs on claude-sonnet-5-5'
+}
+@test "Opus session model: no warning" {
+  mk_review_cfg ''
+  run_hook session-start.sh '{"model":"claude-opus-5-5"}'
+  assert_no_warn 'expects the orchestrator on Opus'
+  run_hook session-start.sh '{"model":{"id":"Claude-Opus-5-5"}}'
+  assert_no_warn 'expects the orchestrator on Opus'
+}
+@test "no model field: no warning" {
+  mk_review_cfg ''
+  run_hook session-start.sh '{}'
+  assert_no_warn 'expects the orchestrator on Opus'
+}

@@ -7,6 +7,8 @@ Injected at every session start. The project's CLAUDE.md adds project facts; it 
 - Production code and tests are written by the **`memokit:coder`** subagent (Sonnet), one slice at a time.
 - Finished slices are reviewed by **`memokit:reviewer`** (Opus) before they count as done.
 - Before executing a plan with two or more remaining tasks outside `/memokit:resume`, the orchestrator offers `/memokit:parallel` or one at a time, under the resume conditions: no active run, two or more remaining tasks, `parallel.maxCoders` > 1, no talk-first stamp.
+- superpowers is the base practice (`superpowers:brainstorming`, `superpowers:writing-plans`, `systematic-debugging`, `verification-before-completion`, `superpowers:test-driven-development`); memokit replaces only its implementer/reviewer subagents. A plan header naming `superpowers:subagent-driven-development` means `/memokit:parallel` or one `memokit:coder` slice at a time, never a literal dispatch.
+- Security-critical reviews may escalate to Fable, only after the user approves each one.
 - Subagents do not own repository history: no commit, merge, rebase, reset, push, branch switch, tag/ref/worktree deletion, stash, and no delegation to other agents. A hook enforces this.
 - Emergency override for the write guard: `MEMOKIT_GUARD_OFF=1` in the environment Claude Code passes to hooks — `"env": {"MEMOKIT_GUARD_OFF": "1"}` in `.claude/settings.local.json`, or exported before launching `claude`; exporting it inside a Bash tool call does not reach hooks. Tell the user when you rely on it.
 

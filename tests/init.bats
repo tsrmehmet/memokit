@@ -367,3 +367,80 @@ GITC() { git -C "$PROJ" -c user.name=t -c user.email=t@t "$@"; }
   run INIT remote-config "$PROJ" --branches deploy; [ "$status" -eq 0 ]
   [ -s "$PROJ/.claude/memokit/runbooks/README.md" ]
 }
+
+# --- 0.9.0 new-project scaffold ---
+
+@test "scaffold new-project creates decision list and backlog (tr, en)" {
+  local lang row
+  for lang in tr en; do
+    mk_project none
+    run INIT scaffold "$PROJ" "$lang" new-project; [ "$status" -eq 0 ]
+    printf '%s' "$output" | grep -qx 'created docs/DECISION-LIST.md'
+    printf '%s' "$output" | grep -qx 'created docs/BACKLOG.md'
+    [ "$(grep -c '^## ' "$PROJ/docs/DECISION-LIST.md")" -eq 2 ]
+    if [ "$lang" = en ]; then
+      rows='frontend|backend|database|authentication|hosting/servers|deploy|CI|secrets management|logging/monitoring|API response|date/time|money/currency|ID strategy|delete model|pagination|scheduled jobs|i18n|test strategy|merge gate'
+      heads='## Stack|## Conventions'
+    else
+      rows='frontend|backend|veritabanı|kimlik doğrulama|barındırma/sunucular|deploy|CI|gizli bilgi yönetimi|loglama/izleme|API yanıt|tarih/saat|para/döviz|ID stratejisi|silme modeli|sayfalama|birden çok örnekli zamanlanmış işler|i18n|test stratejisi|merge kapısı'
+      heads='## Teknoloji (Stack)|## Kurallar (Conventions)'
+    fi
+    [ "$(printf '%s\n' "$rows" | tr '|' '\n' | wc -l | tr -d ' ')" -eq 19 ]
+    # exact, case-sensitive table-cell match: "| <row>"
+    while IFS= read -r row; do
+      grep -qF "| $row" "$PROJ/docs/DECISION-LIST.md" || { echo "$lang: missing row $row"; return 1; }
+    done <<EOF
+$(printf '%s\n' "$rows" | tr '|' '\n')
+EOF
+    while IFS= read -r row; do
+      grep -qxF "$row" "$PROJ/docs/DECISION-LIST.md" || { echo "$lang: missing heading $row"; return 1; }
+    done <<EOF
+$(printf '%s\n' "$heads" | tr '|' '\n')
+EOF
+    grep -qF 'decided' "$PROJ/docs/DECISION-LIST.md"
+    grep -qF 'deferred' "$PROJ/docs/DECISION-LIST.md"
+    grep -qF 'n/a' "$PROJ/docs/DECISION-LIST.md"
+    grep -qF 'docs/DECISIONS.md' "$PROJ/docs/DECISION-LIST.md"
+    grep -qF 'docs/BACKLOG.md' "$PROJ/docs/DECISION-LIST.md"
+    if [ "$lang" = en ]; then
+      grep -qF '| date | item | why deferred | until when / trigger | source |' "$PROJ/docs/BACKLOG.md"
+    else
+      grep -qF '| tarih | madde | neden ertelendi | ne zamana kadar / tetikleyici | kaynak |' "$PROJ/docs/BACKLOG.md"
+    fi
+  done
+}
+
+@test "scaffold new-project keeps existing backlog and decision list" {
+  mk_project none; mkdir -p "$PROJ/docs"
+  printf 'MY BACKLOG\n' > "$PROJ/docs/BACKLOG.md"; printf 'MY LIST\n' > "$PROJ/docs/DECISION-LIST.md"
+  run INIT scaffold "$PROJ" en new-project; [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qx 'kept docs/BACKLOG.md'
+  printf '%s' "$output" | grep -qx 'kept docs/DECISION-LIST.md'
+  printf 'MY BACKLOG\n' | cmp -s - "$PROJ/docs/BACKLOG.md"
+  printf 'MY LIST\n' | cmp -s - "$PROJ/docs/DECISION-LIST.md"
+}
+
+@test "scaffold new-project STATE starts in discovery with the talk-first stamp" {
+  mk_project none; rm "$PROJ/docs/STATE.md"; run INIT scaffold "$PROJ" tr new-project; [ "$status" -eq 0 ]
+  grep -qF '`discovery`' "$PROJ/docs/STATE.md"; grep -qF 'ÖNCE KONUŞ, KOD YAZMA' "$PROJ/docs/STATE.md"
+  grep -qF '/memokit:discover' "$PROJ/docs/STATE.md"
+  mk_project none; rm "$PROJ/docs/STATE.md"; run INIT scaffold "$PROJ" en new-project; [ "$status" -eq 0 ]
+  grep -qF '`discovery`' "$PROJ/docs/STATE.md"; grep -qF 'TALK FIRST, NO CODE' "$PROJ/docs/STATE.md"
+  grep -qF '/memokit:discover' "$PROJ/docs/STATE.md"
+}
+
+@test "scaffold without new-project behaves as before" {
+  local lang
+  for lang in tr en; do
+    mk_project none; rm "$PROJ/docs/STATE.md"
+    run INIT scaffold "$PROJ" "$lang"; [ "$status" -eq 0 ]
+    [ ! -e "$PROJ/docs/DECISION-LIST.md" ]; [ ! -e "$PROJ/docs/BACKLOG.md" ]
+    cmp -s "$MK_REPO/skills/init/templates/STATE.$lang.md" "$PROJ/docs/STATE.md"
+  done
+}
+
+@test "scaffold rejects an unknown mode" {
+  mk_project none
+  run INIT scaffold "$PROJ" en adopt; [ "$status" -eq 2 ]
+  [ ! -e "$PROJ/CLAUDE.md" ]
+}

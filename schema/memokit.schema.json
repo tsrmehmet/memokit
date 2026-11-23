@@ -211,7 +211,7 @@
       "additionalProperties": false,
       "description": "Reviewer settings.",
       "properties": {
-        "model": { "enum": ["auto", "opus", "sonnet"], "default": "auto", "description": "Reviewer model: auto picks by risk." },
+        "model": { "enum": ["auto", "opus", "sonnet"], "default": "auto", "description": "Ignored since 0.9.0: every review runs on Opus. Kept so existing configs stay valid." },
         "validate": { "enum": ["high", "always", "never"], "default": "high", "description": "When a REJECT review is checked by a second reviewer that tries to refute each finding: for high-risk tasks only, for every task, or never." }
       }
     },

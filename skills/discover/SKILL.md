@@ -1,0 +1,39 @@
+---
+name: discover
+description: Only in projects that have .claude/memokit.json — resumable new-project discovery: product (discovery), mockups (design), stack and conventions (tech-decision), then hand over to coding. Use when the user says /discover, /memokit:discover, or when resume finds a STATE phase `discovery`, `design` or `tech-decision`.
+---
+
+# /memokit:discover
+
+Talk to the user in their language. Script: `"${CLAUDE_PLUGIN_ROOT}/skills/init/scripts/memokit-init.sh"` (below: `$INIT`). This skill holds only the sequence, the exit conditions and the file locations; each phase uses existing skills. No code is written in any phase before `coding`.
+
+0. If `.claude/memokit.json` does not exist in the project root, stop: say memokit is not configured here (run `/memokit:init`). Change no file.
+1. Read the phase from `docs/STATE.md` ("Active phase/slice" / "Aktif faz/dilim"; already injected at session start): the phase is the backticked key on its own (`discovery`, `design`, `tech-decision` or `coding`), not free text that merely contains the word. No phase key (an adopted or pre-0.9.0 project): discover is for new projects started with `/memokit:init`'s start path; say so and stop, changing no file. Continue in that phase; if it is `coding`, say so and stop (discovery is over). The talk-first stamp in "Next step" means "do not code", not "stop": it stays until `coding`.
+2. Work one item at a time, one question per message. Move the phase forward only when its exit condition holds, and say so with evidence (the file, the approved screens, the closed list). Write the new phase into `docs/STATE.md` at each transition. Handoff mid-phase works as usual: STATE holds the phase and the single next step.
+3. Deferred items go to `docs/BACKLOG.md` (one table: date | item | why deferred | until when / trigger | source). Create it if missing.
+
+## Phase `discovery`
+- Use `superpowers:brainstorming`, item by item: what the project is, who it is for, goals, non-goals, anti-goals, the main features.
+- Output: `docs/PRODUCT.md` (what and why; features as a list; list every screen if there is a UI).
+- Exit: the user approves `docs/PRODUCT.md`. Next phase `design`; with no UI, `tech-decision`.
+
+## Phase `design`
+- Design skills, each used only if it is available (listed in this session; otherwise say which one is missing and continue without it): `ui-ux-pro-max` for the design system, `impeccable` for polish, `review-animations` (and `animate`, `choreograph`) when the UI has motion.
+- Mockups are static HTML: `docs/design/<screen>.html`, plus `docs/design/README.md` listing each screen, its status (`draft` / `approved`) and the date. The approved file is the source of truth; an Artifact copy is optional and never the source.
+- Rule: the orchestrator writes the mockups (a design draft, not production code; the design skills run in the main session, the user iterates in conversation). `docs/design/` is never added to `guardedDirs`. The screen's production code is written later by `memokit:coder` against the mockup; plan tasks that touch UI name their mockup file.
+- The user opens the files in a browser and approves per screen; set the status to `approved` only on their word.
+- Offer to turn Artifact back on for previews (init denies it by default): `$INIT deny-tools` only adds; to re-enable, the user removes `Artifact` from `permissions.deny` in `.claude/settings.local.json`; it takes effect next session. Never required.
+- Exit: every screen in `docs/PRODUCT.md` has an approved mockup or a `docs/BACKLOG.md` row deferring it. Next phase `tech-decision`.
+
+## Phase `tech-decision`
+- Walk `docs/DECISION-LIST.md` (Stack and Conventions sections; the user may add rows) row by row, with a recommendation and rationale each time. Statuses: `decided` (decision and rationale as a row in `docs/DECISIONS.md`, existing row format; the list links to it), `deferred` (why and until when, plus a `docs/BACKLOG.md` row), `n/a` (one-line reason).
+- A row the user is torn on: offer `llm-council` (WORKING-MODEL §2); run it only on the user's approval.
+- Exit: the decision list is closed (no row without a status).
+- Close-out questions: ask exactly the questions under the heading "Questions asked at the end of the tech decision" in `"${CLAUDE_PLUGIN_ROOT}/skills/init/SKILL.md"` (Read it; the wording lives there only, so the two cannot drift). Ask them in one message with stack-based proposals: guarded dirs from the chosen layout (never `docs/design/`), docs at session start, graph, Artifact, markitdown, remote targets from the deploy row, team. Also fill `.claude/memokit/gates.md` Tier 1/Tier 2 from the test strategy row, only with what the user confirms.
+- Apply the answers: edit `.claude/memokit.json` directly in the main session (guarded dirs, docs at session start, graph, convert; change only the answered keys, keep `guardedDirs` non-empty). An invalid config locks this session out of every Edit/Write/Bash call, so validate first: write the new JSON to a temp file outside the project, run `jq -r -f "${CLAUDE_PLUGIN_ROOT}/hooks/lib/config.jq" <temp file>`, and only when the first line of its output is exactly `MK_CONFIG_ERR=''` write `.claude/memokit.json`; otherwise show the error (the value names the bad key) and do not write. Then `$INIT`: `remote-config` and `allow-tools` (remote targets), `settings` (team yes only). Artifact yes: the same re-enable instruction as in the design phase (skip it if already done there); no: nothing, init already denied it. Graph yes: ignore `graphify-out/`, write `.graphifyignore` and run the first build, as in §2 skip path step 5 of `"${CLAUDE_PLUGIN_ROOT}/skills/init/SKILL.md"`. Show `git diff`; do not commit unless asked.
+- Next phase `coding`.
+
+## Transition to `coding`
+- In `docs/STATE.md`: phase `coding`, remove the talk-first stamp, set the single next step to "write the implementation plan with `superpowers:writing-plans`" (then `/memokit:parallel`, or one slice at a time). The plan names the mockup file for UI tasks.
+- Commit the discovery outputs so lane worktrees (`/memokit:parallel` branches from HEAD) contain the approved mockups: `git add -- <those of docs/PRODUCT.md docs/design/ docs/DECISION-LIST.md docs/DECISIONS.md docs/BACKLOG.md docs/STATE.md that exist>`, then commit only that pathspec. This is separate from the config edit above, which stays uncommitted unless asked.
+- Tell the user the revised guarded dirs apply to the main session at once and to subagents from the next session, and that the next session starts with the plan.

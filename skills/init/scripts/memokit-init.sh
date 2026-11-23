@@ -185,7 +185,7 @@ cmd_write_config() {
 }
 
 # ---------------------------------------------------------------------------
-# scaffold <root> <lang>
+# scaffold <root> <lang> [new-project]
 # ---------------------------------------------------------------------------
 
 # mk_sed_escape_repl VALUE -- escapes VALUE for safe use as the replacement
@@ -234,12 +234,18 @@ mk_scaffold_one() {
 }
 
 cmd_scaffold() {
-  local root="$1" lang="$2" name name_esc
+  local root="$1" lang="$2" mode="${3:-}" name name_esc state_tpl
 
   case "$lang" in
     tr|en) : ;;
     *) printf 'error: lang must be "tr" or "en"\n' >&2; exit 2 ;;
   esac
+  case "$mode" in
+    ''|new-project) : ;;
+    *) printf 'usage: memokit-init.sh scaffold <root> <tr|en> [new-project]\n' >&2; exit 2 ;;
+  esac
+  state_tpl="STATE.$lang.md"
+  if [ "$mode" = new-project ]; then state_tpl="STATE-NEW.$lang.md"; fi
 
   # The project name comes from the just-written .claude/memokit.json (the
   # skill runs write-config before scaffold). Missing config -> empty name,
@@ -251,8 +257,12 @@ cmd_scaffold() {
   name_esc="$(mk_sed_escape_repl "$name")" || exit 1
 
   mk_scaffold_one "$TEMPLATES_DIR/CLAUDE.md" "$root" "CLAUDE.md" "$name_esc" "$lang"
-  mk_scaffold_one "$TEMPLATES_DIR/STATE.$lang.md" "$root" "docs/STATE.md" "$name_esc" "$lang"
+  mk_scaffold_one "$TEMPLATES_DIR/$state_tpl" "$root" "docs/STATE.md" "$name_esc" "$lang"
   mk_scaffold_one "$TEMPLATES_DIR/DECISIONS.md" "$root" "docs/DECISIONS.md" "$name_esc" "$lang"
+  if [ "$mode" = new-project ]; then
+    mk_scaffold_one "$TEMPLATES_DIR/DECISION-LIST.$lang.md" "$root" "docs/DECISION-LIST.md" "$name_esc" "$lang"
+    mk_scaffold_one "$TEMPLATES_DIR/BACKLOG.$lang.md" "$root" "docs/BACKLOG.md" "$name_esc" "$lang"
+  fi
   mk_scaffold_one "$TEMPLATES_DIR/rules.md" "$root" ".claude/memokit/rules.md" "$name_esc" "$lang"
   mk_scaffold_one "$TEMPLATES_DIR/coder.md" "$root" ".claude/memokit/coder.md" "$name_esc" "$lang"
   mk_scaffold_one "$TEMPLATES_DIR/reviewer.md" "$root" ".claude/memokit/reviewer.md" "$name_esc" "$lang"

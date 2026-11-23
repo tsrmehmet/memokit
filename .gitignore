@@ -3,3 +3,5 @@
 /tmp/
 /.claude/worktrees/
 /.superpowers/
+
+.claude/memokit/runs/

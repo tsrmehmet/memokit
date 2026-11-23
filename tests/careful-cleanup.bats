@@ -655,13 +655,15 @@ wdenied() {
   bin="$BATS_TEST_TMPDIR/bin"; mkdir -p "$bin"
   printf '#!/bin/sh\ncase " $* " in *" worktree list "*) exec sleep 20 ;; esac\nexec "%s" "$@"\n' "$real" > "$bin/git"
   chmod +x "$bin/git"
+  # Deny path wall time is dominated by the hung-git kill timer (_MK_WT_SECS=1.5) plus process start-up, slower on macOS runners.
+  bound=3000; [ "$(uname)" = Darwin ] && bound=4500
   for c in "git worktree remove --force $W/mk-r1-ok" "git branch -D mk/r1/gone"; do
     t0="$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')"
     PATH="$bin:$PATH" run_hook guard-destructive.sh "$(tp "$c")"
     t1="$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')"
     [ "$(decision)" = "deny" ] || { echo "expected deny: $c -> $output"; false; }
     reason | grep -q "onay [0-9a-f]\{6\}" || { echo "not the code deny: $c -> $(reason)"; false; }
-    [ $((t1 - t0)) -lt 3000 ] || { echo "$c: $((t1 - t0)) ms"; false; }
+    [ $((t1 - t0)) -lt "$bound" ] || { echo "$c: $((t1 - t0)) ms"; false; }
   done
 }
 

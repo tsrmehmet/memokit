@@ -2,6 +2,37 @@
 
 Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.9.0 — 2026-11-23
+
+A new-project flow: `/memokit:init` asks three questions and hands over to `/memokit:discover`, which walks the project through discovery, design and the tech decision before any code is written. Every review now runs on Opus, with Fable as an escalation the user approves. superpowers is the base practice. No guard changes: the guard layer is frozen. No configuration change is needed; `review.model` is ignored and warns once if it is set to anything other than `opus`.
+
+### New-project flow
+- **`/memokit:init` start path.** In a new or near-empty repo init asks only the project name, tag and language. It writes the config with `guardedDirs` `["src", "tests"]` (revised later), scaffolds `docs/STATE.md` in phase `discovery` with the talk-first stamp, `docs/DECISION-LIST.md` and `docs/BACKLOG.md` (`scaffold … new-project`), denies Artifact by default and offers `/memokit:discover`. A repo that already has source files (counted with `git ls-files --cached --others --exclude-standard`, outside `docs/` and config files) gets the skip recommendation: init asks every question as before and STATE records `discovery skipped (user, <date>)` with phase `coding`. The questions that depend on the stack (guarded dirs, session-start docs, graph, Artifact, markitdown, remote targets, team) now sit under one heading that discover reads at the end of the tech decision.
+- **`/memokit:discover` (new skill).** Resumable: it reads the phase from STATE and continues there. `discovery` (superpowers brainstorming → `docs/PRODUCT.md`), `design` (static HTML mockups under `docs/design/<screen>.html` with a `docs/design/README.md` status list, written by the orchestrator, approved per screen; design skills only when available), `tech-decision` (`docs/DECISION-LIST.md`, row by row: `decided` into `docs/DECISIONS.md`, `deferred` into `docs/BACKLOG.md`, or `n/a`; llm-council only on approval). The close-out asks the moved init questions with stack-based proposals and applies them; the config edit is validated with `config.jq` on a temp copy before `.claude/memokit.json` is written, so a bad value cannot lock the session out. At `coding` it commits the discovery outputs, removes the stamp and sets the next step to writing the plan.
+- **Resume and handoff know the phases.** Resume routes a STATE whose phase key is `` `discovery` ``, `` `design` `` or `` `tech-decision` `` to `/memokit:discover`; there the talk-first stamp means "do not code", not "stop". No other STATE gets this routing. Handoff keeps the phase key and the stamp while in those phases.
+- **`docs/BACKLOG.md`.** Handoff writes a row for everything deferred in the session (date, item, why deferred, until when or trigger, source), lists the added and closed rows in the handoff table (a backlog row never stamps STATE), and its verify step counts that every deferred item has a row. Resume mentions rows that touch the next step or whose trigger date has passed.
+- **Init templates.** `STATE-NEW`, `DECISION-LIST` and `BACKLOG` in English and Turkish. The docs-site advice also excludes the new memokit files.
+
+### Review
+- **Every review runs on Opus.** `review.model` is ignored (kept in the schema so existing configs stay valid). A reviewer that meets authentication, authorization, tenant isolation, personal data, payments, secrets or cryptography answers `ESCALATE: fable — <reason>`; the orchestrator asks the user before a Fable re-run.
+- **Design conformance (reviewer rule 9).** For a slice whose task names a design file under `docs/design/`, the reviewer reads it and rejects visible divergence with `file:line`; motion is checked against the `review-animations` standards when that skill is available. A divergence the user approved is a `docs/DECISIONS.md` row, not a finding.
+
+### Working model
+- **superpowers is the base.** WORKING-MODEL.md names it as the base practice; the coder follows `superpowers:test-driven-development` when the skill is available, otherwise its own test-first rules. Init's adopt rule treats superpowers' dispatch steps as replaced by memokit's equivalents (named in the row), not as a conflict.
+
+### Session start
+- **Two notices.** A `review.model` set to anything but `opus` gives one notice that it is ignored. A session whose model is not Opus gives one notice to switch with `/model`; a payload without a `model` field gives none (English and Turkish).
+
+### CI and tests
+- **macOS-only test bounds.** `tests/guard-budget.bats` allows 3,300 ms of CPU for the `set_read`/`set_ro` loop on Darwin (2,000 ms elsewhere) and `tests/careful-cleanup.bats` 4,500 ms for the hung-git deny (3,000 ms elsewhere), so the macOS CI job is green again. The guard's own cost work moved to the guard simplification item.
+- **Negated checks can fail.** Every `!`-negated assertion added in this version ends with `|| { echo …; false; }`; bats ignores a bare `! cmd` that is not a test's last line.
+
+### Known residuals
+- **The non-Opus notice is a no-op for now.** Measured once (2026-11-23, a headless `claude -p` session with `MEMOKIT_HOOK_DEBUG=1`): the SessionStart payload carried `session_id`, `transcript_path`, `cwd`, `hook_event_name` and `source`, no `model`. The notice fires only once Claude Code sends the model; the hook already reads it as a string or an object.
+- The docs-site exclude patterns (`design/**` for Docusaurus, VitePress and Sphinx; `design/` for mkdocs and Jekyll) were not built against real sites; init still tells the user to build the site and check, or to say it is unverified. Listed in `docs/BACKLOG.md`.
+- Init's code-graph question still counts tracked files only. Listed in `docs/BACKLOG.md`.
+- The README's open guard items ("Open for 0.8.9" until now) are listed under "Open (the guard layer is frozen since 0.9.0; these wait for the guard simplification)"; their content is unchanged, except that the `set_ro` item notes the new macOS test bound.
+
 ## 0.8.8 — 2026-11-22
 
 A hotfix of 0.8.7: zsh is now a stated requirement of the subagent guard (with a warning when it is missing), the literal command word rule costs about what the guard cost before it, and CI tests the path with zsh and the path without. No guard verdict and no deny reason changes, with zsh or without. No configuration change is needed.

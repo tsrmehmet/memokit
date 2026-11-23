@@ -65,3 +65,11 @@ load helpers
     printf '%s' "$sec" | grep -qiF -- "$w" || { echo "$w"; false; }
   done
 }
+@test "0.9.0: superpowers is the base; plan headers map to memokit; Fable needs approval" {
+  sec="$(sed -n '/^## §1/,/^## §2/p' "$MK_REPO/WORKING-MODEL.md")"
+  for w in 'superpowers:brainstorming' 'superpowers:writing-plans' 'superpowers:test-driven-development' \
+           'superpowers:subagent-driven-development' 'one `memokit:coder` slice at a time' 'Fable' 'only after the user approves each one'; do
+    printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
+  done
+  printf '%s' "$sec" | grep -F 'superpowers:subagent-driven-development' | grep -qF '/memokit:parallel' || { echo map; false; }
+}

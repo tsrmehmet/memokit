@@ -24,7 +24,7 @@ load helpers
 GATE_DESC='Only in projects that have .claude/memokit.json — '
 GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
 @test "handoff and resume are gated on .claude/memokit.json: description prefix and step 0 first" {
-  for s in handoff resume triage parallel learn; do
+  for s in handoff resume triage parallel learn discover; do
     f="$MK_REPO/skills/$s/SKILL.md"
     sed -n '/^---$/,/^---$/p' "$f" | grep -qF "description: $GATE_DESC" || { echo "$s: description not gated"; false; }
     g="$(grep -nF "$GATE_STEP" "$f" | head -n1 | cut -d: -f1)"
@@ -308,8 +308,14 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
 }
 @test "parallel: reviewer model by risk, ESCALATE, Opus batch review" {
   has_all "$PAR" 'memokit:analyst' 'touches:' 'depends_on:' 'risk:' 'questions:' 'memokit:reviewer' \
-    '`model`' 'review.model' 'ESCALATE: opus' 're-run the review on Opus' 'whole-batch review' \
-    'review.model: sonnet' 'batch base'
+    '`model`' 'review.model' 'whole-batch review' 'batch base'
+}
+@test "parallel: every review on Opus, Fable only after the user approves" {
+  has_all "$PAR" '`opus` for every review' 'ESCALATE: fable' 'asks the user' 'do not escalate'
+  grep -qF 'with `model: fable` and "do not escalate" in the brief' "$PAR"
+  grep -F 'Batch review' "$PAR" | grep -qF 'follows the Fable rule of step 5'
+  ! grep -qF '`sonnet` for `normal`' "$PAR" || { echo 'sonnet for normal back'; false; }
+  ! grep -qF 'ESCALATE: opus' "$PAR" || { echo 'opus escalation back'; false; }
 }
 @test "parallel: rolling slots, solo lanes, merge queue, follow-ups, usage report" {
   has_all "$PAR" 'parallel.maxCoders' 'maxReviewers' 'Rolling slots' 'solo' 'CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS' \
@@ -612,6 +618,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   has_all "$PAR" 'review.validate' '`high`' '`always`' '`never`' 'second reviewer' 'only the findings JSON and the diff' \
     'try to refute each finding; you did not hunt them' 'verdict per finding id' 'marks `rejected` are dropped' \
     'without a coder round' 'ESCALATE` is unaffected'
+  grep -F 'try to refute each finding' "$PAR" | grep -qF 'do not escalate'
 }
 
 @test "parallel (fix r1): APPROVE with open needs_validation goes to validating first" {
@@ -633,4 +640,127 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
 @test "parallel (fix r1): second reviewer slot, report file, ledger, order" {
   has_all "$PAR" 'uses a `maxReviewers` slot' '<lane>-<task>-reviewer2-r<n>.md' 'Log its dispatch and each id'"'"'s verdict in the ledger' \
     'second-reviewer refutation, then the fix round, then measure the remaining items on the final review'
+}
+@test "0.9.0: handoff keeps docs/BACKLOG.md: collect, table, verify, created on first need" {
+  f="$MK_REPO/skills/handoff/SKILL.md"
+  c="$(sed -n '/^2\. \*\*Collect/,/^3\. /p' "$f")"; t="$(sed -n '/^4\. \*\*PRINT/,/^5\. /p' "$f")"
+  v="$(sed -n '/^10\. \*\*VERIFY/,/^11\. /p' "$f")"; d="$(sed -n '/^6\. \*\*Durable/,/^7\. /p' "$f")"
+  printf '%s' "$c" | grep -qF 'docs/BACKLOG.md' || { echo collect; false; }
+  printf '%s' "$t" | grep -qF 'docs/BACKLOG.md' || { echo table; false; }
+  printf '%s' "$t" | grep -qF 'added/closed' || { echo closed; false; }
+  printf '%s' "$v" | grep -qF 'every deferred item has a backlog row' || { echo verify; false; }
+  printf '%s' "$d" | grep -F 'docs/BACKLOG.md' | grep -qF 'first need' || { echo create; false; }
+  printf '%s' "$v" | grep -qF 'count them, do not recall' || { echo count; false; }
+  printf '%s' "$t" | grep -qF 'answered by its trigger, not stamped' || { echo nostamp; false; }
+}
+@test "0.9.0: resume routes discovery/design/tech-decision to /memokit:discover and mentions backlog rows" {
+  f="$MK_REPO/skills/resume/SKILL.md"
+  s2="$(sed -n '/^2\. \*\*Pick/,/^3\. /p' "$f")"; s6="$(sed -n '/^6\. \*\*Confirm/,/^7\. /p' "$f")"
+  has_all "$f" '`discovery`' '`design`' '`tech-decision`'
+  printf '%s' "$s2" | grep -F '`tech-decision`' | grep -qF '/memokit:discover' || { echo route; false; }
+  printf '%s' "$s2" | grep -qF 'means "do not code", not "stop"' || { echo stamp; false; }
+  printf '%s' "$s2" | grep -qF 'No other STATE gets this routing' || { echo scope; false; }
+  printf '%s' "$s6" | grep -qF 'docs/BACKLOG.md' || { echo backlog; false; }
+  printf '%s' "$s6" | grep -qF 'trigger date has passed' || { echo trigger; false; }
+}
+@test "0.9.0 init new-project: asks only name, tag, language, then offers discovery" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  sec="$(awk '/^## 1\. New project/{p=1;next} /^### Questions asked/{p=0} p' "$f")"
+  [ -n "$sec" ]
+  for s in 'Ask only these three' 'Project name' 'Language:' '`/memokit:discover`'; do
+    printf '%s' "$sec" | grep -qF -- "$s" || { echo "missing: $s"; false; }
+  done
+  for s in 'Guarded dirs' 'Code graph' 'Team —' 'Remote targets'; do
+    ! printf '%s' "$sec" | grep -qF -- "$s" || { echo "must not be asked here: $s"; false; }
+  done
+}
+@test "0.9.0 init: skip rule names its measurement, start/skip recommendation and the STATE note" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  for s in 'Recommend **start** for an empty or near-empty repo' 'recommend **skip** when the repo already has source files' \
+           '`git ls-files --cached --others --exclude-standard`, minus `docs/`' 'discovery skipped (user, <date>)' 'active phase `coding`' \
+           '`$INIT scaffold "$ROOT" <lang>` (without `new-project`)'; do
+    grep -qF -- "$s" "$f" || { echo "missing: $s"; false; }
+  done
+  grep -qF 'add them to the same message (answered only if the user skips)' "$f"
+  grep -qF 'ask them in the next message' "$f"
+  ! grep -qF 'they are asked in this same message as today' "$f" || { echo 'old wording back'; false; }
+}
+@test "0.9.0 init new-project: new-project scaffold, guardedDirs src/tests revised by discover, Artifact denied by default" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  for s in '$INIT scaffold "$ROOT" <lang> new-project' '"guardedDirs": ["src","tests"]' 'an empty list is invalid' \
+           '`/memokit:discover` revises the guarded dirs' 'Artifact is denied by default' '$INIT deny-tools "$ROOT" Artifact' \
+           'End by offering `/memokit:discover`'; do
+    grep -qF -- "$s" "$f" || { echo "missing: $s"; false; }
+  done
+}
+@test "0.9.0 init: the moved questions sit under a heading naming /memokit:discover and keep every question" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  grep -qF '### Questions asked at the end of the tech decision (by /memokit:discover)' "$f"
+  grep -qF '— or here when discovery is skipped' "$f"
+  grep -qF 'as in §2 skip path step 3' "$f"
+  grep -qF '(§2 skip path step 4)' "$f"
+  grep -qF '(§2 skip path step 5)' "$f"
+  sec="$(awk '/^### Questions asked/{p=1;next} /^## /{p=0} p' "$f")"
+  for s in 'Guarded dirs' 'Docs to show' 'Code graph (graphify)' 'Artifact tool' 'convert.markitdown' 'Remote targets' 'Team —'; do
+    printf '%s' "$sec" | grep -qF -- "$s" || { echo "missing: $s"; false; }
+  done
+}
+@test "0.9.0 init adopt: superpowers row names the memokit equivalent and drops the source line" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  grep -F '"replaced by memokit equivalent"' "$f" | grep -qF 'the source line is dropped (not carried over'
+}
+@test "discover: phases, exit conditions, files" {
+  f="$MK_REPO/skills/discover/SKILL.md"
+  for s in '`discovery`' '`design`' '`tech-decision`' '`coding`' 'docs/PRODUCT.md' 'docs/DECISION-LIST.md' \
+           'docs/BACKLOG.md' 'docs/design/' 'superpowers:brainstorming' 'ui-ux-pro-max' 'impeccable' \
+           'review-animations' 'llm-council' 'superpowers:writing-plans' 'the orchestrator writes the mockups' \
+           'never added to `guardedDirs`' 'only if it is available'; do
+    grep -qF "$s" "$f" || { echo "missing: $s"; false; }
+  done
+}
+@test "discover: config edited directly, init questions read via plugin root, Artifact yes re-enables" {
+  f="$MK_REPO/skills/discover/SKILL.md"
+  run grep -F 'write-config' "$f"; [ "$status" -ne 0 ]
+  for s in 'edit `.claude/memokit.json` directly' '${CLAUDE_PLUGIN_ROOT}/skills/init/SKILL.md' \
+           'Aktif faz/dilim' 'Artifact yes: the same re-enable instruction' 'hooks/lib/config.jq' "MK_CONFIG_ERR=''"; do
+    grep -qF "$s" "$f" || { echo "missing: $s"; false; }
+  done
+}
+@test "0.9.0 batch fix: init skip path promises nothing from resume; stack line lives on the skip path; docsSite list is complete" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  ! grep -qF 'resume mentions it once' "$f" || { echo 'promise back'; false; }
+  grep -qF 'discovery skipped (user, <date>)' "$f"
+  n="$(grep -nF 'If the stack is empty/unknown' "$f" | cut -d: -f1)"; [ -n "$n" ]
+  p="$(grep -nF '**Skip path (discovery skipped)**' "$f" | cut -d: -f1)"; [ "$n" -gt "$p" ]
+  sec="$(awk '/^### Questions asked/{p=1;next} /^## /{p=0} p' "$f")"
+  ! printf '%s' "$sec" | grep -qF 'If the stack is empty/unknown' || { echo 'stack line back under the questions'; false; }
+  l="$(grep -F '`docsSite` non-null' "$f")"
+  for w in 'BACKLOG.md' 'PRODUCT.md' 'DECISION-LIST.md' 'design/' 'Docusaurus, VitePress and Sphinx match globs, so there the directory pattern is `design/**`' 'mkdocs `exclude_docs` and Jekyll `exclude` take `design/`'; do printf '%s' "$l" | grep -qF -- "$w" || { echo "$w"; false; }; done
+}
+@test "0.9.0 batch fix: discover matches the backticked key, describes only new-project phases, graph yes runs init step 5, commits outputs, guard wording" {
+  f="$MK_REPO/skills/discover/SKILL.md"
+  d="$(grep '^description:' "$f")"
+  printf '%s' "$d" | grep -qF 'STATE phase `discovery`, `design` or `tech-decision`'
+  ! printf '%s' "$d" | grep -qF 'other than' || { echo 'other than back'; false; }
+  s1="$(grep '^1\. ' "$f")"
+  printf '%s' "$s1" | grep -qF 'No phase key (an adopted or pre-0.9.0 project)'
+  printf '%s' "$s1" | grep -qF 'backticked key on its own'
+  grep -qF 'as in §2 skip path step 5' "$f"
+  grep -qF 'graphify-out/' "$f"
+  tr="$(sed -n '/^## Transition to/,$p' "$f")"
+  printf '%s' "$tr" | grep -qF 'git add -- '
+  printf '%s' "$tr" | grep -qF 'docs/design/'
+  printf '%s' "$tr" | grep -qF 'lane worktrees'
+  printf '%s' "$tr" | grep -qF 'main session at once'
+  printf '%s' "$tr" | grep -qF 'subagents from the next session'
+  [ "$(wc -l < "$f" | tr -d ' ')" -le 60 ]
+}
+@test "0.9.0 batch fix: resume matches the backticked phase key; handoff keeps phase key and stamp" {
+  s2="$(sed -n '/^2\. \*\*Pick/,/^3\. /p' "$MK_REPO/skills/resume/SKILL.md")"
+  printf '%s' "$s2" | grep -qF 'backticked key on its own'
+  printf '%s' "$s2" | grep -qF 'Aktif faz/dilim'
+  h="$(grep '^3\. \*\*Rewrite' "$MK_REPO/skills/handoff/SKILL.md")"
+  printf '%s' "$h" | grep -qF 'while the phase is `discovery`, `design` or `tech-decision`'
+  printf '%s' "$h" | grep -qF 'backticked phase key'
+  printf '%s' "$h" | grep -qF 'talk-first stamp'
 }

@@ -100,10 +100,12 @@ GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
   grep -F 'SOLID' "$MK_REPO/agents/reviewer.md" | grep -qF 'over-engineering'
   grep -F 'SOLID' "$MK_REPO/agents/reviewer.md" | grep -qF 'file:line'
 }
-@test "reviewer on Sonnet escalates high-risk concerns" {
+@test "reviewer: Fable escalation on security topics" {
   f="$MK_REPO/agents/reviewer.md"
-  grep -qF 'ESCALATE: opus — <reason>' "$f"
-  grep -F 'ESCALATE' "$f" | grep -qF 'Sonnet'
+  grep -qF 'ESCALATE: fable' "$f"
+  for w in authentication authorization 'tenant isolation' 'personal data' payments secrets cryptography; do grep -qF "$w" "$f" || { echo "$w"; false; }; done
+  ! grep -qF 'If you run on Sonnet' "$f" || { echo 'sonnet clause back'; false; }
+  ! grep -qF 'ESCALATE: opus' "$f" || { echo 'opus escalation back'; false; }
 }
 @test "init templates include analyst and gates overlay skeletons" {
   t="$MK_REPO/skills/init/templates"
@@ -202,4 +204,24 @@ GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
   grep -F 'ESCALATE' "$f" | grep -qF 'omit the JSON block' || { echo esc; false; }
   grep -F 'Validate before merge' "$f" | grep -qF 'section heading' || { echo head; false; }
   grep -F 'Validate before merge' "$f" | grep -qF 'finding id' || { echo id; false; }
+}
+@test "reviewer: design check against the design file, REJECT on divergence" {
+  f="$MK_REPO/agents/reviewer.md"
+  l="$(grep -F '9. **Design conformance' "$f")"
+  for s in 'docs/design/' 'REJECT' 'file:line' '`review-animations`' 'when that skill is available' \
+    'a divergence the user approved is a `docs/DECISIONS.md` row'; do
+    printf '%s' "$l" | grep -qF -- "$s" || { echo "missing: $s"; false; }
+  done
+  n8="$(grep -n '^8\. \*\*Design quality' "$f" | cut -d: -f1)"; n9="$(grep -n '^9\. \*\*Design conformance' "$f" | cut -d: -f1)"
+  [ "$n9" -eq $((n8 + 1)) ]
+  grep -F 'Overall verdict' "$f" | grep -qF 'design conformance' || { echo verdict; false; }
+}
+@test "0.9.0: coder follows superpowers TDD when available" {
+  grep -F 'superpowers:test-driven-development' "$MK_REPO/agents/coder.md" | grep -qF 'otherwise' || { echo tdd; false; }
+}
+@test "0.9.0: init adopt rule replaces superpowers dispatch steps, no cancel-adopt exit for them" {
+  l="$(grep -F 'subagent-driven-development' "$MK_REPO/skills/init/SKILL.md")"
+  printf '%s' "$l" | grep -qF 'replaced by' || { echo replaced; false; }
+  printf '%s' "$l" | grep -qiF 'not a conflict' || { echo conflict; false; }
+  printf '%s' "$l" | grep -qiF 'no cancel-adopt' || { echo cancel; false; }
 }
