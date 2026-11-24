@@ -108,6 +108,17 @@ line_of() { grep -nF -- "$2" "$1" | head -n1 | cut -d: -f1; }
 @test "the context-budget message asks for the notification step in both languages" {
   for l in tr en; do grep '^MK_T_CB_AUTONOMOUS=' "$HOOKS/messages/$l.sh" | grep -qF 'PushNotification' || { echo "$l"; false; }; done
 }
+@test "the context-budget message and §4 carry the skill's close order and failure marker" {
+  for l in tr en; do
+    m="$(grep '^MK_T_CB_AUTONOMOUS=' "$HOOKS/messages/$l.sh")"
+    case "$l" in tr) mark='Handoff TAMAMLANAMADI'; ord='son metinden önce';; en) mark='Handoff NOT complete'; ord='before the final text';; esac
+    printf '%s' "$m" | grep -qF "$mark" || { echo "$l marker"; false; }
+    printf '%s' "$m" | grep -qF "$ord" || { echo "$l order"; false; }
+  done
+  sec="$(sed -n '/^## §4/,/^## §5/p' "$MK_REPO/WORKING-MODEL.md")"
+  printf '%s' "$sec" | grep -qF 'Handoff NOT complete' || { echo "§4 marker"; false; }
+  printf '%s' "$sec" | grep -qF 'before the final text' || { echo "§4 order"; false; }
+}
 @test "init offers the code graph with a measured recommendation and builds it with the helper" {
   f="$MK_REPO/skills/init/SKILL.md"
   grep -qF 'graphify' "$f"
@@ -780,4 +791,20 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   grep -qF 'an unfilled root `CLAUDE.md` template' "$f"
   grep -qF 'root `AGENTS.md`: "kept in place: unfilled template (not imported)"' "$f"
   grep -qF 'if `remove` refuses with exit 4, say so and leave the file' "$f"
+}
+@test "0.9.2: handoff step 11 names the no-tool line, step 10 ends on the closing sentence, push sites follow §2" {
+  f="$MK_REPO/skills/handoff/SKILL.md"
+  s11="$(sed -n '/^11\. \*\*Notify/,/^## Don/p' "$f")"; s10="$(sed -n '/^10\. \*\*VERIFY/,/^11\. /p' "$f")"; s1="$(sed -n '/^1\. \*\*Live/,/^2\. /p' "$f")"
+  printf '%s' "$s11" | grep -qF '`PushNotification yok` (tr) / `PushNotification unavailable` (en)' || { echo notool; false; }
+  printf '%s' "$s11" | grep -qF 'do not mention it to the user' || { echo mention; false; }
+  if printf '%s' "$s11" | grep -qF 'skip this step silently'; then echo skip; false; fi
+  if printf '%s' "$s11" | grep -qF 'report it as a failure'; then echo failure; false; fi
+  printf '%s' "$s10" | grep -qF 'last line of the reply, after the closing summary' || { echo last; false; }
+  printf '%s' "$s10" | grep -qF 'do step 11 first (the push, or the no-tool line), then write the final text' || { echo order; false; }
+  printf '%s' "$s10" | grep -qF 'Handoff TAMAMLANAMADI: <what failed>' || { echo failtr; false; }
+  printf '%s' "$s10" | grep -qF 'Handoff NOT complete: <what failed>' || { echo failen; false; }
+  printf '%s' "$s1" | grep -qF 'WORKING-MODEL.md §2' || { echo s1; false; }
+  if printf '%s' "$s1" | grep -qF 'may be away'; then echo away1; false; fi
+  has_all "$PAR" 'send the push of WORKING-MODEL.md §2'
+  if grep -qF 'may be away' "$PAR"; then echo away5; false; fi
 }

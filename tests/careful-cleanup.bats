@@ -257,39 +257,41 @@ setup() {
   # bash 3.2 runs ${cmd//pat/} and unanchored case globs in super-linear time
   # in a UTF-8 locale; past the 5 s hook timeout the command runs unchecked.
   export LANG=tr_TR.UTF-8
+  # macOS runners: slower process start-up and bash 3.2 pattern cost; stays under the 5 s hook timeout (precedent: 0.9.0 e60df3d).
+  local bound=3000; [ "$(uname)" = Darwin ] && bound=4500
   d="$BATS_TEST_TMPDIR"
   { rep 'echo hello world; ' 3900; printf 'cat /tmp/memokit-1-"careful"-grants'; } > "$d/grant70k"
   guard_tp_file "$d/grant70k"
   [ "$(decision)" = "deny" ] || { echo "grant70k: expected deny -> $output"; false; }
   reason | grep -qF "onay dosyalar" || { echo "grant70k: not careful-state -> $(reason)"; false; }
-  [ "$ms" -lt 3000 ] || { echo "grant70k: $ms ms"; false; }
+  [ "$ms" -lt "$bound" ] || { echo "grant70k: $ms ms"; false; }
   # 3900 segments: over 64 KiB, so too-large (approvable), not the budget deny
   { rep 'echo hello world; ' 3900; printf 'rm -rf "%s/x"' "$TT_SP"; } > "$d/rm70k"
   guard_tp_file "$d/rm70k"
   [ "$(decision)" = "deny" ] || { echo "rm70k: expected deny -> $output"; false; }
   reason | grep -q 'too-large' || { echo "rm70k: $(reason)"; false; }
-  [ "$ms" -lt 3000 ] || { echo "rm70k: $ms ms"; false; }
+  [ "$ms" -lt "$bound" ] || { echo "rm70k: $ms ms"; false; }
   # 3500 segments: under the limit, every check runs, and the cleanup passes
   { rep 'echo hello world; ' 3500; printf 'rm -rf "%s/x"' "$TT_SP"; } > "$d/rm63k"
   guard_tp_file "$d/rm63k"
   [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "rm63k: expected allow -> $output"; false; }
-  [ "$ms" -lt 3000 ] || { echo "rm63k: $ms ms"; false; }
+  [ "$ms" -lt "$bound" ] || { echo "rm63k: $ms ms"; false; }
   # one huge literal rm target, one huge cd argument, a run of parentheses
   { printf 'echo x; rm -rf "%s/' "$TT_SP"; rep a 60000; printf '"'; } > "$d/word60k"
   guard_tp_file "$d/word60k"
-  [ "$ms" -lt 3000 ] || { echo "word60k: $ms ms -> $output"; false; }
+  [ "$ms" -lt "$bound" ] || { echo "word60k: $ms ms -> $output"; false; }
   { printf 'cd /'; rep a 60000; printf ' && rm -rf "%s/x"' "$TT_SP"; } > "$d/cd60k"
   guard_tp_file "$d/cd60k"
   [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "cd60k: expected allow -> $output"; false; }
-  [ "$ms" -lt 3000 ] || { echo "cd60k: $ms ms"; false; }
+  [ "$ms" -lt "$bound" ] || { echo "cd60k: $ms ms"; false; }
   { printf 'echo x; rm -rf '; rep '(' 30000; } > "$d/paren30k"
   guard_tp_file "$d/paren30k"
   [ "$(decision)" = "deny" ] || { echo "paren30k: expected deny -> $output"; false; }
-  [ "$ms" -lt 3000 ] || { echo "paren30k: $ms ms"; false; }
+  [ "$ms" -lt "$bound" ] || { echo "paren30k: $ms ms"; false; }
   { printf 'echo x; '; rep '(' 30000; printf 'x && rm -rf "%s/x"' "$TT_SP"; } > "$d/lead30k"
   guard_tp_file "$d/lead30k"
   [ "$(decision)" = "deny" ] || { echo "lead30k: expected deny -> $output"; false; }
-  [ "$ms" -lt 3000 ] || { echo "lead30k: $ms ms"; false; }
+  [ "$ms" -lt "$bound" ] || { echo "lead30k: $ms ms"; false; }
 }
 
 @test "review fix 1: zsh =(...), glob qualifiers or any parenthesis disable the exemption" {

@@ -73,3 +73,9 @@ load helpers
   done
   printf '%s' "$sec" | grep -F 'superpowers:subagent-driven-development' | grep -qF '/memokit:parallel' || { echo map; false; }
 }
+@test "0.9.2: §2 carries the push-on-wait rule" {
+  sec="$(sed -n '/^## §2/,/^## §3/p' "$MK_REPO/WORKING-MODEL.md")"
+  for s in 'Push on wait' '`PushNotification`' 'status: "proactive"' 'under 200 characters' 'no retry, no mention to the user' 'before its final text' 'skip silently'; do
+    printf '%s' "$sec" | grep -qF -- "$s" || { echo "missing: $s"; false; }
+  done
+}

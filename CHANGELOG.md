@@ -2,6 +2,26 @@
 
 Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.9.2 — 2026-11-24
+
+A handoff now has to end properly: a new Stop hook prompts, once per handoff, when a turn that ran `memokit:handoff` lacks the closing sentence (or the NOT-complete marker) or a `PushNotification` call (or the no-tool line), and the rule "push before you wait for the user" is part of the working model. No configuration change is needed.
+
+### Handoff close check
+- **New Stop hook `check-handoff-close.sh`.** When a turn ran `memokit:handoff` (a `Skill` call or the typed `/memokit:handoff`), the stop is blocked once per handoff point unless the text after the handoff point (the final reply or an assistant text before it) holds the closing sentence (Turkish or English) or the NOT-complete marker, and a `PushNotification` was called after it started (or the reply holds the `PushNotification yok` / `PushNotification unavailable` line). The hook does not check the position of the sentence (the skill puts it on the last line) and it lets the stop through after the one block, so it prompts and does not guarantee. The block message names what is missing; a "not sent" push result still counts.
+- **Quiet and safe.** The hook stays silent while background tasks run; the handoff carries through task-notification turns until the next user message. It fails open on any error. It keeps one small per-session temp marker (mode 0600, regular file only) so a handoff point blocks once.
+
+### Working model and skills
+- **Push on wait (WORKING-MODEL §2).** A turn that ends waiting for the user (a question in text, an approval request, `AskUserQuestion`, a handoff) sends one `PushNotification` before its final text; no such tool means skip silently, and a "not sent" result is neither retried nor mentioned.
+- **Handoff skill order.** The push (or the no-tool line) comes first and the closing sentence is the last line of the reply. A handoff that stays incomplete ends with `Handoff TAMAMLANAMADI: <what failed>` / `Handoff NOT complete: <what failed>` instead of the sentence. "Not sent" is no longer mentioned to the user. The context-budget message and WORKING-MODEL §4 follow the same order and marker: push (or the no-tool line) before the final text, `Handoff NOT complete: <what failed>` on failure. The no-tool line is also accepted with a trailing `.`, `!` or `:`.
+- **Other push sites.** The `/memokit:parallel` `NEEDS_DECISION` push and the handoff 30-minute wait push follow the §2 rule.
+
+### CI and tests
+- **macOS-only timing bounds (test-only).** `tests/guard-budget.bats` allows 3,300 ms for the plugins CPU loop and `tests/careful-cleanup.bats` 4,500 ms for the big-command wall checks on Darwin; other systems keep the tighter bounds.
+
+### Known residuals
+- **Any running background task keeps the handoff check silent.** This includes a dev server or watcher the handoff leaves running on purpose: the Stop payload cannot tell a self-ending task from a long-running one, so every stop while any task runs passes unchecked; a handoff that leaves a dev server or watcher running is not checked at all.
+- **Claude Code can still skip the phone push.** It skips the push itself when it judges the terminal active (keyboard activity or terminal focus); a plugin cannot override that. A user who wants pushes while the terminal stays focused can try `inputNeededNotifEnabled` and the `CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK` environment variable; the server may still suppress the push.
+
 ## 0.9.1 — 2026-11-23
 
 Adopting an existing project now finds the rules kept in Claude Code's auto-memory folder, and memokit no longer mistakes an unfilled CLAUDE.md template for a project's AI setup. No configuration change is needed; memory files are never edited.

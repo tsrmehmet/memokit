@@ -44,10 +44,14 @@ load helpers
   grep -qF '`remote.hosts[]`' "$MK_REPO/README.md"
   grep -qF '`careful.patterns[].target`' "$MK_REPO/README.md"
 }
-@test "changelog: 0.9.1 entry matches plugin.json version" {
+@test "changelog: 0.9.2 entry matches plugin.json version" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.9.1" ]
+  [ "$v" = "0.9.2" ]
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
+  sec="$(awk '/^## 0\.9\.2/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  printf '%s' "$sec" | grep -qF '### Handoff close check'
+}
+@test "changelog: 0.9.1 entry is still present" {
   sec="$(awk '/^## 0\.9\.1/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
   printf '%s' "$sec" | grep -qF '### Init inventory'
 }

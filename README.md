@@ -15,6 +15,7 @@ This is personal infrastructure shared as-is. MIT licensed, no support guarantee
 | Hook | `inject-rules.sh` | UserPromptSubmit: re-injects the core rules (plus your `rules.md`) and keyword-gated skill hints. |
 | Hook | `session-start.sh` | SessionStart: injects `docs/STATE.md`, tracked docs, health-script summary and a settings risk scan, and reports leftover worktrees and `mk/*` branches. |
 | Hook | `check-state-stale.sh` | Stop: warns when guarded dirs changed but `docs/STATE.md` did not. |
+| Hook | `check-handoff-close.sh` | Stop: blocks a turn that ran `/memokit:handoff` but did not close it (closing sentence or NOT-complete marker, plus a `PushNotification` call or the "unavailable" line). |
 | Hook | `check-context-budget.sh` | Stop: when the context passes the budget, tells the AI to hand off on its own. |
 | Hook | `check-subagent-background.sh` | SubagentStop: stops a subagent from returning while background work it started is still running. |
 | Hook | `check-subagent-scratch.sh` | SubagentStop: blocks (up to 3 times) a subagent that leaves a large temp footprint in the session scratchpad, so it cleans up before returning. |

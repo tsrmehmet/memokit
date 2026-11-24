@@ -15,7 +15,7 @@ Goal: the next session reads `docs/STATE.md` and, when the user only says "devam
    - A running agent is waited for, never stopped. Do not stop it and do not send it a "stop" message. Waiting means waiting for its task notification; do not poll. While waiting, dispatch nothing new.
    - Every finished agent's report is folded into STATE before the commit, as a handoff-table row (step 4) — including agents that finished earlier in the session whose result was never acted on.
    - A background shell that ends by itself (tests, a build) is waited for and its result recorded. A long-running one (dev server, watcher) is neither waited for nor killed: STATE lists it under "restart next session" with its command and directory. If unsure which kind a shell is, ask the user.
-   - An agent still unfinished after 30 minutes of waiting (counted from the start of the wait): ask the user (one `PushNotification` with `status: "proactive"` if they may be away) and keep waiting. Never stop it yourself.
+   - An agent still unfinished after 30 minutes of waiting (counted from the start of the wait): ask the user (the push-on-wait rule of WORKING-MODEL.md §2 applies) and keep waiting. Never stop it yourself.
    - An agent that returns `NEEDS_DECISION` or `BLOCKED` during the wait is not answered on the user's behalf: it becomes a talk-first row ("TALK FIRST, NO CODE" / "ÖNCE KONUŞ, KOD YAZMA", step 4).
 
 2. **Collect what changed.**
@@ -69,16 +69,20 @@ Goal: the next session reads `docs/STATE.md` and, when the user only says "devam
    ```
    Without an argument it reads this session's transcript, `~/.claude/projects/<slug>/$CLAUDE_CODE_SESSION_ID.jsonl` (the Bash tool environment carries `CLAUDE_CODE_SESSION_ID`; the script looks the id up in every project folder), and falls back to the newest `.jsonl` in the project's own folder (`<slug>` = the project path with every character outside `A-Za-z0-9` turned into `-`). If that picks the wrong file, pass the path: `memokit-stats.sh <transcript>`. Show the line as printed; STATE.md gets none of it (nor HISTORY or the commit). A stats failure does not fail the handoff: show its message and go on — it is not one of the measurements above.
 
-   **Only if every measurement passes**, summarise the outputs and say exactly (project language): tr — *"Handoff güncel, sonraki oturumda 'devam et' demen yeterli."*; en — *"Handoff is up to date — just say 'continue' in the next session."* No hedging ("probably", "I think"). If anything fails, do **not** say it is up to date: state what is missing, fix it, re-measure.
+   **Order of the final turn.** When the measurements and the stats line are done, do step 11 first (the push, or the no-tool line), then write the final text: the summary of the outputs, the closing summary, and the closing sentence below as the very last line of the reply. Nothing follows it.
 
-   Closing summary: what finished, what remains, the single next step, open blockers.
+   **Only if every measurement passes**, say exactly (project language): tr — *"Handoff güncel, sonraki oturumda 'devam et' demen yeterli."*; en — *"Handoff is up to date — just say 'continue' in the next session."* It is the last line of the reply, after the closing summary. No hedging ("probably", "I think"). If anything fails, do **not** say it is up to date: state what is missing, fix it, re-measure; a handoff that stays incomplete ends the final text with `Handoff TAMAMLANAMADI: <what failed>` (tr) / `Handoff NOT complete: <what failed>` (en) instead of the sentence.
 
-11. **Notify the user's phone.** The user may have walked away — always assume so when the context-budget hook started this handoff. Load the tool with `ToolSearch` (query `select:PushNotification`); if no such tool exists, skip this step silently. Send ONE line, under 200 characters, no markdown, with `status: "proactive"`, reflecting the final outcome of step 10 (`<TAG>` = `project.tag`):
+   Closing summary (before that sentence): what finished, what remains, the single next step, open blockers.
+
+11. **Notify the user's phone.** The user may have walked away — always assume so when the context-budget hook started this handoff. Do this before the final text of step 10. Load the tool with `ToolSearch` (query `select:PushNotification`). If it exists, send ONE line, under 200 characters, no markdown, with `status: "proactive"`, reflecting the final outcome of step 10 (`<TAG>` = `project.tag`):
     - passed — tr: `[<TAG>] Handoff hazır — yeni oturum aç, 'devam et' de. Sıradaki: <single next step>` · en: `[<TAG>] Handoff ready — open a new session and say 'continue'. Next: <single next step>`
     - failed — tr: `[<TAG>] Handoff TAMAMLANAMADI: <what failed>` · en: `[<TAG>] Handoff NOT complete: <what failed>`
     - append ` · grafik uyarısı` / ` · graph warning` when step 9 exited non-zero.
 
-    The tool itself skips the push when the user is at the terminal and pushes to the phone when Remote Control is connected. A "not sent" result is expected — do not retry and do not report it as a failure.
+    If no such tool exists, write the one line `PushNotification yok` (tr) / `PushNotification unavailable` (en) instead, before the final text; the Stop hook accepts that line in place of the push.
+
+    The tool itself skips the push when the user is at the terminal and pushes to the phone when Remote Control is connected. A "not sent" result is expected — do not retry and do not mention it to the user.
 
 ## Don't
 - Embed derived numbers (line/byte counts, "N×") in documents — write the threshold and the command instead.

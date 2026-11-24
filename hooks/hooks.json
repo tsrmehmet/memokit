@@ -45,7 +45,8 @@
       { "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/check-state-stale.sh\"", "timeout": 8 },
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/check-context-budget.sh\"", "timeout": 8 },
-          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/check-disk.sh\"", "timeout": 10 } ] }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/check-disk.sh\"", "timeout": 10 },
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/check-handoff-close.sh\"", "timeout": 8 } ] }
     ],
     "SubagentStop": [
       { "hooks": [ { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/check-subagent-background.sh\"", "timeout": 5 } ] },

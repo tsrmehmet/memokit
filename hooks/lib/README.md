@@ -17,7 +17,11 @@ same way. Callers run
 its header.
 `transcript.sh` (0.8.1) is the one reader of Claude Code session transcripts
 (JSON Lines), sourced after `common.sh` by `check-context-budget.sh` (tail
-only, every Stop: `mk_tr_context_used FILE 500`), the handoff's
+only, every Stop: `mk_tr_context_used FILE 500`), `check-handoff-close.sh`
+(Stop, whole file, only after a grep finds a handoff call; its jq program is
+`handoff-close.jq`, which judges the last handoff turn through `mk_tr_jq` and
+returns the close/push booleans plus the transcript line of the handoff point,
+used to block at most once per point), the handoff's
 `memokit-stats.sh` and `/memokit:learn` (whole file, once). Programs get the
 shared jq defs (`mk_tr_records`, `mk_tr_context`, `mk_tr_tool_uses`,
 `mk_tr_tool_results`, `mk_tr_hook_deny`) through `mk_tr_jq` / `mk_tr_jq_tail`:

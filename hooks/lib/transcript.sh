@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # memokit transcript reader. Sourced after common.sh, never executed.
 # bash 3.2 and jq only. Shared by check-context-budget.sh (every Stop, tail
-# only), skills/handoff/scripts/memokit-stats.sh (once, whole file) and
+# only), check-handoff-close.sh (Stop, whole file, only when the cheap grep
+# finds a handoff; program in handoff-close.jq),
+# skills/handoff/scripts/memokit-stats.sh (once, whole file) and
 # /memokit:learn's miner (once, whole file).
 #
 # A transcript is JSON Lines, one record per line. Rules every reader keeps:

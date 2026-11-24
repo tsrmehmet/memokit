@@ -15,6 +15,8 @@ Injected at every session start. The project's CLAUDE.md adds project facts; it 
 ## §2 Decisions that belong to the user
 Ask the user — always with your recommendation and its rationale, never a neutral list — before: architectural choices, anything hard to reverse, a new dependency, a schema or wire-contract change, a security/privacy trade-off, a scope change, or any choice you are genuinely torn on (offer the llm-council for those). Routine operational choices (e.g. when to hand off, §4) are yours.
 
+**Push on wait:** a turn that ends waiting for the user (a question in text, an approval request, `AskUserQuestion`, a handoff) sends one `PushNotification` before its final text (`status: "proactive"`, `[<TAG>] ` prefix = `project.tag`, one line under 200 characters, what the user acts on); no such tool: skip silently (the handoff skill has its own line). A "not sent" result is expected: no retry, no mention to the user.
+
 **Format of every decision question** (AskUserQuestion or text):
 - **Recommendation** — one option, with "because …".
 - **Stakes** — what is lost if the choice is wrong (time, data, rework).
@@ -35,7 +37,7 @@ A subagent report is a **claim**, not evidence. Reports to the user carry the cl
 
 ## §4 State and handoff
 - `docs/STATE.md` is the single source of "where are we"; update and commit it when work finishes (`/memokit:handoff`).
-- When the context-budget hook fires you decide the timing yourself: finish the current work first if it closes within a few turns or leaving it half-done would be costly to re-orient; otherwise hand off now. Tell the user your choice in one line. Then run `/memokit:handoff` fully and verify it per §3. Only when every check passes say, with the measurement output: "Handoff is up to date — just say 'continue' in the next session." (in the project language). If a check fails, fix and re-measure; if you cannot, do not call it up to date — report what failed.
+- When the context-budget hook fires you decide the timing yourself: finish the current work first if it closes within a few turns or leaving it half-done would be costly to re-orient; otherwise hand off now. Tell the user your choice in one line. Then run `/memokit:handoff` fully and verify it per §3. Send the phone push (or the skill's no-tool line) before the final text. Only when every check passes end the final text, with the measurement output, with: "Handoff is up to date — just say 'continue' in the next session." (in the project language). If a check fails, fix and re-measure; if you cannot, do not call it up to date — end the final text with `Handoff NOT complete: <what failed>` (tr: `Handoff TAMAMLANAMADI: <what failed>`).
 - New session: `/memokit:resume` (or the user says "devam et"/"continue").
 
 ## §5 Project overlays
