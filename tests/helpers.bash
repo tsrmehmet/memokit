@@ -146,7 +146,7 @@ legacy_project() {
   export HOME="$(mktemp -d "${MK_FIXTMP}/mkhome.XXXXXX")"
 }
 
-# Worktree fixtures (worktrees.bats, careful-cleanup.bats): a throwaway repo
+# Worktree fixtures (worktrees.bats): a throwaway repo
 # R on main with .claude/worktrees/ ignored; lanes under W.
 g() { git -C "$R" -c user.email=t@t -c user.name=t "$@"; }
 gw() { local d="$1"; shift; git -C "$d" -c user.email=t@t -c user.name=t "$@"; }
@@ -167,18 +167,3 @@ wt_add() { g worktree add -q "$W/$1" -b "$2" main; }
 wt_commit() { printf '%s\n' "$2" > "$1/$2.txt"; gw "$1" add -A; gw "$1" commit -qm "$2"; }
 # ledger DIR RUN STATUS -- DIR/.claude/memokit/runs/RUN/ledger.md with that status.
 ledger() { mkdir -p "$1/.claude/memokit/runs/$2"; printf '# Run %s\n\nstatus: %s\nintegration: main\n' "$2" "$3" > "$1/.claude/memokit/runs/$2/ledger.md"; }
-
-# need_zsh / need_no_zsh -- skip unless zsh is (not) found by mk_zsh_path, the
-# lookup the guard and session-start use. Sourced in a subshell so common.sh
-# does not leak into the test.
-need_zsh() {
-  local z
-  z="$("$MK_BASH" -c '. "$1/lib/common.sh"; mk_zsh_path' _ "$HOOKS")" \
-    || skip "zsh not installed: the literal command word rule falls back to the awk scan"
-}
-need_no_zsh() {
-  local z
-  if z="$("$MK_BASH" -c '. "$1/lib/common.sh"; mk_zsh_path' _ "$HOOKS")"; then
-    skip "zsh installed at $z: this test needs a host without zsh"
-  fi
-}

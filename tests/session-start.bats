@@ -505,21 +505,20 @@ sp_old_file() { : > "$1"; touch -t 202001010000 "$1"; }
   [ ! -e "${TMPDIR}memokit-123-old" ]
 }
 
-@test "0.8.8: session-start warns once when zsh is missing" {
-  need_no_zsh
+@test "session start says nothing about zsh" {
   mk_project '{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en"}'
   run_hook session-start.sh "$(jq -nc --arg cwd "$PROJ" '{cwd:$cwd,session_id:"s1",source:"startup"}')"
-  [ "$(ctx | grep -c 'zsh not found: the subagent guard reads commands with a stricter fallback')" -eq 1 ]
-  ctx | grep -qF '[DMO] zsh not found: the subagent guard reads commands with a stricter fallback that denies many ordinary subagent commands (case $x in …, quoted text with a parenthesis). Install zsh (e.g. apt install zsh) and start a new session.'
-}
-@test "0.8.8: session-start does not warn when zsh is present" {
-  need_zsh
-  mk_project '{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en"}'
-  run_hook session-start.sh "$(jq -nc --arg cwd "$PROJ" '{cwd:$cwd,session_id:"s1",source:"startup"}')"
-  ! ctx | grep -q 'zsh not found'
+  [ "$status" -eq 0 ]
+  ctx | grep -q 'DMO'
+  lacks "$(ctx)" 'zsh not found'
+  # /bin/zsh exists on macOS, so the run alone cannot go red there: the warning
+  # code and its message must be gone from the tree too.
+  run grep -qi zsh "$HOOKS/session-start.sh"
+  [ "$status" -eq 1 ]
+  run grep -qi zsh "$HOOKS"/messages/en.sh "$HOOKS"/messages/tr.sh
+  [ "$status" -eq 1 ]
 }
 @test "0.8.8: no warning outside a memokit project" {
-  need_no_zsh
   mk_project none
   run_hook session-start.sh "$(jq -nc --arg cwd "$PROJ" '{cwd:$cwd,session_id:"s1",source:"startup"}')"
   [ -z "$output" ]

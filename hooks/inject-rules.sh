@@ -12,13 +12,10 @@
 #
 # SAFETY: the prompt is READ but never echoed back, with ONE exception: the
 # 6-hex approval code of a valid approval first line (see the phrases below)
-# is echoed (it matched [0-9a-f]{6} exactly). The plan's targets and expiry
-# in the window message come from memokit's own pending/window files (words
-# validated by the careful lib), not from the prompt. Only fixed strings from
-# this file (plus the sanitized graph-staleness gate text, see below, and the
-# file paths of the integrity notice, from check-integrity.sh's own marker,
-# control characters dropped) reach additionalContext, so nothing else in a
-# prompt can break the JSON or smuggle instructions through it.
+# is echoed (it matched [0-9a-f]{6} exactly). Only fixed strings from
+# this file (plus the sanitized graph-staleness gate text, see below) reach
+# additionalContext, so nothing else in a prompt can break the JSON or
+# smuggle instructions through it.
 set -u
 # shellcheck source-path=SCRIPTDIR source=lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
@@ -27,39 +24,15 @@ mk_resolve_root "$PAYLOAD"
 # Config change notice (spec 4): once per change, from the session-start
 # snapshot. _ir_seen is the last announced cksum of the live file (or
 # "deleted"); both files are state written by the safe writer.
-_ir_snap="" ; _ir_seen="" ; _ir_ign="" ; _ir_iga="" ; _ir_igb=""
+_ir_snap="" ; _ir_seen=""
 if [ -n "$MK_ROOT" ]; then
   _ir_snap="$(mk_config_snapshot_file "$PAYLOAD")"
   _ir_b="${_ir_snap##*/}"
   _ir_seen="${_ir_snap%/*}/${_ir_b%%careful-config-*}careful-config-seen-${_ir_b#*careful-config-}"
-  # The integrity notice markers (check-integrity.sh): the same session key
-  # under the root-independent name memokit-0-careful-integrity-KIND-<sid>.
-  _ir_ign="${_ir_snap%/*}/memokit-0-careful-integrity-notice-${_ir_b#*careful-config-}"
-  _ir_iga="${_ir_snap%/*}/memokit-0-careful-integrity-allow-${_ir_b#*careful-config-}"
-  _ir_igb="${_ir_snap%/*}/memokit-0-careful-integrity-broad-${_ir_b#*careful-config-}"
   [ -f "$_ir_snap" ] && [ ! -L "$_ir_snap" ] || _ir_snap=""
 fi
-# _ir_ig -- the integrity notices (spec 8), once each: protected files
-# changed during a subagent tool call (IG_PROMPT_NOTICE), or permission rules
-# were added then (IG_ALLOW_NOTICE; broad ones IG_BROAD_NOTICE). The markers
-# hold paths and rules; they are shown by fixed labels and filtered rules
-# (lib/integrity.sh) and removed here. Prints nothing when there is none.
-_ir_ig_any() {
-  { [ -n "$_ir_ign" ] && [ -f "$_ir_ign" ]; } || { [ -n "$_ir_iga" ] && [ -f "$_ir_iga" ]; } ||
-    { [ -n "$_ir_igb" ] && [ -f "$_ir_igb" ]; }
-}
-_ir_ig() {
-  local l t=""
-  _ir_ig_any || return 0
-  # shellcheck source-path=SCRIPTDIR source=lib/integrity.sh
-  . "$MK_LIB_DIR/integrity.sh"
-  if l="$(mk_integrity_take "$_ir_ign")"; then t="$(mk_msg IG_PROMPT_NOTICE "$l")"; fi
-  if l="$(mk_integrity_take "$_ir_iga" rules)" && [ -n "$l" ]; then t="${t:+$t }$(mk_msg IG_ALLOW_NOTICE "$l")"; fi
-  if l="$(mk_integrity_take "$_ir_igb" rules)" && [ -n "$l" ]; then t="${t:+$t }$(mk_msg IG_BROAD_NOTICE "$l")"; fi
-  printf '%s' "$t"
-}
 if ! mk_active; then
-  [ -n "$_ir_snap" ] || _ir_ig_any || exit 0
+  [ -n "$_ir_snap" ] || exit 0
   _ir_t=""
   [ -n "$_ir_snap" ] && MK_CONFIG="$_ir_snap"
   MK_LANG="$(mk_lang_guess)"; mk_load_messages "$MK_LANG"
@@ -68,8 +41,6 @@ if ! mk_active; then
     printf 'deleted\n' | _mk_state_write "$_ir_seen" 2>/dev/null || true
     _ir_t="$(mk_msg IR_CONFIG_DELETED)"
   fi
-  _ir_n="$(_ir_ig)"
-  [ -z "$_ir_n" ] || _ir_t="${_ir_t:+$_ir_t }$_ir_n"
   if [ -n "$_ir_t" ]; then
     jq -n --arg t "$_ir_t" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:$t}}'
   fi
@@ -101,11 +72,7 @@ DIRS="$(mk_dirs_human)"
 #     the 6-hex code, then only blanks/punctuation (any other text = no grant);
 #   bare (whole line): the same words | "evet onayla" -> the session's single
 #     pending code (a flagged line, i.e. two plans were shown, is ambiguous).
-# A pending plan with targets opens a change window and the targets
-# (validated words from the hook's own pending file) and the expiry time are
-# echoed; the code is [0-9a-f]{6}. With remote configured a code that matches
-# no unexpired pending line is refused (nothing written); without it the code
-# becomes a single-use grant as before.
+# The code is [0-9a-f]{6} and becomes a single-use grant.
 GRANTED=""
 _ir_dotless="$(printf '\304\261')"
 _ir_word="([Oo][Nn][Aa][Yy]|[Oo][Nn][Aa][Yy][Ll](${_ir_dotless}|[iI])[Yy][Oo][Rr][Uu][Mm]|[Aa][Pp][Pp][Rr][Oo][Vv][Ee]|[Aa][Pp][Pp][Rr][Oo][Vv][Ee][Dd])"
@@ -137,37 +104,10 @@ EOF
     pline="$(mk_careful_pending_get "$SESSION" "$code")" || pline=""
   fi
   if [ -n "$code" ]; then
-    ptargets=""
-    if [ -n "$pline" ]; then
-      read -r _ _ ptargets <<EOF
-$pline
-EOF
-    fi
-    if [ -n "$ptargets" ]; then
-      # Window: the plan's targets (newline list); then consume the pending line.
-      if mk_careful_window_open "$SESSION" "$MK_REMOTE_WINDOW_MIN" "$(printf '%s' "$ptargets" | tr ' ' '\n')" 2>/dev/null; then
-        mk_careful_pending_clear "$SESSION"
-        wexp="$(mk_careful_window_get "$SESSION")" || wexp=""
-        wexp="${wexp%% *}"
-        if date -d @0 +%s >/dev/null 2>&1; then
-          until_="$(date -d "@${wexp:-0}" +%H:%M)"
-        else
-          until_="$(date -r "${wexp:-0}" +%H:%M)"
-        fi
-        GRANTED="$(mk_msg IR_CAREFUL_WINDOW "$ptargets" "$until_")"
-      else
-        GRANTED="$(mk_msg IR_CAREFUL_WINDOW_FAILED)"
-      fi
-    elif [ -n "$pline" ] || [ "${MK_REMOTE_ENABLED:-0}" != 1 ]; then
-      # No-target pending line, or remote not configured: single-use grant.
-      if mk_careful_grant "$code" 2>/dev/null; then
-        [ -z "$pline" ] || mk_careful_pending_clear "$SESSION"
-        GRANTED="$(mk_msg IR_CAREFUL_GRANTED "$code")"
-      fi
-    else
-      # Remote configured and nothing pending for this code (unknown or
-      # expired): refuse, write nothing.
-      GRANTED="$(mk_msg IR_CAREFUL_NO_PENDING)"
+    # Single-use grant (the code may or may not have a pending line).
+    if mk_careful_grant "$code" 2>/dev/null; then
+      [ -z "$pline" ] || mk_careful_pending_clear "$SESSION"
+      GRANTED="$(mk_msg IR_CAREFUL_GRANTED "$code")"
     fi
   fi
 fi
@@ -181,8 +121,6 @@ if [ -n "$_ir_snap" ]; then
     TEXT="${TEXT} $(mk_msg IR_CONFIG_CHANGED)"
   fi
 fi
-_ir_n="$(_ir_ig)"
-[ -z "$_ir_n" ] || TEXT="${TEXT} ${_ir_n}"
 
 RULES_FILE="$MK_ROOT/.claude/memokit/rules.md"
 if [ -f "$RULES_FILE" ]; then

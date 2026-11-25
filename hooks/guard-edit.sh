@@ -180,12 +180,13 @@ fi
 # the plugin cache, so dirname "$0" would not point at the project at all.
 ROOT="$MK_ROOT"
 
-# Sanity check on the derivation itself: mk_active already required
-# $MK_ROOT/.claude/memokit.json to exist before this hook did anything, but a
-# guard this security-sensitive should not trust a value computed several
-# lines away without re-verifying it right where it is used for path
-# classification below. Fail closed instead of trusting ROOT.
-if [ ! -f "$ROOT/.claude/memokit.json" ]; then
+# Sanity check on the derivation itself: mk_active already required the live
+# config or this session's snapshot (MK_CONFIG, a subagent whose live file was
+# deleted) before this hook did anything, but a guard this security-sensitive
+# should not trust a value computed several lines away without re-verifying it
+# right where it is used for path classification below. Fail closed instead of
+# trusting ROOT.
+if [ ! -d "$ROOT" ] || [ ! -f "$MK_CONFIG" ]; then
   deny "$(mk_msg GE_ROOT_UNKNOWN "$ROOT")"
 fi
 
@@ -865,119 +866,9 @@ case "$CWD_RAW" in /*) BASEDIR="$CWD_RAW" ;; esac
 strip_heredoc_bodies() { mk_strip_heredoc_bodies "$1"; }
 
 # Extracts every candidate write-TARGET path from a (heredoc-stripped)
-# command string, one per output line.
-find_bash_write_targets() {
-  c="$1"
-
-  # Pass 1: output redirects -- `>`, `>>`, `>|` (noclobber override), `N>`,
-  # `N>>`, `N>|`, `&>`, `&>>`. This also catches a heredoc-plus-redirect
-  # combo like `cat > src/x <<EOF`, since the `>` is present regardless of
-  # where the heredoc marker sits.
-  # Each match: everything up to its last '>' dropped, then the `|` of `>|`,
-  # then the blanks and tabs between the operator and the path (or "> src/a.cs"
-  # would resolve as "$BASEDIR/ src/a.cs"); a file-descriptor target
-  # (`2>&1`, `1>&2`) and an empty one are skipped. One sed and one grep for
-  # all matches (0.8.0 final wave: the per-match bash loop forked once per
-  # match and took seconds on 64 KiB of redirects).
-  printf '%s' "$c" | grep -oE '[0-9]*(>>|>\||>|&>>|&>)[[:space:]]*[^[:space:];|&<>(){}`]+' 2>/dev/null | \
-    LC_ALL=C sed -e 's/^.*>//' -e 's/^|//' -e $'s/^[ \t]*//' 2>/dev/null | grep -vE '^(&[0-9]|$)' 2>/dev/null
-
-  # Pass 2: named commands whose entire job is mutating files on disk.
-  # Segmented the same way guard-subagent-authority.sh segments a command
-  # (on newline, ; | &), so `foo && tee src/x.cs` is inspected as its own
-  # command, not as an argument to foo. Deliberately does NOT descend into
-  # $(...), `...`, (...) or {...} groups -- a write hidden inside a subshell
-  # still requires deliberate obfuscation, which is out of scope per the
-  # residual-limitation note above (that concern is for Fix 2's
-  # banned-subcommand list in the OTHER hook, not this one).
-  # shellcheck disable=SC2020  # intentional: each of \n ; | & is meant to
-  # map to a newline individually (a set-to-set translation), not as a
-  # 4-char "word" -- the duplicate targets are the point, not a mistake.
-  # Only a segment naming one of those commands as a word is read by the
-  # loop (one grep, a superset of what the loop matches; 0.8.0 final wave:
-  # 16 000 other lines cost a second of word splitting).
-  SEGMENTS="$(printf '%s' "$c" | tr '\n;|&' '\n\n\n\n')"
-  printf '%s\n' "$SEGMENTS" | LC_ALL=C grep -E '(^|[^[:alnum:]_-])(tee|dd|sed|cp|mv|install|rsync|truncate|touch|mkdir|rm)([^[:alnum:]_-]|$)' 2>/dev/null |
-  while IFS= read -r seg; do
-    [ -z "$seg" ] && continue
-    # Intentional word splitting to tokenize. This is a heuristic,
-    # whitespace-only split, not a real shell parser -- a quoted argument
-    # containing a space (`cp "my file.cs" src/`) is mis-tokenized.
-    # Accepted gap: under-detection here means a missed deny, never a
-    # false deny, consistent with this branch's fail-open-on-ambiguity
-    # design.
-    # shellcheck disable=SC2086
-    set -- $seg
-    while [ $# -gt 0 ]; do
-      case "$1" in
-        *=*) shift ;;                                  # VAR=val prefix
-        sudo|env|nohup|time|command|builtin|xargs) shift ;;
-        *) break ;;
-      esac
-    done
-    [ $# -eq 0 ] && continue
-    bin="${1##*/}"
-    shift
-    case "$bin" in
-      tee)
-        # tee writes to every non-flag argument.
-        for a in "$@"; do
-          case "$a" in -*) continue ;; esac
-          printf '%s\n' "$a"
-        done
-        ;;
-      dd)
-        for a in "$@"; do
-          case "$a" in of=*) printf '%s\n' "${a#of=}" ;; esac
-        done
-        ;;
-      sed)
-        # In-place edit only. Heuristic: if any argument is `-i` or starts
-        # with `-i` (BSD `-i ''` / `-i.bak`, GNU `-i.bak`), the LAST
-        # non-flag argument on this segment is the target file. Multiple
-        # target files on one `sed -i` invocation are under-detected (only
-        # the last is checked) -- accepted gap, under-detection only.
-        has_i=0
-        last=""
-        for a in "$@"; do
-          case "$a" in
-            -i|-i.*|--in-place|--in-place=*) has_i=1 ;;
-          esac
-          case "$a" in -*) : ;; *) last="$a" ;; esac
-        done
-        [ "$has_i" -eq 1 ] && [ -n "$last" ] && printf '%s\n' "$last"
-        ;;
-      cp|mv|install|rsync)
-        # Destination heuristic: the last argument (flag-form or not -- a
-        # flag as the true last token, e.g. a trailing `-v`, simply fails
-        # to classify as guarded and is harmless). Flags that themselves
-        # consume a following value (`-m 0644`, `--target-directory=DIR`,
-        # ...) are not specially parsed; worst case this checks the source
-        # instead of an explicit `-t DIR` destination, which under-detects
-        # rather than over-denies.
-        last=""
-        for a in "$@"; do last="$a"; done
-        [ -n "$last" ] && printf '%s\n' "$last"
-        ;;
-      truncate)
-        last=""
-        for a in "$@"; do
-          case "$a" in -*) : ;; *) last="$a" ;; esac
-        done
-        [ -n "$last" ] && printf '%s\n' "$last"
-        ;;
-      touch|mkdir|rm)
-        # All three can target multiple paths in one call (mkdir is
-        # checked regardless of -p; creating a plain, non-parented
-        # directory inside a guarded dir is still a mutation there).
-        for a in "$@"; do
-          case "$a" in -*) continue ;; esac
-          printf '%s\n' "$a"
-        done
-        ;;
-    esac
-  done
-}
+# command string, one per output line (lib/common.sh, shared with the
+# destructive-command guard).
+find_bash_write_targets() { mk_bash_write_targets "$1"; }
 
 # unquote_candidate WORD -- WORD with ONE layer of matching surrounding
 # double or single quotes removed (`"src/a.cs"` / `'src/a.cs'` ->

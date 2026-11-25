@@ -681,7 +681,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   for s in 'Ask only these three' 'Project name' 'Language:' '`/memokit:discover`'; do
     printf '%s' "$sec" | grep -qF -- "$s" || { echo "missing: $s"; false; }
   done
-  for s in 'Guarded dirs' 'Code graph' 'Team —' 'Remote targets'; do
+  for s in 'Guarded dirs' 'Code graph' 'Team —'; do
     ! printf '%s' "$sec" | grep -qF -- "$s" || { echo "must not be asked here: $s"; false; }
   done
 }
@@ -712,7 +712,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   grep -qF '(§2 skip path step 4)' "$f"
   grep -qF '(§2 skip path step 5)' "$f"
   sec="$(awk '/^### Questions asked/{p=1;next} /^## /{p=0} p' "$f")"
-  for s in 'Guarded dirs' 'Docs to show' 'Code graph (graphify)' 'Artifact tool' 'convert.markitdown' 'Remote targets' 'Team —'; do
+  for s in 'Guarded dirs' 'Docs to show' 'Code graph (graphify)' 'Artifact tool' 'convert.markitdown' 'Team —'; do
     printf '%s' "$sec" | grep -qF -- "$s" || { echo "missing: $s"; false; }
   done
 }

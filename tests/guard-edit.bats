@@ -243,3 +243,44 @@ wt_bash_payload() {
   run_hook guard-edit.sh "$(wt_write_payload "$WT/app/src/a.cs" "" "$WT")"
   [ "$status" -eq 0 ]; [ "$(decision)" = "deny" ]
 }
+@test "ln into a guarded dir is not judged by the Bash write scan (main session)" {
+  mk_project
+  local c
+  for c in 'ln -s a src/x' 'ln a src/x' 'ln -sf /tmp/y src/link'; do
+    run_hook guard-edit.sh "$(bash_payload "$c")"
+    [ "$status" -eq 0 ]; [ "$(decision)" = "allow" ] || { echo "denied: $c -> $output"; false; }
+  done
+}
+
+# --- 0.10.0 (spec D): the config snapshot decides when the live file is gone --
+# gone_session SID [CONFIG] -- session-start.sh as the main session writes the
+# snapshot, then the live config is deleted.
+gone_session() {
+  mk_project "${2:-default}"
+  run_hook session-start.sh "$(jq -nc --arg s "$1" --arg c "$PROJ" '{session_id:$s,cwd:$c,source:"startup"}')"
+  [ "$status" -eq 0 ]
+  rm -f "$PROJ/.claude/memokit.json"
+}
+sid_payload() { printf '%s' "$1" | jq -c --arg s "$2" '. + {session_id:$s}'; }
+
+@test "live config deleted: subagent Bash ls is allowed on the snapshot" {
+  gone_session s1
+  run_hook guard-edit.sh "$(sid_payload "$(bash_payload 'ls' agent-1)" s1)"
+  [ "$status" -eq 0 ]; [ "$(decision)" = "allow" ]
+}
+@test "live config deleted: subagent Write outside the guarded dirs is allowed" {
+  gone_session s1 '{"version":1,"project":{"name":"D","tag":"DMO"},"guardedDirs":["web"]}'
+  run_hook guard-edit.sh "$(sid_payload "$(write_payload "$PROJ/src/a.txt" agent-1)" s1)"
+  [ "$status" -eq 0 ]; [ "$(decision)" = "allow" ]
+}
+@test "live config deleted: subagent Write into a guarded dir is allowed (guard-edit judges only the main session)" {
+  gone_session s1 '{"version":1,"project":{"name":"D","tag":"DMO"},"guardedDirs":["web"]}'
+  mkdir -p "$PROJ/web"
+  run_hook guard-edit.sh "$(sid_payload "$(write_payload "$PROJ/web/p.tsx" agent-1)" s1)"
+  [ "$status" -eq 0 ]; [ "$(decision)" = "allow" ]
+}
+@test "live config deleted: main session Write is silent (inactive)" {
+  gone_session s1
+  run_hook guard-edit.sh "$(sid_payload "$(write_payload "$PROJ/src/a.txt")" s1)"
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+}

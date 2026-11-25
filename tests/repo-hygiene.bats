@@ -35,19 +35,31 @@ load helpers
   grep -qF 'bumps `version` in `.claude-plugin/plugin.json`' "$MK_REPO/README.md"
   sed -n '1,4p' "$MK_REPO/CHANGELOG.md" | grep -qF '.claude-plugin/plugin.json'
 }
-@test "readme: Remote changes section documents memokit-window.sh request" {
-  sec="$(awk '/^## Remote changes/{p=1;next} /^## /{p=0} p' "$MK_REPO/README.md")"
-  [ -n "$sec" ]
-  for w in 'memokit-window.sh' 'request' 'change window' 'onaylıyorum' 'remote.log' 'close-window.sh'; do
+@test "README has no Remote changes section and no zsh requirement" {
+  run grep -n '^## Remote changes' "$MK_REPO/README.md"
+  [ "$status" -eq 1 ]
+  run grep -n -i 'zsh' "$MK_REPO/README.md"
+  [ "$status" -eq 1 ]
+  for w in 'change window' 'memokit-window' 'close-window' 'check-integrity' 'record-permission' 'remote.hosts' 'remote.windowMinutes'; do
+    run grep -n -F -- "$w" "$MK_REPO/README.md"
+    [ "$status" -eq 1 ] || { echo "README still names: $w"; false; }
+  done
+  # the replacement paragraph and the F3 residual are there
+  grep -qxF '## What these guards are for' "$MK_REPO/README.md"
+  sec="$(awk '/^## What these guards are for/{p=1;next} /^## /{p=0} p' "$MK_REPO/README.md")"
+  printf '%s' "$sec" | grep -qF "Claude Code's sandbox"
+  printf '%s' "$sec" | grep -qF '**Subdirectory launch.**'
+}
+@test "changelog: 0.10.0 entry matches plugin.json version" {
+  v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
+  [ "$v" = "0.10.0" ]
+  sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
+  sec="$(awk '/^## 0\.10\.0/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  for w in '### BREAKING' '### Kept' '### Known residuals'; do
     printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
   done
-  grep -qF '`remote.hosts[]`' "$MK_REPO/README.md"
-  grep -qF '`careful.patterns[].target`' "$MK_REPO/README.md"
 }
-@test "changelog: 0.9.2 entry matches plugin.json version" {
-  v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.9.2" ]
-  sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
+@test "changelog: 0.9.2 entry is still present" {
   sec="$(awk '/^## 0\.9\.2/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
   printf '%s' "$sec" | grep -qF '### Handoff close check'
 }

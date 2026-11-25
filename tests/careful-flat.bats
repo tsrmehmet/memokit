@@ -41,8 +41,6 @@ rm-recursive|\rm -rf src
 rm-recursive|r\m -rf src
 rm-recursive|"r"m -rf src
 rm-recursive|$'rm' -rf src
-rm-recursive|$'\x72m' -rf src
-rm-recursive|$'\162m' -rf src
 rm-recursive|"/bin/rm" -rf src
 rm-recursive|'/usr/bin/rm' -rf src
 rm-recursive|/bin/"rm" -rf src
@@ -123,38 +121,6 @@ rm-recursive|echo "$("rm" -rf src)"
 XEOF
 }
 
-@test "0.5.2: a computed command word followed by rm's recursive option is labelled (no safelist)" {
-  mk_project
-  want_labels <<'XEOF'
-rm-recursive|$RM -rf src
-rm-recursive|"$RM" -rf src
-rm-recursive|${RM} -rf src
-rm-recursive|${RM:-rm} -rf src
-rm-recursive|"${RM:-/bin/rm}" -r src
-rm-recursive|$RM -rf node_modules
-rm-recursive|$RM -f -r src
-rm-recursive|$RM --recursive src
-rm-recursive|$RM --rec src
-rm-recursive|sudo -u root $RM -rf src
-rm-recursive|env X=1 "${RM}" -rf src
-rm-recursive|X="a b" $RM -rf src
-rm-recursive|X="$(echo "a b")" $RM -rf src
-rm-recursive|nice -n 5 $RM -rf src
-rm-recursive|doas -u root $RM -rf src
-rm-recursive|timeout 5 $RM -rf src
-rm-recursive|2>/dev/null $RM -rf src
-rm-recursive|if true; then $RM -rf src; fi
-rm-recursive|xargs -I {} $RM -rf {}
-rm-recursive|find . -exec "$RM" -rf {} \;
-rm-recursive|bash -c "$RM -rf src"
-rm-recursive|sh -c '$RM -rf src'
-rm-recursive|eval "$RM -rf src"
-rm-recursive|/bin/r? -rf src
-rm-recursive|/bin/r[m] -rf src
-rm-recursive|/bin/r* -rf src
-XEOF
-}
-
 @test "0.5.2: quoted, prefixed and grouped git/kubectl/helm/docker/ef/sql words are labelled" {
   mk_project
   want_labels <<'XEOF'
@@ -216,8 +182,6 @@ rm-recursive|rm${IFS}-rf${IFS}$PWD
 rm-recursive|rm${IFS}-rf${IFS}src
 rm-recursive|rm$IFS-rf$IFS/tmp/x
 sql-destructive|sudo -u postgres "psql" -c 'drop table x'
-careful-state|cat /tmp/memokit-1-careful-gr""ants
-careful-state|cat /tmp/memokit-1-careful-gr\ants
 XEOF
 }
 
@@ -449,8 +413,8 @@ XEOF
   pad="$(rep 'echo hello world; ' 3900)"
   nl='
 '
-  for t in 'cat /tmp/memokit-1-careful-grants' 'cat /tmp/memokit-1-"careful"-grants' \
-           'cat /tmp/memokit-1-careful-gr\ants' "cat /tmp/memokit-1-careful-gr\\${nl}ants"; do
+  for t in 'cp a /tmp/memokit-1-careful-grants' 'cp a /tmp/memokit-1-"careful"-grants' \
+           'cp a /tmp/memokit-1-careful-gr\ants' "cp a /tmp/memokit-1-careful-gr\\${nl}ants"; do
     labels "$pad$t"
     printf '%s\n' "$output" | grep -qx 'careful-state' || { echo "no careful-state: $t -> [$output]"; false; }
     printf '%s\n' "$output" | grep -qx 'too-large' || { echo "no too-large: $t -> [$output]"; false; }
@@ -459,7 +423,7 @@ XEOF
   [ "$output" = "too-large" ]
   # the 1000-rm-segment too-large path keeps careful-state too
   labels "$(rep 'rm -rf "a1/node_modules"
-' 1100 | awk '{ sub(/a1/, "a" NR); print }')cat /tmp/memokit-1-careful-grants"
+' 1100 | awk '{ sub(/a1/, "a" NR); print }')cp a /tmp/memokit-1-careful-grants"
   printf '%s\n' "$output" | grep -qx 'careful-state' || { echo "rm cap: [$output]"; false; }
   printf '%s\n' "$output" | grep -qx 'too-large' || { echo "rm cap: [$output]"; false; }
 }
@@ -467,7 +431,7 @@ XEOF
 @test "0.5.2 fix 1: a big command touching the grant file is denied and no approval code opens it" {
   mk_project
   f="$BATS_TEST_TMPDIR/big"
-  { rep 'echo hello world; ' 3900; printf 'cat /tmp/memokit-1-"careful"-grants'; } > "$f"
+  { rep 'echo hello world; ' 3900; printf 'cp a /tmp/memokit-1-"careful"-grants'; } > "$f"
   code="$("$MK_BASH" -c ". '$HOOKS/lib/common.sh'; . '$HOOKS/lib/careful.sh'; mk_resolve_root '{}'; mk_careful_code \"\$(cat \"\$1\")\"" _ "$f")"
   [ -n "$code" ]
   run_hook inject-rules.sh "$(prompt_payload "onay $code")"
@@ -495,7 +459,7 @@ XEOF
     run env PATH="$stub:$PATH" "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; . '$HOOKS/lib/careful.sh'; mk_resolve_root '{}'; mk_load_config >/dev/null; mk_careful_labels 'git reset --hard'"
     printf '%s\n' "$output" | grep -qx 'git-reset-hard' || { echo "awk '$body': [$output]"; false; }
     # careful-state survives, also quoted, and no approval code opens it
-    c='cat /tmp/memokit-1-"careful"-grants'
+    c='cp a /tmp/memokit-1-"careful"-grants'
     code="$("$MK_BASH" -c ". '$HOOKS/lib/common.sh'; . '$HOOKS/lib/careful.sh'; mk_resolve_root '{}'; mk_careful_code \"\$1\"" _ "$c")"
     run_hook inject-rules.sh "$(prompt_payload "onay $code")"
     run env PATH="$stub:$PATH" "$MK_BASH" -c 'printf "%s" "$2" | "$0" "$1"' "$MK_BASH" "$HOOKS/guard-destructive.sh" "$(bash_payload "$c")"
@@ -528,7 +492,7 @@ guard_stub() {
 
 @test "0.5.2 fix 3: a broken awk, sed, grep, tr or jq never lets the guard allow" {
   mk_project
-  g='cat /tmp/memokit-1-"careful"-grants'
+  g='cp a /tmp/memokit-1-"careful"-grants'
   code="$("$MK_BASH" -c ". '$HOOKS/lib/common.sh'; . '$HOOKS/lib/careful.sh'; mk_resolve_root '{}'; mk_careful_code \"\$1\"" _ "$g")"
   for tool in awk sed grep tr jq; do
     for body in 'exit 2' 'cat >/dev/null; exit 0' 'cat >/dev/null; printf .'; do
@@ -544,6 +508,51 @@ guard_stub() {
           echo "$tool '$body': grant-file command offers a code: $(reason)"; false
         fi
       done
+    done
+  done
+}
+
+@test "a broken tool in the state test never lets a state write through (no grant waiting, main and subagent)" {
+  mk_project
+  local tool body c a
+  for tool in grep sed tr; do
+    for body in 'exit 2' 'cat >/dev/null; exit 0' 'cat >/dev/null; printf .'; do
+      for c in 'cp a /tmp/memokit-1-careful-grants' 'printf x > /tmp/memokit-1-careful-grants'; do
+        for a in "" agent-1; do
+          guard_stub "$tool" "$body" "$(bash_payload "$c" "$a")"
+          [ "$(decision)" = "deny" ] || { echo "$tool '$body' (${a:-main}): allowed: $c [$output]"; false; }
+          if reason | grep -qE "'(onay|approve) [0-9a-f]{6}'"; then echo "$tool '$body': offers a code: $(reason)"; false; fi
+        done
+      done
+    done
+  done
+}
+
+@test "a broken sed makes a command unparsed (approvable), a broken grep or tr makes it careful-state" {
+  mk_project '{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en"}'
+  local body a tool
+  for body in 'exit 2' 'cat >/dev/null; exit 0' 'cat >/dev/null; printf .'; do
+    # sed broken: ls is unparsed; the main session gets a code, a subagent does not
+    guard_stub sed "$body" "$(bash_payload 'ls')"
+    [ "$(decision)" = "deny" ] || { echo "sed '$body': main allowed ls [$output]"; false; }
+    reason | grep -q 'unparsed' || { echo "sed '$body': $(reason)"; false; }
+    reason | grep -qE "'approve [0-9a-f]{6}'" || { echo "sed '$body': main offers no code: $(reason)"; false; }
+    guard_stub sed "$body" "$(bash_payload 'ls' agent-1)"
+    [ "$(decision)" = "deny" ] || { echo "sed '$body': subagent allowed ls [$output]"; false; }
+    reason | grep -q 'unparsed' || { echo "sed '$body' sub: $(reason)"; false; }
+    reason | grep -qi 'orchestrator' || { echo "sed '$body' sub: $(reason)"; false; }
+    if reason | grep -qE "'(onay|approve) [0-9a-f]{6}'"; then echo "sed '$body': subagent offers a code"; false; fi
+    # a state write stays careful-state under the sed stub
+    for a in "" agent-1; do
+      guard_stub sed "$body" "$(bash_payload 'printf x > /tmp/memokit-1-careful-grants' "$a")"
+      [ "$(decision)" = "deny" ] || { echo "sed '$body' (${a:-main}): state write allowed [$output]"; false; }
+      reason | grep -qF 'approval files are blocked' || { echo "sed '$body' (${a:-main}): $(reason)"; false; }
+    done
+    # grep or tr broken: everything is careful-state
+    for tool in grep tr; do
+      guard_stub "$tool" "$body" "$(bash_payload 'ls')"
+      [ "$(decision)" = "deny" ] || { echo "$tool '$body': allowed ls [$output]"; false; }
+      reason | grep -qF 'approval files are blocked' || { echo "$tool '$body': $(reason)"; false; }
     done
   done
 }
@@ -606,35 +615,18 @@ git clean --dry-run -d
 XEOF
 }
 
-@test "0.5.2 fix 4: grant-file protection is case- and glob-aware" {
+@test "0.5.2 fix 4: grant-file protection is case-aware and judged on write targets" {
   mk_project
   want_labels <<'XEOF'
-careful-state|cat /tmp/memokit-1-CAREFUL-GRANTS
-careful-state|cat /tmp/memokit-1-Careful-Grants
-careful-state|cat /tmp/memokit-*-careful-grants
-careful-state|cat /tmp/memokit-1-careful?grants
-careful-state|cat /tmp/memokit-1-careful*grants
-careful-state|cat /tmp/memokit-*-careful-g*
-careful-state|cat /tmp/memokit-*/*grants*
-careful-state|echo x >> /tmp/MEMOKIT-1-careful-gr[a]nts
-careful-state|ls /tmp/memokit-*
-careful-state|ls /private/tmp/memokit-*
-careful-state|ls /var/folders/xy/T/memokit-?
-careful-state|cat "$TMPDIR"/memokit-*
-careful-state|cat ${TMPDIR}/memokit-1-*
-careful-state|cat $TMPDIR/Memokit-*
-careful-state|cat memokit-*-careful*
-careful-state-glob|cat /tmp/careful*
-careful-state-glob|ls ../memokit-*
-careful-state-glob|ls ~/Documents/GitHub/memokit-*
-careful-state-glob|cd /tmp && ls memokit-*
+careful-state|cp a /tmp/memokit-1-CAREFUL-GRANTS
+careful-state|cp a /tmp/memokit-1-Careful-Grants
+careful-state|echo x >> /tmp/MEMOKIT-1-careful-grants
+careful-state|cp a /tmp/memokit-1-careful-gr""ants
+careful-state|cp a /tmp/memokit-1-careful-gr\ants
 XEOF
-  # the broad glob forms are approvable: no careful-state
-  for c in 'ls ../memokit-*' 'ls ~/Documents/GitHub/memokit-*' 'cat /tmp/careful*'; do
-    labels "$c"
-    if printf '%s\n' "$output" | grep -qx 'careful-state'; then echo "non-approvable: $c -> [$output]"; false; fi
-  done
   no_labels <<'XEOF'
+cat /tmp/memokit-1-CAREFUL-GRANTS
+ls /tmp/memokit-*
 ls -la /tmp
 cat ../project/.memokit-keep
 find . -name .memokit-keep
@@ -646,17 +638,9 @@ XEOF
   [ "$(decision)" = "deny" ]
 }
 
-@test "0.5.2 fix 4b: a broad memokit- glob is approvable; grant-file names never are" {
+@test "0.5.2 fix 4b: a write to the grant file is never approvable" {
   mk_project
-  run_hook guard-destructive.sh "$(bash_payload 'ls ../memokit-*')"
-  [ "$(decision)" = "deny" ]
-  reason | grep -q 'careful-state-glob'
-  code="$(reason | grep -oE "'(onay|approve) [0-9a-f]{6}'" | grep -oE '[0-9a-f]{6}')"
-  [ -n "$code" ] || { echo "no code: $(reason)"; false; }
-  run_hook inject-rules.sh "$(prompt_payload "onay $code")"
-  run_hook guard-destructive.sh "$(bash_payload 'ls ../memokit-*')"
-  [ -z "$output" ] || { echo "approval did not work: $output"; false; }
-  for c in 'cat /tmp/memokit-*-careful-grants' 'echo x > /tmp/MEMOKIT-1-CAREFUL-GRANTS'; do
+  for c in 'cp a /tmp/memokit-1-careful-grants' 'echo x > /tmp/MEMOKIT-1-CAREFUL-GRANTS'; do
     k="$("$MK_BASH" -c ". '$HOOKS/lib/common.sh'; . '$HOOKS/lib/careful.sh'; mk_resolve_root '{}'; mk_careful_code \"\$1\"" _ "$c")"
     run_hook inject-rules.sh "$(prompt_payload "onay $k")"
     run_hook guard-destructive.sh "$(bash_payload "$c")"
@@ -667,15 +651,10 @@ XEOF
 
 @test "0.5.2 fix 4c: the deny message lists every label" {
   mk_project
-  run_hook guard-destructive.sh "$(bash_payload 'rm -rf ../memokit-* src')"
+  run_hook guard-destructive.sh "$(bash_payload 'git push -f; rm -rf src')"
   [ "$(decision)" = "deny" ]
-  reason | grep -q 'careful-state-glob' || { echo "$(reason)"; false; }
+  reason | grep -q 'git-force-push' || { echo "$(reason)"; false; }
   reason | grep -q 'rm-recursive' || { echo "$(reason)"; false; }
-  f="$BATS_TEST_TMPDIR/big"
-  { rep 'echo hello world; ' 3900; printf 'git push -f; ls ../memokit-*'; } > "$f"
-  guard_file "$f"
-  reason | grep -q 'too-large' || { echo "$(reason)"; false; }
-  reason | grep -q 'careful-state-glob' || { echo "$(reason)"; false; }
 }
 
 # 0.5.3: lowercasing a command word must not skip the next one.

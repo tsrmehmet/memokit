@@ -3,10 +3,9 @@ load helpers
 
 # guard-destructive.sh lets a recursive rm through without an approval code
 # only inside the current session's scratchpad/ or of a whole stale sibling
-# temp entry, and (for a subagent) only when the whole command is one simple
-# rm invocation. The main session's compound form (0.8 Part D) is tested in
-# careful-cleanup.bats; tests here that pin the single-rm contract set
-# TT_AGENT so they run as a subagent.
+# temp entry, and only when the whole command is one simple rm invocation, in
+# the main session and in a subagent alike. Tests here that pin the
+# single-rm contract for a subagent set TT_AGENT.
 
 # tp CMD -- Bash payload carrying the fixture session's id and transcript
 # (and agent_id when TT_AGENT is set).
@@ -298,7 +297,6 @@ C" ]
     "sudo -u root rm -rf $TT_SP/rv10a" \
     "xargs -0 rm -rf $TT_SP/rv10a" \
     "command \"rm\" -rf $TT_SP/rv10a" \
-    "\$RM -rf $TT_SP/rv10a" \
     "\$(echo rm) -rf $TT_SP/rv10a" \
     "rm \"-rf\" $TT_SP/rv10a" \
     "rm \\-rf $TT_SP/rv10a" \
@@ -349,4 +347,209 @@ continued-ok" ] || { echo "$output"; false; }
   ! reason | grep -qF 'rm -rf <'
   denied "rm -rf $TROOT/outside && echo done"
   ! reason | grep -qF 'rm -rf <'
+}
+
+# --- moved from the removed compound-cleanup tests (0.10.0) --------------------
+# The compound main-session exemption and the lane cleanup are gone; what is
+# kept is the single plain rm, identical in both sessions.
+
+# rep S N prints S N times; guard_tp_file F runs the guard on the command in
+# file F (fixture session payload, main session) under a 5 s CPU limit and
+# sets ms to the wall time.
+rep() { s="$1" awk -v n="$2" 'BEGIN { s = ENVIRON["s"]; for (i = 0; i < n; i++) printf "%s", s }'; }
+guard_tp_file() {
+  local pl t0 t1
+  pl="$BATS_TEST_TMPDIR/payload.json"
+  jq -Rs --arg cwd "$PROJ" --arg t "$TT_TDIR/$TT_SID.jsonl" --arg s "$TT_SID" \
+    '{tool_name:"Bash",tool_input:{command:.},cwd:$cwd,session_id:$s,transcript_path:$t}' < "$1" > "$pl"
+  t0="$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')"
+  run "$MK_BASH" -c 'ulimit -t 5; "$0" "$1" < "$2" 2>/dev/null' "$MK_BASH" "$HOOKS/guard-destructive.sh" "$pl"
+  t1="$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')"
+  ms=$((t1 - t0))
+}
+
+@test "one plain rm of a scratchpad child passes in both sessions" {
+  TT_AGENT=""; allowed "rm -rf $TT_SP/rv10a"
+  TT_AGENT=a1b2c3; allowed "rm -rf $TT_SP/rv10a"
+  TT_AGENT=""; allowed "rm -rf $TT_PROJ/$STALE"
+  TT_AGENT=a1b2c3; allowed "rm -rf $TT_PROJ/$STALE"
+  TT_AGENT=""; allowed "rm -rf $TT_SP/mut.*"
+  TT_AGENT=a1b2c3; allowed "rm -rf $TT_SP/mut.*"
+  # the trailing slash is denied, for both
+  TT_AGENT=""; denied "rm -rf $TT_SP/rv10a/"
+  TT_AGENT=a1b2c3; denied "rm -rf $TT_SP/rv10a/"
+}
+
+# lane_fixture -- a real repo R as project and payload cwd, with a merged-clean
+# lane mk-r1-ok and a merged branch mk/r1/gone no worktree checks out.
+lane_fixture() {
+  wt_repo
+  mkdir -p "$R/.claude"; printf '%s' "$DEFAULT_CONFIG" > "$R/.claude/memokit.json"
+  printf '.claude/memokit.json\n' >> "$R/.gitignore"; g commit -qam ignore-cfg
+  PROJ="$R"; CLAUDE_PROJECT_DIR="$R"; export PROJ CLAUDE_PROJECT_DIR
+  wt_add mk-r1-ok mk/r1/ok
+  g branch mk/r1/gone main
+}
+# ldenied CMD LABEL -- main-session payload, denied with an approval code and LABEL.
+ldenied() {
+  TT_AGENT=""
+  run_hook guard-destructive.sh "$(tp "$1")"
+  [ "$(decision)" = "deny" ] || { echo "expected deny: $1 -> [$output]"; return 1; }
+  reason | grep -qF -- "$2" || { echo "no $2 label: $1 -> $(reason)"; return 1; }
+  reason | grep -q 'approve\|onay' || { echo "no approval code: $1 -> $(reason)"; return 1; }
+}
+
+@test "main session: forced lane removal needs a code" {
+  lane_fixture
+  ldenied "git worktree remove --force $W/mk-r1-ok" git-worktree-force
+  ldenied "git worktree remove -f '$W/mk-r1-ok'" git-worktree-force
+  ldenied "cd $R && git worktree remove --force $W/mk-r1-ok && echo done" git-worktree-force
+  ldenied "git branch -D mk/r1/gone" git-branch-delete
+  ldenied "rm -rf $W/mk-r1-ok" rm-recursive
+}
+
+@test "main session: plain lane cleanup is not blocked" {
+  lane_fixture
+  TT_AGENT=""
+  allowed "git worktree remove $W/mk-r1-ok"
+  allowed "git branch -d mk/r1/gone"
+}
+
+@test "main session: chained scratch delete needs a code" {
+  denied "cd $TT_SP && rm -rf $TT_SP/rv10a"
+  denied "cd $PROJ && rm -rf \"$TT_SP/rv10a\""
+  denied "rm -rf '$TT_SP/mut.1'; echo done"
+  denied "ls && rm -rf $TT_SP/rv10a $TT_PROJ/$STALE"
+  TT_AGENT=a1b2c3
+  denied "cd $PROJ && rm -rf \"$TT_SP/rv10a\""
+  reason | grep -qF 'rm -rf <'
+}
+
+@test "main: variable, non-temp and wrapped rm targets still ask" {
+  # shellcheck disable=SC2016
+  for c in \
+    "D=$TT_SP; rm -rf \$D/rv10a" \
+    "cd $PROJ && rm -rf \${TT}/rv10a" \
+    "echo x && rm -rf \$(echo $TT_SP/rv10a)" \
+    "echo x && rm -rf \`echo $TT_SP/rv10a\`" \
+    "echo x && rm -rf ~/x" \
+    "echo x && rm -rf $TT_SP/~x" \
+    "echo x && rm -rf $TT_SP/rv1?a" \
+    "echo x && rm -rf scratchpad/rv10a" \
+    "cd $TT_SP && rm -rf rv10a" \
+    "rm -rf ~/x" \
+    "rm -rf $TT_SP/rv10a && rm -rf $PROJ/src" \
+    "rm -rf $TT_SP/rv10a $PROJ/src" \
+    "echo x; rm -rf $TT_SP/real/Documents" \
+    "echo x; rm -rf $TT_PROJ/$FRESH" \
+    "echo x; rm -rf $TT_SP" \
+    "echo x; rm -rf $TROOT/outside" \
+    "mv $TROOT/outside $TT_SP/x && rm -rf $TT_SP/x" \
+    "echo \$(mv $TROOT/outside $TT_SP/y) && rm -rf $TT_SP/y" \
+    "echo x | xargs mv -t $TT_SP && rm -rf $TT_SP/x" \
+    "echo $TROOT/outside | xargs rm -rf $TT_SP/rv10a" \
+    "find $TROOT -name outside -exec rm -rf $TT_SP/rv10a {} +" \
+    "echo x; sudo rm -rf $TT_SP/rv10a" \
+    "echo x; rm -rf -- $TT_SP/rv10a" \
+    "echo =(mv $TROOT/outside $TT_SP/z) && rm -rf $TT_SP/z" \
+    "ls $TT_SP(e:'mv $TROOT/outside $TT_SP/z':) && rm -rf $TT_SP/z" \
+    "echo \"done (ok)\" && rm -rf $TT_SP/rv10a" \
+    "rm -rf $TT_SP/rv10a <->" \
+    "echo x; rm -rf $TT_SP/rv10a > relative.log"; do
+    denied "$c"
+  done
+  denied "rm -rf $TT_SP/real && ln -s ~ $TT_SP/real && rm -rf $TT_SP/real/Documents"
+  allowed "rm -rf $TT_SP/real"
+}
+
+@test "main: the S3 and 0.5.2 shapes are denied, a redirected or backgrounded rm too" {
+  # shellcheck disable=SC2016
+  for c in \
+    "rm -rf $TT_SP/rv10a&" \
+    "(rm -rf $TT_SP/rv10a)" \
+    "{ rm -rf $TT_SP/rv10a; }" \
+    "echo \$(rm -rf $TT_SP/rv10a)" \
+    "rm -rf <(true) $TT_SP/rv10a" \
+    "xargs rm -rf $TT_SP/rv10a" \
+    "env rm -rf $TT_SP/rv10a" \
+    "sudo rm -rf $TT_SP/rv10a" \
+    "builtin rm -rf $TT_SP/rv10a" \
+    "X=1 rm -rf $TT_SP/rv10a" \
+    "\\rm -rf $TT_SP/rv10a" \
+    "rm -rf $TT_SP/rv10a # note" \
+    "! rm -rf $TT_SP/rv10a" \
+    "nohup rm -rf $TT_SP/rv10a" \
+    "timeout 5 rm -rf $TT_SP/rv10a" \
+    "> /dev/null rm -rf $TT_SP/rv10a" \
+    "(rm -rf $TT_SP/rv10a)&" \
+    "\"rm\" -rf $TT_SP/rv10a" \
+    "r''m -rf $TT_SP/rv10a" \
+    "{rm,-rf,$TT_SP/rv10a}"; do
+    denied "$c"
+  done
+  # a quoted option, a redirection or a second command is no longer a single
+  # plain rm (they only passed through the removed compound exemption)
+  denied "rm \"-rf\" $TT_SP/rv10a"
+  denied "rm -rf $TT_SP/rv10a > /dev/null"
+  denied "rm -rf $TT_SP/rv10a 2>/dev/null"
+  denied "rm -rf $TT_SP/rv10a < /dev/null"
+  denied "rm -rf $TT_SP/rv10a & echo x"
+}
+
+@test "MEMOKIT_CAREFUL_OFF=1 lets a scratch rm and a project rm through" {
+  MEMOKIT_CAREFUL_OFF=1 run_hook guard-destructive.sh "$(tp "rm -rf $TT_SP/rv10a $PROJ/src")"
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+}
+
+@test "&>> names a written file, not an rm target: main and subagent agree" {
+  TT_AGENT=""; allowed "rm -rf build &>> /etc/x"
+  TT_AGENT=a1b2c3; allowed "rm -rf build &>> /etc/x"
+}
+
+@test "single rm keeps its own 4096-char bound with 17 targets" {
+  t16=""; i=1
+  while [ "$i" -le 16 ]; do t16="$t16 $TT_SP/t$i"; i=$((i + 1)); done
+  allowed "rm -rf$t16 $TT_SP/t17"
+  denied "echo x; rm -rf$t16"
+  denied "echo x; rm -rf$t16 $TT_SP/t17"
+}
+
+@test "big commands stay fast in a UTF-8 locale (no super-linear pattern ops on the command)" {
+  # bash 3.2 runs ${cmd//pat/} and unanchored case globs in super-linear time
+  # in a UTF-8 locale; past the 5 s hook timeout the command runs unchecked.
+  export LANG=tr_TR.UTF-8
+  # macOS runners: slower process start-up and bash 3.2 pattern cost; stays under the 5 s hook timeout (precedent: 0.9.0 e60df3d).
+  local bound=3000; [ "$(uname)" = Darwin ] && bound=4500
+  d="$BATS_TEST_TMPDIR"
+  { rep 'echo hello world; ' 3900; printf 'cp a /tmp/memokit-1-"careful"-grants'; } > "$d/grant70k"
+  guard_tp_file "$d/grant70k"
+  [ "$(decision)" = "deny" ] || { echo "grant70k: expected deny -> $output"; false; }
+  reason | grep -qF "onay dosyalar" || { echo "grant70k: not careful-state -> $(reason)"; false; }
+  [ "$ms" -lt "$bound" ] || { echo "grant70k: $ms ms"; false; }
+  # 3900 segments: over 64 KiB, so too-large (approvable), not the budget deny
+  { rep 'echo hello world; ' 3900; printf 'rm -rf "%s/x"' "$TT_SP"; } > "$d/rm70k"
+  guard_tp_file "$d/rm70k"
+  [ "$(decision)" = "deny" ] || { echo "rm70k: expected deny -> $output"; false; }
+  reason | grep -q 'too-large' || { echo "rm70k: $(reason)"; false; }
+  [ "$ms" -lt "$bound" ] || { echo "rm70k: $ms ms"; false; }
+  # 3500 segments: under the limit, every check runs; the compound rm asks
+  { rep 'echo hello world; ' 3500; printf 'rm -rf "%s/x"' "$TT_SP"; } > "$d/rm63k"
+  guard_tp_file "$d/rm63k"
+  [ "$(decision)" = "deny" ] || { echo "rm63k: expected deny -> $output"; false; }
+  [ "$ms" -lt "$bound" ] || { echo "rm63k: $ms ms"; false; }
+  # one huge literal rm target, one huge cd argument, a run of parentheses
+  { printf 'echo x; rm -rf "%s/' "$TT_SP"; rep a 60000; printf '"'; } > "$d/word60k"
+  guard_tp_file "$d/word60k"
+  [ "$ms" -lt "$bound" ] || { echo "word60k: $ms ms -> $output"; false; }
+  { printf 'cd /'; rep a 60000; printf ' && rm -rf "%s/x"' "$TT_SP"; } > "$d/cd60k"
+  guard_tp_file "$d/cd60k"
+  [ "$ms" -lt "$bound" ] || { echo "cd60k: $ms ms"; false; }
+  { printf 'echo x; rm -rf '; rep '(' 30000; } > "$d/paren30k"
+  guard_tp_file "$d/paren30k"
+  [ "$(decision)" = "deny" ] || { echo "paren30k: expected deny -> $output"; false; }
+  [ "$ms" -lt "$bound" ] || { echo "paren30k: $ms ms"; false; }
+  { printf 'echo x; '; rep '(' 30000; printf 'x && rm -rf "%s/x"' "$TT_SP"; } > "$d/lead30k"
+  guard_tp_file "$d/lead30k"
+  [ "$(decision)" = "deny" ] || { echo "lead30k: expected deny -> $output"; false; }
+  [ "$ms" -lt "$bound" ] || { echo "lead30k: $ms ms"; false; }
 }

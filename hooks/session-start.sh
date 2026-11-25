@@ -87,7 +87,6 @@ if ! mk_active; then
   exit 0
 fi
 
-mk_active_marker_write "$PAYLOAD" || true
 mk_load_config
 CONFIG_OK=$?
 # Config snapshot for subagent hooks (0.8.1, lib/common.sh): on startup,
@@ -95,7 +94,7 @@ CONFIG_OK=$?
 # older one from this session goes, so subagents are not judged by a config
 # the session no longer starts with). compact keeps whatever is there. A
 # subagent shell (CLAUDE_CODE_CHILD_SESSION=1) running this script never
-# touches it: defense in depth behind the subagent guard's invocation rule.
+# touches it (a subagent's session-start run is not meant to rewrite the copy).
 if [ "${CLAUDE_CODE_CHILD_SESSION:-0}" != 1 ] &&
    [ "$(printf '%s' "$PAYLOAD" | jq -r '.source // ""' 2>/dev/null)" != compact ]; then
   if [ "$CONFIG_OK" -eq 0 ]; then
@@ -188,9 +187,6 @@ fi
 WARN_TXT=""
 if [ -n "$MK_CONFIG_WARN" ]; then
   WARN_TXT="${nl}${nl}$(mk_msg SS_UNKNOWN_KEYS "$MK_CONFIG_WARN")"
-fi
-if ! mk_zsh_path >/dev/null; then
-  WARN_TXT="${WARN_TXT}${nl}${nl}$(mk_msg SS_NO_ZSH)"
 fi
 # shellcheck source-path=SCRIPTDIR source=lib/careful.sh
 . "$MK_LIB_DIR/careful.sh"

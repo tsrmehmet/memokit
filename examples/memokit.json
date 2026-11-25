@@ -21,14 +21,6 @@
   "review": { "model": "auto", "validate": "high" },
   "convert": { "markitdown": false },
   "careful": {
-    "patterns": [ { "match": "kubectl[[:space:]]+(apply|patch|scale)", "label": "kubectl-mutate", "target": "kube" } ]
-  },
-  "remote": {
-    "deployBranches": ["deploy", "public-release"],
-    "hosts": ["203.0.113.162", "prod.example.com"],
-    "readOnlyFirstWords": ["pm2-list", "pm2-status"],
-    "windowMinutes": 30,
-    "runbooksDir": ".claude/memokit/runbooks",
-    "log": "docs/DEPLOYS.md"
+    "patterns": [ { "match": "kubectl[[:space:]]+(apply|patch|scale)", "label": "kubectl-mutate" } ]
   }
 }

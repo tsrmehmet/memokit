@@ -49,9 +49,19 @@ load helpers
 @test "working-model: §10 Remote changes exists and forbids handing commands to the user" {
   grep -q '^## §10 Remote changes' "$MK_REPO/WORKING-MODEL.md"
   sec="$(sed -n '/^## §10/,$p' "$MK_REPO/WORKING-MODEL.md")"
-  for w in 'never hand the user a command' 'remote.log' 'a failed step stops the plan' 'Read-only on a server is free' '| date-time | code | targets | plan title (runbook name + hash) | result | verified by |'; do
+  for w in 'never hand the user a command' 'docs/DEPLOYS.md' 'a failed step stops the plan' 'Read-only on a server is free' '| date-time | approved | targets | plan title (runbook name + hash) | result | verified by |'; do
     printf '%s' "$sec" | grep -qiF -- "$w" || { echo "$w"; false; }
   done
+}
+@test "WORKING-MODEL has no change window and no lane force exemption" {
+  run grep -n -i 'window' "$MK_REPO/WORKING-MODEL.md"
+  [ "$status" -eq 1 ]
+  for w in 'worktree remove [--force]' 'branch -D' 'chained or quoted command' 'cd <one plain path>'; do
+    run grep -n -F -- "$w" "$MK_REPO/WORKING-MODEL.md"
+    [ "$status" -eq 1 ] || { echo "WORKING-MODEL still holds: $w"; false; }
+  done
+  # one plain literal rm per call stays
+  grep -qF 'rm -rf <scratchpad>/<role>-<slice>' "$MK_REPO/WORKING-MODEL.md"
 }
 @test "0.8.1: §1 offers /memokit:parallel for two or more remaining tasks outside resume" {
   sec="$(sed -n '/^## §1/,/^## §2/p' "$MK_REPO/WORKING-MODEL.md")"

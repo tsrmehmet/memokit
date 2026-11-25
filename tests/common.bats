@@ -245,12 +245,12 @@ libp() { "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; $1" _ "$2"; }
   [ "$status" -eq 0 ]
   case "$output" in /tmp/memokit-*-careful-config-a_b_c_d) ;; *) echo "got [$output]"; false ;; esac
   lacks "$output" '//'
-  # no session id: the marker's fallback name
+  # no session id: the snapshot's fallback name
   run libp 'mk_resolve_root "{}"; mk_config_snapshot_file "$1"' '{}'
   case "$output" in /*/memokit-*-careful-config-unknown) ;; *) echo "got [$output]"; false ;; esac
 }
 
-@test "snapshot: MK_CONFIG is the snapshot only for a subagent payload with the live file and a safe snapshot" {
+@test "snapshot: MK_CONFIG is the snapshot only for a subagent payload with a safe snapshot" {
   mk_project
   run libp 'mk_resolve_root "$1"; mk_config_snapshot_write "$1"' '{"session_id":"s1"}'
   [ "$status" -eq 0 ]
@@ -265,10 +265,20 @@ libp() { "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; $1" _ "$2"; }
     run libp "$show" "$pl"
     [ "$output" = "$PROJ/.claude/memokit.json|$PROJ/.claude/memokit.json|on" ] || { echo "$pl -> $output"; false; }
   done
-  # live file gone: the live path (inactive), the snapshot is not used
+  # live file gone: a subagent is still judged by the snapshot (active), the
+  # main session and a session without a snapshot are inactive
   mv "$PROJ/.claude/memokit.json" "$PROJ/.claude/away.json"
   run libp "$show" '{"session_id":"s1","agent_id":"a1"}'
+  [ "$output" = "$snap|$PROJ/.claude/memokit.json|on" ]
+  run libp "$show" '{"session_id":"s1"}'
   [ "$output" = "$PROJ/.claude/memokit.json|$PROJ/.claude/memokit.json|off" ]
+  run libp "$show" '{"session_id":"s2","agent_id":"a1"}'
+  [ "$output" = "$PROJ/.claude/memokit.json|$PROJ/.claude/memokit.json|off" ]
+  # a symlink at the snapshot path with the live file gone: not used, inactive
+  mv "$snap" "$snap.away"; ln -s "$PROJ/.claude/away.json" "$snap"
+  run libp "$show" '{"session_id":"s1","agent_id":"a1"}'
+  [ "$output" = "$PROJ/.claude/memokit.json|$PROJ/.claude/memokit.json|off" ]
+  rm -f "$snap"; mv "$snap.away" "$snap"
   mv "$PROJ/.claude/away.json" "$PROJ/.claude/memokit.json"
   # a symlink or a non-regular file at the snapshot path: the live file
   rm -f "$snap"; ln -s "$PROJ/.claude/memokit.json" "$snap"
@@ -325,31 +335,3 @@ libp() { "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; $1" _ "$2"; }
   done
 }
 
-@test "0.8.8: mk_zsh_path finds zsh on PATH when /bin/zsh is missing" {
-  [ -x /bin/zsh ] && skip "/bin/zsh exists"
-  mkdir -p "$BATS_TEST_TMPDIR/bin"
-  printf '#!/bin/sh\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/zsh"
-  chmod +x "$BATS_TEST_TMPDIR/bin/zsh"
-  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run lib 'mk_zsh_path'
-  [ "$status" -eq 0 ]
-  [ "$output" = "$BATS_TEST_TMPDIR/bin/zsh" ]
-}
-
-@test "0.8.8: mk_zsh_path refuses a relative PATH entry" {
-  [ -x /bin/zsh ] && skip "/bin/zsh exists"
-  PATH=/usr/bin:/bin command -v zsh >/dev/null 2>&1 && skip "zsh on the plain PATH"
-  mkdir -p "$BATS_TEST_TMPDIR/cwd"
-  printf '#!/bin/sh\nexit 0\n' > "$BATS_TEST_TMPDIR/cwd/zsh"
-  chmod +x "$BATS_TEST_TMPDIR/cwd/zsh"
-  cd "$BATS_TEST_TMPDIR/cwd"
-  PATH=".:/usr/bin:/bin" run lib 'mk_zsh_path'
-  [ "$status" -eq 1 ]
-  [ -z "$output" ]
-}
-
-@test "0.8.8: mk_zsh_path prints /bin/zsh when it exists" {
-  [ -x /bin/zsh ] || skip "/bin/zsh missing"
-  run lib 'mk_zsh_path'
-  [ "$status" -eq 0 ]
-  [ "$output" = "/bin/zsh" ]
-}

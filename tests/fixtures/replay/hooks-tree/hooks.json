@@ -1,0 +1,8 @@
+{"hooks":{"PreToolUse":[
+{"hooks":[{"type":"command","command":"\"${CLAUDE_PLUGIN_ROOT}/hooks/stub-all.sh\"","timeout":5}]},
+{"matcher":"Bash|Agent","hooks":[{"type":"command","command":"\"${CLAUDE_PLUGIN_ROOT}/hooks/stub-bash.sh\"","timeout":5}]},
+{"matcher":"Bash","hooks":[{"type":"command","command":"\"${CLAUDE_PLUGIN_ROOT}/hooks/stub-second.sh\"","timeout":5}]},
+{"matcher":"Bash","hooks":[{"type":"command","command":"\"${CLAUDE_PLUGIN_ROOT}/hooks/stub-budget.sh\"","timeout":5}]},
+{"matcher":"Bas","hooks":[{"type":"command","command":"\"${CLAUDE_PLUGIN_ROOT}/hooks/stub-anchor.sh\"","timeout":5}]},
+{"matcher":"Read","hooks":[{"type":"command","command":"\"${CLAUDE_PLUGIN_ROOT}/hooks/stub-read.sh\"","timeout":5}]}
+]}}

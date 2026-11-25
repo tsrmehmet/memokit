@@ -57,19 +57,19 @@ mk_resolve_root() {
 
 # _mk_config_pick PAYLOAD -- MK_CONFIG becomes this session's config snapshot
 # (session-start.sh, mk_config_snapshot_write) when the payload is a
-# subagent's (non-empty agent_id), the live file exists and the snapshot is a
-# regular file, not a symlink, owned by the user. Anything else keeps the
-# live file: the main session, no snapshot, a deleted live config (which
-# mk_config_vanished denies as in 0.8.0). One jq call, only while the live
-# file exists and the payload holds the text "agent_id" (one bash regex
-# test, no fork: the main session's usual payload skips the jq). The test
-# runs under LC_ALL=C: in a UTF-8 locale bash 3.2's regexec finds no match
-# in a text holding an invalid byte anywhere.
+# subagent's (non-empty agent_id) and the snapshot is a regular file, not a
+# symlink, owned by the user -- whether or not the live file still exists.
+# Anything else keeps the live file: the main session, no snapshot, a snapshot
+# that is not safe to read. One jq call, only while a root is known and the
+# payload holds the text "agent_id" (one bash regex test, no fork: the main
+# session's usual payload skips the jq). The test runs under LC_ALL=C: in a
+# UTF-8 locale bash 3.2's regexec finds no match in a text holding an invalid
+# byte anywhere.
 _mk_config_pick() {
   local LC_ALL=C
   local out f re='"agent_id"' nl='
 '
-  [ -n "$MK_CONFIG_LIVE" ] && [ -f "$MK_CONFIG_LIVE" ] || return 0
+  [ -n "$MK_ROOT" ] || return 0
   [[ $1 =~ $re ]] || return 0
   out="$(printf '%s' "$1" 2>/dev/null | jq -r '(if (.agent_id // "") != "" then "sub" else "main" end), (.session_id // "unknown")' 2>/dev/null)" || return 0
   case "$out" in "sub$nl"*) ;; *) return 0 ;; esac
@@ -78,7 +78,9 @@ _mk_config_pick() {
   return 0
 }
 
-mk_active() { [ -n "$MK_ROOT" ] && [ -f "$MK_CONFIG_LIVE" ]; }
+# mk_active -- a root is known and either the live config exists or MK_CONFIG
+# is the session's snapshot (a subagent payload whose live file was deleted).
+mk_active() { [ -n "$MK_ROOT" ] && { [ -f "$MK_CONFIG_LIVE" ] || [ "$MK_CONFIG" != "$MK_CONFIG_LIVE" ]; }; }
 
 # _mk_session_tmp KIND SID -- this project's per-session state file
 # careful-KIND-<SID>, SID sanitised to [A-Za-z0-9_-] ("unknown" when empty).
@@ -99,24 +101,11 @@ _mk_state_write() {
   mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
 }
 
-# Active marker: session-start.sh (main session) writes it when memokit is
-# active, so a config that vanishes mid-session (every hook gates on
-# mk_active) can be told from a project that never had memokit. The name
-# starts with careful- so it is careful-state (a command naming it is denied).
-mk_active_marker_file() {
-  local sid
-  sid="$(printf '%s' "$1" 2>/dev/null | jq -r '.session_id // "unknown"' 2>/dev/null)"
-  _mk_session_tmp active "$sid"
-}
-# mk_active_marker_write PAYLOAD -- safe writer (_mk_state_write).
-mk_active_marker_write() {
-  printf 'active\n' 2>/dev/null | _mk_state_write "$(mk_active_marker_file "$1")"
-}
 # Config snapshot (0.8.1): session-start.sh copies the validated live config
 # here on startup, resume and clear (not compact); subagent payloads read it
 # (_mk_config_pick). Named careful-config-<session>: careful-state, so a
-# command naming it is denied, and guard-subagent-authority.sh Rule 2a denies
-# the file tools on it.
+# command that writes to it, or a file-tool write to it (guard-destructive.sh),
+# is denied.
 mk_config_snapshot_file() {
   local sid
   sid="$(printf '%s' "$1" 2>/dev/null | jq -r '.session_id // "unknown"' 2>/dev/null)"
@@ -127,17 +116,6 @@ mk_config_snapshot_file() {
 mk_config_snapshot_write() {
   [ -n "$MK_CONFIG_LIVE" ] && [ -f "$MK_CONFIG_LIVE" ] || return 1
   _mk_state_write "$(mk_config_snapshot_file "$1")" < "$MK_CONFIG_LIVE"
-}
-# mk_config_vanished PAYLOAD -- true when memokit is not active now, this
-# session's marker says it was, and the payload is a subagent (agent_id) using
-# Bash or a file-editing tool.
-mk_config_vanished() {
-  local f
-  mk_active && return 1
-  f="$(mk_active_marker_file "$1")"
-  [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] || return 1
-  printf '%s' "$1" 2>/dev/null | jq -e '(.agent_id // "") != "" and ((.tool_name // "") as $t
-    | ($t == "Bash" or $t == "Edit" or $t == "Write" or $t == "MultiEdit" or $t == "NotebookEdit"))' >/dev/null 2>&1
 }
 
 # mk_path_inside_root <repo-relative path>: true when the path's directory,
@@ -189,8 +167,6 @@ mk_load_config() {
 tests"; MK_CONTEXT_LIMIT=300000; MK_STATE_MAX_BEHIND=3
   MK_HEALTH_SCRIPT=""; MK_SESSION_DOCS=""; MK_HINTS_CUSTOM_JSON="[]"
   MK_GRAPH_ROOT=""; MK_GRAPH_MAX_BEHIND=20; MK_GRAPH_REFRESH_SCRIPT=""; MK_CAREFUL_PATTERNS_JSON="[]"
-  MK_REMOTE_ENABLED=0; MK_REMOTE_DEPLOY_BRANCHES=""; MK_REMOTE_HOSTS=""; MK_REMOTE_READONLY=""
-  MK_REMOTE_WINDOW_MIN=30; MK_REMOTE_RUNBOOKS_DIR=".claude/memokit/runbooks"; MK_REMOTE_LOG="docs/DEPLOYS.md"
   MK_SCRATCH_AGENT_MAX_MB=1024; MK_SCRATCH_STALE_HOURS=24; MK_SCRATCH_REPORT_MIN_MB=500
   MK_DISK_MIN_FREE_GB=30; MK_DISK_DROP_WARN_GB=10
   MK_PARALLEL_MAX_CODERS=3; MK_PARALLEL_MAX_REVIEWERS=3; MK_REVIEW_MODEL="auto"; MK_CONVERT_MARKITDOWN=0
@@ -320,15 +296,104 @@ EOF
   return 1
 }
 
-# mk_zsh_path -- print the absolute path of zsh and return 0, or print
-# nothing and return 1. /bin/zsh when executable, else the zsh on PATH when
-# command -v gives an absolute, executable path (a relative PATH entry gives
-# a relative path and is refused). One lookup for the guard and session-start.
-mk_zsh_path() {
-  local z
-  if [ -x /bin/zsh ]; then printf '%s\n' /bin/zsh; return 0; fi
-  z="$(command -v zsh 2>/dev/null)" || return 1
-  case "$z" in /*) ;; *) return 1 ;; esac
-  [ -x "$z" ] || return 1
-  printf '%s\n' "$z"
+# mk_bash_write_targets CMD -- every candidate write TARGET of a command, one
+# per line (CMD should already have its heredoc bodies stripped,
+# mk_strip_heredoc_bodies), always returns 0. Shared by guard-edit.sh (guarded
+# directories) and lib/careful.sh (state file names). A text scan, not a shell
+# parser: output redirects (`>`, `>>`, `>|`, `N>`, `&>`), `tee` arguments,
+# `dd of=`, the last file of `sed -i`, the last non-flag operand of `truncate`
+# (and of `ln`, only when the optional second argument is "ln": careful.sh),
+# the last operand of `cp mv install rsync`, every operand of
+# `touch mkdir rm`. Under-detection (a quoted operand with a space, a write
+# inside $(...)) is accepted: it only misses a deny, never makes one.
+mk_bash_write_targets() {
+  local c="$1" withln="${2:-}" SEGMENTS
+  # Pass 1: output redirects. Each match: everything up to its last '>'
+  # dropped, then the `|` of `>|`, then the blanks and tabs between the
+  # operator and the path; a file-descriptor target (`2>&1`) and an empty one
+  # are skipped. One sed and one grep for all matches (a per-match bash loop
+  # took seconds on 64 KiB of redirects).
+  printf '%s' "$c" | grep -oE '[0-9]*(>>|>\||>|&>>|&>)[[:space:]]*[^[:space:];|&<>(){}`]+' 2>/dev/null | \
+    LC_ALL=C sed -e 's/^.*>//' -e 's/^|//' -e $'s/^[ \t]*//' 2>/dev/null | grep -vE '^(&[0-9]|$)' 2>/dev/null
+
+  # Pass 2: named commands whose entire job is mutating files on disk.
+  # Segmented on newline, ; | &, so `foo && tee src/x.cs` is inspected as its
+  # own command. Does not descend into $(...), `...`, (...) or {...}. Only a
+  # segment naming one of those commands as a word is read by the loop (one
+  # grep, a superset of what the loop matches: 16 000 other lines cost a
+  # second of word splitting).
+  # shellcheck disable=SC2020  # intentional: each of \n ; | & maps to a newline individually (a set-to-set translation)
+  SEGMENTS="$(printf '%s' "$c" | tr '\n;|&' '\n\n\n\n')"
+  printf '%s\n' "$SEGMENTS" | LC_ALL=C grep -E '(^|[^[:alnum:]_-])(tee|dd|sed|cp|mv|install|rsync|truncate|ln|touch|mkdir|rm)([^[:alnum:]_-]|$)' 2>/dev/null |
+  while IFS= read -r seg; do
+    [ -z "$seg" ] && continue
+    # Intentional word splitting: a heuristic whitespace split, not a shell
+    # parser; a quoted argument with a space is mis-tokenized (accepted).
+    # shellcheck disable=SC2086
+    set -- $seg
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        *=*) shift ;;                                  # VAR=val prefix
+        sudo|env|nohup|time|command|builtin|xargs) shift ;;
+        *) break ;;
+      esac
+    done
+    [ $# -eq 0 ] && continue
+    bin="${1##*/}"
+    shift
+    case "$bin" in
+      tee)
+        # tee writes to every non-flag argument.
+        for a in "$@"; do
+          case "$a" in -*) continue ;; esac
+          printf '%s\n' "$a"
+        done
+        ;;
+      dd)
+        for a in "$@"; do
+          case "$a" in of=*) printf '%s\n' "${a#of=}" ;; esac
+        done
+        ;;
+      sed)
+        # In-place edit only: with `-i` (also `-i.bak`, `--in-place`) the LAST
+        # non-flag argument is the target (several files: only the last).
+        has_i=0
+        last=""
+        for a in "$@"; do
+          case "$a" in
+            -i|-i.*|--in-place|--in-place=*) has_i=1 ;;
+          esac
+          case "$a" in -*) : ;; *) last="$a" ;; esac
+        done
+        [ "$has_i" -eq 1 ] && [ -n "$last" ] && printf '%s\n' "$last"
+        ;;
+      cp|mv|install|rsync)
+        # Destination heuristic: the last argument (a trailing flag simply
+        # fails to classify and is harmless; a flag that takes a value, such
+        # as `-t DIR`, is not parsed: under-detects, never over-denies).
+        last=""
+        for a in "$@"; do last="$a"; done
+        [ -n "$last" ] && printf '%s\n' "$last"
+        ;;
+      truncate|ln)
+        # ln only for a caller that asks (second argument "ln"): guard-edit
+        # does not judge it.
+        if [ "$bin" = truncate ] || [ "$withln" = ln ]; then
+          last=""
+          for a in "$@"; do
+            case "$a" in -*) : ;; *) last="$a" ;; esac
+          done
+          [ -n "$last" ] && printf '%s\n' "$last"
+        fi
+        ;;
+      touch|mkdir|rm)
+        # Multiple paths in one call; mkdir counts with or without -p.
+        for a in "$@"; do
+          case "$a" in -*) continue ;; esac
+          printf '%s\n' "$a"
+        done
+        ;;
+    esac
+  done
+  return 0
 }

@@ -46,7 +46,7 @@ MK_BUDGET_WD=""
 MK_BUDGET_DENY_KEY=""
 MK_BUDGET_CRASH_KEY=""
 MK_BUDGET_MODE=strict
-# 0.8.1 (check-integrity.sh): MK_BUDGET_EVENT PreToolUse (default) prints a
+# MK_BUDGET_EVENT PreToolUse (default) prints a
 # deny; Quiet (SubagentStop) prints nothing; any other event (PostToolUse,
 # PostToolUseFailure) prints {"decision":"block","reason":...}.
 # MK_BUDGET_ON_STATIC names a function

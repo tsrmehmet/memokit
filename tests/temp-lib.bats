@@ -540,13 +540,13 @@ sp_old() { touch -t "$(date -v-"$2"d +%Y%m%d%H%M 2>/dev/null || date -d "$2 days
 
 @test "state prune: removes 8-day-old files and dirs, keeps 6-day-old ones" {
   sp_dir
-  : > "$SPD/memokit-123-careful-window-s1"; sp_old "$SPD/memokit-123-careful-window-s1" 8
+  : > "$SPD/memokit-123-careful-pending-s1"; sp_old "$SPD/memokit-123-careful-pending-s1" 8
   mkdir "$SPD/memokit-123-subagent-bg"; : > "$SPD/memokit-123-subagent-bg/f"
   sp_old "$SPD/memokit-123-subagent-bg/f" 8; sp_old "$SPD/memokit-123-subagent-bg" 8
   : > "$SPD/memokit-123-young"; sp_old "$SPD/memokit-123-young" 6
   run sp "$SPD"
   [ "$status" -eq 0 ]; [ "$output" = "2" ]
-  [ ! -e "$SPD/memokit-123-careful-window-s1" ]
+  [ ! -e "$SPD/memokit-123-careful-pending-s1" ]
   [ ! -e "$SPD/memokit-123-subagent-bg" ]
   [ -e "$SPD/memokit-123-young" ]
 }

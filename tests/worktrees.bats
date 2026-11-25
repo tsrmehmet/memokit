@@ -4,8 +4,7 @@ load helpers
 # branches without a worktree, classified against the current branch.
 # Every fixture is a throwaway repo under $MK_FIXTMP (helpers.bash).
 
-# g, gw, wt_repo, wt_add, wt_commit and ledger live in helpers.bash (shared
-# with careful-cleanup.bats).
+# g, gw, wt_repo, wt_add, wt_commit and ledger live in helpers.bash.
 
 wt_list() {
   run "$MK_BASH" -c '. "$1/lib/common.sh"; . "$1/lib/worktrees.sh"; mk_wt_list "$2" ${3:+"$3"}; echo "rc=$?"' x "$HOOKS" "$@"

@@ -10,41 +10,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: shellcheck
-        run: shellcheck -x hooks/*.sh hooks/lib/*.sh skills/init/scripts/*.sh skills/handoff/scripts/*.sh skills/sweep/scripts/*.sh skills/parallel/scripts/*.sh skills/learn/scripts/*.sh
+        run: shellcheck -x hooks/*.sh hooks/lib/*.sh skills/init/scripts/*.sh skills/handoff/scripts/*.sh skills/sweep/scripts/*.sh skills/parallel/scripts/*.sh skills/learn/scripts/*.sh tools/*.sh
       - name: json manifests
         run: for f in .claude-plugin/*.json hooks/hooks.json schema/*.json examples/*.json; do jq empty "$f"; done
       - name: schema validates example
         run: npx -y ajv-cli@5 validate -s schema/memokit.schema.json -d examples/memokit.json
   test:
-    name: test (${{ matrix.os }}, ${{ matrix.zsh && 'with zsh' || 'no zsh' }})
+    name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            zsh: true
-          - os: ubuntu-26.04
-            zsh: false
-          - os: macos-26
-            zsh: true
+        os: [ubuntu-24.04, ubuntu-26.04, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y bats ${{ matrix.zsh && 'zsh' || '' }}
+        run: sudo apt-get update && sudo apt-get install -y bats
       - if: runner.os == 'macOS'
         run: brew install bats-core
       - run: git config --global user.email ci@example.com && git config --global user.name ci
-      - name: zsh path matches the job
-        run: |
-          . hooks/lib/common.sh
-          if z="$(mk_zsh_path)"; then
-            echo "zsh found: $z"
-            [ "${{ matrix.zsh }}" = true ] || { echo "zsh present on a no-zsh job"; exit 1; }
-          else
-            echo "no zsh found"
-            [ "${{ matrix.zsh }}" = false ] || { echo "zsh missing on a with-zsh job"; exit 1; }
-          fi
       - name: bats (hooks run under /bin/bash; 3.2 on macOS)
         run: /bin/bash --version | head -1 && bats tests/
   secrets:

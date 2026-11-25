@@ -34,7 +34,7 @@ Goal: what went wrong more than once in this session (the user corrected you, a 
 
 4. **Propose at most 5 rule lines.** Each line is one imperative sentence of at most 160 characters (measure: `jq -rn --arg l '<line>' '$l | length'`), shown with its evidence row (`← C1, D2`). Read `.claude/memokit/rules.md`, CLAUDE.md and `docs/LESSONS.md` (if present) first and do not repeat what they already say. Propose only what generalises:
    - a correction → what the user wants instead;
-   - a deny label hit more than once → how to work with it (ask first, request the change window, use a subagent), never a way around the hook;
+   - a deny label hit more than once → how to work with it (ask first, use a subagent), never a way around the hook;
    - a recurring error with a known cause → the check that avoids it;
    - a repeated command → when to run it, or a script or `gates.md` entry for it.
 

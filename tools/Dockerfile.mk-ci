@@ -1,0 +1,9 @@
+ARG BASE=ubuntu:24.04
+FROM ${BASE}
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends bats git shellcheck ca-certificates jq python3 perl procps file sudo gawk less coreutils findutils \
+ && rm -rf /var/lib/apt/lists/*
+RUN useradd -m -s /bin/bash ci
+USER ci
+WORKDIR /home/ci
