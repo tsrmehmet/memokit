@@ -18,6 +18,19 @@ def line_any($arr):
   | map(gsub("^\\s+|\\s+$"; "") | gsub("^[-*]\\s+"; "") | gsub("[.!:]+$"; "") | gsub("^`|`$"; "") | gsub("[.!:]+$"; ""))
   | any(. as $l | any($arr[]; . == $l));
 
+# ISO-8601 timestamp (string) to epoch seconds; null when missing or odd.
+def epoch:
+  ([try (strings | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601 | floor) catch empty] | .[0]);
+
+# Handoff point: a content block that is the Skill tool call for
+# memokit:handoff, or a record that is the user-typed /memokit:handoff command.
+def is_handoff_call:
+  .type? == "tool_use" and .name? == "Skill"
+  and ((.input? | objects | .skill?) == "memokit:handoff");
+def is_handoff_cmd:
+  (((.message?.content? // null) | type) == "string")
+  and (.message.content | contains("<command-name>/memokit:handoff</command-name>"));
+
 def is_notif: (((.origin? | objects | .kind?) // "") == "task-notification");
 def is_start:
   .type? == "user" and (is_notif | not) and .isMeta? != true

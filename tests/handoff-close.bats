@@ -25,11 +25,11 @@ add() { "$@" >> "$TR"; }
 
 r_notif_meta() { jq -nc --arg t "$1" '{type:"user",isMeta:true,origin:{kind:"task-notification"},message:{role:"user",content:$t}}'; }
 
-# run the hook; args: last_assistant_message [stop_hook_active] [background_tasks JSON]
+# run the hook; args: last_assistant_message [stop_hook_active] [background_tasks JSON] [session id]
 stop() {
   local p
-  p="$(jq -nc --arg tp "${TRP-$TR}" --arg l "${1:-}" --argjson a "${2:-false}" --argjson bg "${3:-[]}" --arg cwd "$PROJ" \
-    '{hook_event_name:"Stop",session_id:"s1",transcript_path:$tp,last_assistant_message:$l,stop_hook_active:$a,background_tasks:$bg,cwd:$cwd}')"
+  p="$(jq -nc --arg tp "${TRP-$TR}" --arg l "${1:-}" --argjson a "${2:-false}" --argjson bg "${3:-[]}" --arg sid "${4:-s1}" --arg cwd "$PROJ" \
+    '{hook_event_name:"Stop",session_id:$sid,transcript_path:$tp,last_assistant_message:$l,stop_hook_active:$a,background_tasks:$bg,cwd:$cwd}')"
   run_hook check-handoff-close.sh "$p"
 }
 blocked() { [ "$status" -eq 0 ]; [ "$(printf '%s' "$output" | jq -r '.decision')" = "block" ]; }
@@ -484,4 +484,76 @@ stop_alarm() {
   printf 'garbage' > "$m"
   stop "x"; blocked
   [ "$(cat "$m")" != "garbage" ]
+}
+
+# --- push-sent marker (mark-push.sh): a push the transcript has not flushed yet ---
+# ts N -- an ISO-8601 UTC timestamp with milliseconds, N seconds ago.
+ts() { jq -nr --argjson n "$1" '(now - $n) | strftime("%Y-%m-%dT%H:%M:%S.123Z")'; }
+r_skill_ts() { jq -nc --arg ts "$(ts "$1")" '{type:"assistant",timestamp:$ts,message:{role:"assistant",content:[{type:"tool_use",id:"t1",name:"Skill",input:{skill:"memokit:handoff"}}]}}'; }
+# mark SID -- run mark-push.sh (PostToolUse PushNotification) for a session.
+mark() {
+  run_hook mark-push.sh "$(jq -nc --arg sid "$1" --arg cwd "$PROJ" '{hook_event_name:"PostToolUse",tool_name:"PushNotification",session_id:$sid,cwd:$cwd}')"
+}
+sent_marker() { ls "$TMPDIR"/memokit-*push-sent-"$1"_ 2>/dev/null | head -1; }
+
+@test "marker at or after the handoff point, no push in the transcript: silent" {
+  add r_user "go"; add r_skill_ts 30; add r_result
+  mark hM; silent
+  stop "$TR_SENT" false "[]" hM; silent
+}
+
+@test "marker older than the handoff point (a previous turn's push): blocks for the push" {
+  add r_user "go"; add r_skill_ts 30; add r_result
+  mark hO; m="$(sent_marker hO)"; [ -n "$m" ]
+  printf '%s' "$(( $(date -u +%s) - 3600 ))" > "$m"
+  stop "$TR_SENT" false "[]" hO; blocked
+  reason_of | grep -qF 'PushNotification'
+}
+
+@test "a symlink marker or a non-digit marker is not counted: blocks" {
+  add r_user "go"; add r_skill_ts 30; add r_result
+  mark hS; m="$(sent_marker hS)"; [ -n "$m" ]
+  cp "$m" "$BATS_TEST_TMPDIR/fresh"
+  rm -f "$m"; ln -s "$BATS_TEST_TMPDIR/fresh" "$m"
+  stop "$TR_SENT" false "[]" hS; blocked
+  mark hJ; m="$(sent_marker hJ)"; [ -n "$m" ]
+  printf 'abc' > "$m"
+  stop "$TR_SENT" false "[]" hJ; blocked
+}
+
+@test "handoff point without a timestamp plus a fresh marker: blocks" {
+  add r_user "go"; add r_skill; add r_result
+  mark hN; silent
+  stop "$TR_SENT" false "[]" hN; blocked
+}
+
+@test "marker does not rescue a missing closing sentence" {
+  add r_user "go"; add r_skill_ts 30; add r_result
+  mark hC; silent
+  stop "just text" false "[]" hC; blocked
+  reason_of | grep -qF 'Handoff güncel'
+  ! reason_of | grep -qF 'PushNotification yok'
+}
+
+r_cmd_ts() { jq -nc --arg ts "$(ts "$1")" '{type:"user",timestamp:$ts,origin:{kind:"human"},message:{role:"user",content:"<command-message>memokit:handoff</command-message>\n<command-name>/memokit:handoff</command-name>"}}'; }
+
+@test "typed command with a timestamp, fresh marker, closing sentence: silent" {
+  add r_cmd_ts 30; add r_meta "skill text"
+  mark hT; silent
+  stop "$TR_SENT" false "[]" hT; silent
+}
+
+@test "typed command, marker older than the command record: blocks for the push" {
+  add r_cmd_ts 30; add r_meta "skill text"
+  mark hU; m="$(sent_marker hU)"; [ -n "$m" ]
+  printf '%s' "$(( $(date -u +%s) - 3600 ))" > "$m"
+  stop "$TR_SENT" false "[]" hU; blocked
+  reason_of | grep -qF 'PushNotification yok'
+}
+
+@test "skill call with a timestamp, then a notification turn, marker after the call: silent" {
+  add r_user "go"; add r_skill_ts 30; add r_result; add r_text "waiting"
+  add r_notif "<task-notification>done</task-notification>"
+  mark hK; silent
+  stop "$TR_SENT" false "[]" hK; silent
 }

@@ -2,6 +2,14 @@
 
 Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.11.3 — 2026-11-29
+
+### Handoff
+- Fixed a false "no push" block on `/memokit:handoff`: a handoff whose push was its last tool call was blocked when the Stop check ran before Claude Code had written that call to the transcript. The check now also counts a push the `mark-push.sh` hook recorded at or after the handoff point (the closing-sentence and running-shell checks are unchanged).
+
+### Internal
+- The two Stop checks (handoff close, push on wait) share their helpers in `hooks/lib/stop-check.sh` and the handoff-point and timestamp defs in `hooks/lib/turn.jq`.
+
 ## 0.11.2 — 2026-11-28
 
 ### Push on wait

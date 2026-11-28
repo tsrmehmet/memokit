@@ -1,6 +1,6 @@
 # Judge the CURRENT turn of a transcript (JSONL) for check-push-wait.sh.
 # Run through mk_tr_jq (lib/transcript.sh) with lib/turn.jq (norm, has_any,
-# line_any, is_notif, is_start) in front of this program; every field access is
+# line_any, epoch, is_handoff_call/cmd, is_notif, is_start) in front of this program; every field access is
 # ?-guarded: an odd record is skipped, never aborts the pass.
 # Output: {key, start, handoff, push}
 #   key     line number of the turn-start record (null: no turn start)
@@ -17,23 +17,18 @@
 # Handoff point: an assistant Skill tool_use of memokit:handoff, or a human
 # turn start that is the user-typed /memokit:handoff command.
 
-def epoch:
-  ([try (strings | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601 | floor) catch empty] | .[0]);
-
 reduce mk_tr_records as $r
   ({s: null, ts: null, h: false, p: false};
    input_line_number as $ln
    | if ($r | is_start) then
        {s: $ln, ts: ($r.timestamp? // null),
-        h: ((($r.message?.content? // null) | type) == "string"
-            and ($r.message.content | contains("<command-name>/memokit:handoff</command-name>"))),
+        h: ($r | is_handoff_cmd),
         p: false}
      elif ($r.type? == "user" and ($r | is_notif)) then
        {s: $ln, ts: ($r.timestamp? // null), h: .h, p: false}
      elif $r.type? == "assistant" then
        reduce ($r.message?.content? | arrays | .[] | objects) as $b (.;
-         if $b.type? == "tool_use" and $b.name? == "Skill"
-            and (($b.input? | objects | .skill?) == "memokit:handoff") then .h = true
+         if ($b | is_handoff_call) then .h = true
          elif $b.type? == "tool_use" and $b.name? == "PushNotification" then .p = true
          elif $b.type? == "text" and (($b.text? // "") | line_any($nopush)) then .p = true
          else . end)

@@ -29,9 +29,10 @@ mk_load_config || exit 0
 [ -z "$PAYLOAD" ] && exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
-# A stop while a background task runs is the turn waiting for it (same
-# expression as check-handoff-close.sh).
-RUNNING="$(printf '%s' "$PAYLOAD" | jq -r '[.background_tasks? | arrays | .[] | objects | select(.status? == "running")] | length' 2>/dev/null)"
+# shellcheck source-path=SCRIPTDIR source=lib/stop-check.sh
+. "$MK_LIB_DIR/stop-check.sh"
+# A stop while a background task runs is the turn waiting for it.
+RUNNING="$(mk_sc_running "$PAYLOAD")"
 case "$RUNNING" in ''|0) ;; *) exit 0 ;; esac
 TRANSCRIPT="$(printf '%s' "$PAYLOAD" | jq -r '.transcript_path // empty' 2>/dev/null)"
 [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ] || exit 0
@@ -48,22 +49,14 @@ case "$AFTER" in ''|*[!0-9]*) exit 0 ;; esac
 # shellcheck source-path=SCRIPTDIR source=lib/transcript.sh
 . "$MK_LIB_DIR/transcript.sh"
 
-# One message value in a given language, read in a subshell so the configured
-# language's templates stay loaded.
-mk_pw_lang() {
-  ( # shellcheck disable=SC1090
-    . "$MK_HOOKS_DIR/messages/$1.sh" 2>/dev/null || exit 0
-    printf '%s' "${!2:-}" )
-}
-NOPUSH="$(jq -nc --arg a "$(mk_pw_lang en MK_T_HC_NOPUSH)" --arg b "$(mk_pw_lang tr MK_T_HC_NOPUSH)" '[$a,$b]|map(select(length>0))')"
+NOPUSH="$(jq -nc --arg a "$(mk_sc_lang en MK_T_HC_NOPUSH)" --arg b "$(mk_sc_lang tr MK_T_HC_NOPUSH)" '[$a,$b]|map(select(length>0))')"
 
 PROG="$(cat "$MK_LIB_DIR/turn.jq" "$MK_LIB_DIR/push-wait.jq" 2>/dev/null)" || exit 0
 RES="$(mk_tr_jq "$TRANSCRIPT" "$PROG" -c --arg last "$LAST" --argjson nopush "$NOPUSH" 2>/dev/null)" || exit 0
 [ -n "$RES" ] || exit 0
 [ "$(printf '%s' "$RES" | jq -r '.handoff' 2>/dev/null)" = "false" ] || exit 0
 [ "$(printf '%s' "$RES" | jq -r '.push' 2>/dev/null)" = "false" ] || exit 0
-SESSION="$(printf '%s' "$PAYLOAD" | jq -r '.session_id // "unknown"' 2>/dev/null | tr -c 'A-Za-z0-9_-' _)"
-[ -n "$SESSION" ] || SESSION="unknown"
+SESSION="$(mk_sc_session "$PAYLOAD")"
 START="$(printf '%s' "$RES" | jq -r '.start // empty' 2>/dev/null)"
 
 # The transcript is written in batches and may lag at Stop, so a push that was
@@ -73,17 +66,11 @@ START="$(printf '%s' "$RES" | jq -r '.start // empty' 2>/dev/null)"
 # user's file) or not all digits: not counted. The compare is in whole seconds
 # (macOS date has no sub-second format), so a push in the same second as a
 # following task-notification counts for the new turn (fail-open).
-PUSHED="$(mk_tmp "push-sent-${SESSION}")"
-if [ ! -L "$PUSHED" ] && [ -f "$PUSHED" ] && [ -O "$PUSHED" ]; then
-  SENT="$(cat "$PUSHED" 2>/dev/null)"
-  case "$START" in ''|*[!0-9]*) ;; *)
-    case "$SENT" in ''|*[!0-9]*) ;; *)
-      [ "$SENT" -ge "$START" ] && exit 0 ;;
-    esac ;;
-  esac
-fi
+SENT="$(mk_sc_push_sent "$SESSION")"
+case "$START" in ''|*[!0-9]*) ;; *)
+  case "$SENT" in '') ;; *) [ "$SENT" -ge "$START" ] && exit 0 ;; esac ;;
+esac
 KEY="$(printf '%s' "$RES" | jq -r '.key // empty' 2>/dev/null)"
-case "$KEY" in ''|*[!0-9]*) exit 0 ;; esac
 
 if [ "$QUESTION" != "1" ]; then
   # Long turn: stop time minus the turn-start record's timestamp. No usable
@@ -100,13 +87,5 @@ fi
 # blocks again. stop_hook_active cannot tell "blocked before" from "continued
 # by another Stop hook" (see check-handoff-close.sh). When the marker cannot
 # be written the check fails open.
-MARKER="$(mk_tmp "push-wait-${SESSION}")"
-# A marker that is a symlink, a FIFO or another user's file is never read and
-# never written; the check fails open.
-if [ -L "$MARKER" ] || [ -e "$MARKER" ]; then
-  { [ ! -L "$MARKER" ] && [ -f "$MARKER" ] && [ -O "$MARKER" ]; } || exit 0
-  [ "$(cat "$MARKER" 2>/dev/null)" = "$KEY" ] && exit 0
-fi
-printf '%s' "$KEY" | _mk_state_write "$MARKER" 2>/dev/null || exit 0
-jq -n --arg r "$(mk_msg PW_BLOCK "$(mk_msg HC_NOPUSH)")" '{decision: "block", reason: $r}'
+mk_sc_block_once push-wait "$SESSION" "$KEY" "$(mk_msg PW_BLOCK "$(mk_msg HC_NOPUSH)")"
 exit 0

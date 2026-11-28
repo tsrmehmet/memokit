@@ -3,10 +3,12 @@
 #
 # Why it exists: Claude Code writes the session transcript in batches, so a
 # Stop hook can run before the last batch (the PushNotification call, its
-# result and the final text) is on disk. check-push-wait.sh then cannot see a
-# push that was the last tool call of the turn. This hook writes the send time
-# (epoch seconds) to a per-session file in the temp dir; check-push-wait.sh
-# counts a push as sent when that time is at or after the turn start.
+# result and the final text) is on disk. check-push-wait.sh and
+# check-handoff-close.sh then cannot see a push that was the last tool call.
+# This hook writes the send time (epoch seconds) to a per-session file in the
+# temp dir; check-push-wait.sh counts a push as sent when that time is at or
+# after the turn start, check-handoff-close.sh when it is at or after the
+# handoff point.
 #
 # Not a guard: it never blocks and prints nothing; every failure (no memokit,
 # no jq, an unsafe marker file, a failed write) ends in a silent exit 0.
