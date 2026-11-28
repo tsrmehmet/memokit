@@ -2,6 +2,11 @@
 
 Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.11.2 — 2026-11-28
+
+### Push on wait
+- Fixed a false "no push" block: a turn whose only push came right before the final text was blocked, because Claude Code writes the transcript in batches and the Stop check could run before that last batch reached disk. A new `mark-push.sh` hook (PostToolUse on `PushNotification`) records when a push was sent, and the Stop check counts a push sent at or after the turn start.
+
 ## 0.11.1 — 2026-11-28
 
 Three small init and discover fixes, plus a test-hygiene change.

@@ -24,7 +24,9 @@
     ],
     "PostToolUse": [
       { "matcher": "Bash",
-        "hooks": [ { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/check-disk.sh\"", "timeout": 5 } ] }
+        "hooks": [ { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/check-disk.sh\"", "timeout": 5 } ] },
+      { "matcher": "PushNotification",
+        "hooks": [ { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/mark-push.sh\"", "timeout": 5 } ] }
     ],
     "PostToolUseFailure": [
       { "matcher": "Bash",

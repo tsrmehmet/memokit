@@ -247,3 +247,88 @@ silent()  { [ "$status" -eq 0 ] && [ -z "$output" ]; }
   stop "Done." "[]" "sL"; silent
   [ ! -e "$BATS_TEST_TMPDIR/elsewhere" ]
 }
+
+# --- push-sent marker (mark-push.sh): a push the transcript has not flushed yet ---
+# mark SID -- run mark-push.sh (PostToolUse PushNotification) for a session.
+mark() {
+  run_hook mark-push.sh "$(jq -nc --arg sid "$1" --arg cwd "$PROJ" '{hook_event_name:"PostToolUse",tool_name:"PushNotification",session_id:$sid,cwd:$cwd}')"
+}
+# sent_marker SID -- the push-sent marker path of a session.
+sent_marker() { ls "$TMPDIR"/memokit-*push-sent-"$1"_ 2>/dev/null | head -1; }
+
+@test "marker newer than the turn start, no push in the transcript: a question passes" {
+  add r_user 60; add r_text "x"
+  mark sM; silent
+  stop "Shall I?" "[]" sM; silent
+}
+
+@test "marker newer than the turn start: a long turn passes too" {
+  add r_user 300; add r_text "x"
+  mark sM2; silent
+  stop "Done." "[]" sM2; silent
+}
+
+@test "marker older than the turn start (a previous turn's push): blocks" {
+  add r_user 60; add r_text "x"
+  mark sO; silent
+  m="$(sent_marker sO)"; [ -n "$m" ]
+  printf '%s' "$(( $(date -u +%s) - 3600 ))" > "$m"
+  stop "Shall I?" "[]" sO; blocked
+}
+
+@test "no marker, no push in the transcript: blocks" {
+  add r_user 60; add r_text "x"
+  stop "Shall I?" "[]" sN; blocked
+}
+
+@test "a non-numeric marker is not used" {
+  add r_user 60; add r_text "x"
+  mark sJ; m="$(sent_marker sJ)"; [ -n "$m" ]
+  printf 'abc' > "$m"
+  stop "Shall I?" "[]" sJ; blocked
+}
+
+@test "a symlink marker is ignored: blocks" {
+  add r_user 60; add r_text "x"
+  mark sS; m="$(sent_marker sS)"; [ -n "$m" ]
+  cp "$m" "$BATS_TEST_TMPDIR/fresh"
+  rm -f "$m"
+  ln -s "$BATS_TEST_TMPDIR/fresh" "$m"
+  stop "Shall I?" "[]" sS; blocked
+}
+
+@test "mark-push.sh writes an all-digits epoch for the payload's session" {
+  before="$(date -u +%s)"
+  mark sW; silent
+  m="$(sent_marker sW)"; [ -n "$m" ]
+  v="$(cat "$m")"
+  case "$v" in ''|*[!0-9]*) echo "$v"; false ;; esac
+  [ "$v" -ge "$before" ]
+  [ "$v" -le "$(( $(date -u +%s) + 1 ))" ]
+}
+
+@test "mark-push.sh writes nothing when memokit is not active, and never follows a symlink" {
+  mk_project none
+  mark sX; silent
+  [ -z "$(sent_marker sX)" ]
+  mk_project
+  mark sY; m="$(sent_marker sY)"; [ -n "$m" ]
+  rm -f "$m"; ln -s "$BATS_TEST_TMPDIR/elsewhere" "$m"
+  mark sY; silent
+  [ ! -e "$BATS_TEST_TMPDIR/elsewhere" ]
+}
+
+@test "marker equal to the turn-start second counts (boundary)" {
+  e=$(( $(date -u +%s) - 60 ))
+  jq -nc --argjson e "$e" '{type:"user",timestamp:($e | strftime("%Y-%m-%dT%H:%M:%S.123Z")),message:{role:"user",content:"go"}}' >> "$TR"
+  add r_text "x"
+  mark sB; m="$(sent_marker sB)"; [ -n "$m" ]
+  printf '%s' "$e" > "$m"
+  stop "Shall I?" "[]" sB; silent
+}
+
+@test "mark-push.sh ignores a subagent's push (payload with agent_id)" {
+  run_hook mark-push.sh "$(jq -nc --arg cwd "$PROJ" '{hook_event_name:"PostToolUse",tool_name:"PushNotification",session_id:"sG",agent_id:"a1",cwd:$cwd}')"
+  silent
+  [ -z "$(sent_marker sG)" ]
+}
