@@ -21,7 +21,9 @@ only, every Stop: `mk_tr_context_used FILE 500`), `check-handoff-close.sh`
 (Stop, whole file, only after a grep finds a handoff call; its jq program is
 `handoff-close.jq`, which judges the last handoff turn through `mk_tr_jq` and
 returns the close/push booleans plus the transcript line of the handoff point,
-used to block at most once per point), the handoff's
+used to block at most once per point), `check-push-wait.sh` (Stop, whole file;
+`push-wait.jq` judges the current turn, from a human turn start or a
+task-notification record; the defs both programs share are `turn.jq`), the handoff's
 `memokit-stats.sh` and `/memokit:learn` (whole file, once). Programs get the
 shared jq defs (`mk_tr_records`, `mk_tr_context`, `mk_tr_tool_uses`,
 `mk_tr_tool_results`, `mk_tr_hook_deny`) through `mk_tr_jq` / `mk_tr_jq_tail`:

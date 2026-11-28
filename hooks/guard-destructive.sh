@@ -194,8 +194,8 @@ fi
 all="${labels//$nl/, }"
 # A recursive rm of a scratchpad path inside a compound command: most often a
 # subagent cleaning its own temp dir in a chained command (2026-10 transcripts:
-# 140 of 146 such calls were denied, then abandoned). Point at the single-rm
-# form that passes; a lone rm that still failed gets no hint.
+# 140 of 146 such calls were denied, then abandoned). The hint names mk-clean
+# (chaining allowed, no approval); a lone rm that still failed gets no hint.
 hint=""
 case "$nl$labels$nl" in
   *"${nl}rm-recursive${nl}"*)

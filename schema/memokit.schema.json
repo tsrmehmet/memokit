@@ -162,6 +162,15 @@
         "reportMinMB": { "type": "integer", "minimum": 0, "default": 500, "description": "Minimum total scratch size (MB) worth reporting." }
       }
     },
+    "notify": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Phone push when a turn ends waiting for the user (Stop check).",
+      "properties": {
+        "pushOnWait": { "type": "boolean", "default": true, "description": "Block a turn that ends waiting for the user without a PushNotification (once per turn)." },
+        "pushAfterSeconds": { "type": "integer", "minimum": 0, "default": 120, "description": "A turn that ran at least this many seconds counts as waiting even without a question; 0 = only a question in the last paragraph counts." }
+      }
+    },
     "disk": {
       "type": "object",
       "additionalProperties": false,

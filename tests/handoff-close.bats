@@ -156,16 +156,143 @@ reason_of() { printf '%s' "$output" | jq -r '.reason'; }
   TMPDIR="$BATS_TEST_TMPDIR/no/such/dir" stop "x"; silent
 }
 
-@test "running background task: silent; idle or finished tasks still block" {
+@test "running subagent: silent; idle or finished tasks still block" {
   add r_user "go"; add r_skill
-  stop "waiting" false '[{"type":"shell","status":"running","id":"b1"}]'; silent
   stop "waiting" false '[{"type":"subagent","status":"running","agent_type":"memokit:coder"}]'; silent
   stop "waiting" false '[{"type":"shell","status":"completed"}]'; blocked
 }
 
+SH1='{"id":"btvrf81c6","type":"shell","status":"running","description":"Background sleep 4992 seconds","command":"sleep 4992"}'
+SH2='{"id":"b2","type":"shell","status":"running","description":"dev server","command":"npm run dev"}'
+SA='{"type":"subagent","status":"running","agent_type":"memokit:coder"}'
+
+@test "running shell only after a handoff point: one HC_SHELLS block, the second stop passes" {
+  add r_user "go"; add r_skill
+  stop "waiting" false "[$SH1]"; blocked
+  r="$(reason_of)"
+  [[ "$r" == *"TaskStop"* ]]
+  [[ "$r" == *"kept running at user's request"* ]]
+  [[ "$r" == *"1 arka plan"* ]]
+  stop "waiting" false "[$SH1]"; silent
+}
+
+@test "HC_SHELLS has its own marker: a shell block does not suppress the close block, nor the reverse" {
+  add r_user "go"; add r_skill
+  stop "waiting" false "[$SH1]"; blocked
+  stop "all done" false '[]'; blocked
+  stop "all done" false '[]'; silent
+  add r_user "again"; add r_skill
+  stop "all done" false '[]'; blocked
+  stop "waiting" false "[$SH1]"; blocked
+}
+
+@test "en config: HC_SHELLS quotes the count and the kept-line wording" {
+  mk_project '{"version":1,"project":{"name":"Demo","tag":"DMO"},"language":"en","guardedDirs":["src","tests"]}'
+  add r_user "go"; add r_skill
+  stop "waiting" false "[$SH1,$SH2]"; blocked
+  r="$(reason_of)"
+  [[ "$r" == *"2 background shell(s)"* ]]
+  [[ "$r" == *"restart next session"* ]]
+}
+
+@test "running subagent plus shell: silent" {
+  add r_user "go"; add r_skill
+  stop "waiting" false "[$SH1,$SA]"; silent
+}
+
+@test "one kept line per running shell in the reply: silent (closing sentence and push present)" {
+  add r_user "go"; add r_skill; add r_push "x"
+  stop "$(printf "kept running at user's request: sleep 4992\n%s" "$TR_SENT")" false "[$SH1]"; silent
+  stop "$(printf "kept running at user's request: sleep 4992\nkept running at user\xe2\x80\x99s request: npm run dev\n%s" "$TR_SENT")" false "[$SH1,$SH2]"; silent
+}
+
+@test "an echoed handoff checklist line does not count as a kept line: block" {
+  add r_user "go"; add r_skill; add r_push "x"
+  local echo_line="live background agents or shells left? NO (only shells the user asked to keep, each with its \`kept running at user's request\` reply line, do not count)"
+  stop "$(printf "%s\n%s" "$echo_line" "$TR_SENT")" false "[$SH1]"; blocked
+  [[ "$(reason_of)" == *"1 arka plan"* ]] || false
+}
+
+@test "every accepted form of the kept line counts" {
+  add r_user "go"; add r_skill; add r_push "x"
+  local f
+  for f in "kept running at user's request: sleep 4992" \
+           "  kept running at user's request: sleep 4992" \
+           "- kept running at user's request: sleep 4992" \
+           "* kept running at user's request: sleep 4992" \
+           "  - \`kept running at user's request: sleep 4992\`" \
+           "\`kept running at user's request: sleep 4992\`"; do
+    stop "$(printf "%s\n%s" "$f" "$TR_SENT")" false "[$SH1]"
+    silent || { echo "form not accepted: $f"; false; }
+  done
+}
+
+@test "the kept phrase mid-sentence does not count" {
+  add r_user "go"; add r_skill; add r_push "x"
+  stop "$(printf "the shell kept running at user's request: sleep 4992\n%s" "$TR_SENT")" false "[$SH1]"; blocked
+}
+
+@test "the kept phrase without the colon does not count" {
+  add r_user "go"; add r_skill; add r_push "x"
+  stop "$(printf "kept running at user's request sleep 4992\n%s" "$TR_SENT")" false "[$SH1]"; blocked
+}
+
+@test "fewer kept lines than running shells: block" {
+  add r_user "go"; add r_skill
+  stop "kept running at user's request: sleep 4992" false "[$SH1,$SH2]"; blocked
+  [[ "$(reason_of)" == *"2 arka plan"* ]]
+}
+
+@test "the kept line is read from the reply, not from an earlier assistant text" {
+  add r_user "go"; add r_skill; add r_text "kept running at user's request: sleep 4992"
+  stop "waiting" false "[$SH1]"; blocked
+}
+
+@test "running shell with no handoff point in the turn: silent" {
+  add r_user "go"; add r_text "hi"
+  stop "waiting" false "[$SH1]"; silent
+}
+
+@test "a stop that would trigger both blocks yields exactly one (the shells one); the next stop passes while the shell runs" {
+  add r_user "go"; add r_skill; add r_text "waiting"
+  stop "waiting" false "[$SH1]"; blocked
+  [ "$(printf '%s' "$output" | jq -s 'length')" = "1" ]
+  r="$(reason_of)"
+  [[ "$r" == *"TaskStop"* ]]
+  [[ "$r" != *"$TR_SENT"* ]]
+  [[ "$r" != *"PushNotification yok"* ]]
+  stop "waiting" false "[$SH1]"; silent
+}
+
+@test "HC_SHELLS says a self-ending shell is not stopped: end the turn again, no second block (en and tr)" {
+  add r_user "go"; add r_skill
+  stop "waiting" false "[$SH1]"; blocked
+  [[ "$(reason_of)" == *"bir daha bloklamaz"* ]]
+  [[ "$(reason_of)" == *"durdurma"* ]]
+  mk_project '{"version":1,"project":{"name":"Demo","tag":"DMO"},"language":"en","guardedDirs":["src","tests"]}'
+  add r_user "again"; add r_skill
+  stop "waiting" false "[$SH1]"; blocked
+  [[ "$(reason_of)" == *"does not block again"* ]]
+  [[ "$(reason_of)" == *"do not stop"* ]]
+}
+
+@test "all running shells user-kept: the close check still runs (no closing sentence, no push: close block)" {
+  add r_user "go"; add r_skill
+  stop "kept running at user's request: sleep 4992" false "[$SH1]"; blocked
+  r="$(reason_of)"
+  [[ "$r" == *"$TR_SENT"* ]]
+  [[ "$r" == *"PushNotification yok"* ]]
+  stop "kept running at user's request: sleep 4992" false "[$SH1]"; silent
+}
+
+@test "all running shells user-kept, closing sentence and push present: silent" {
+  add r_user "go"; add r_skill; add r_push "x"
+  stop "$(printf "kept running at user's request: sleep 4992\n%s" "$TR_SENT")" false "[$SH1]"; silent
+}
+
 @test "a silent running-task stop does not use up the block" {
   add r_user "go"; add r_skill
-  stop "waiting" false '[{"type":"shell","status":"running"}]'; silent
+  stop "waiting" false '[{"type":"subagent","status":"running"}]'; silent
   stop "all done" false '[]'; blocked
 }
 

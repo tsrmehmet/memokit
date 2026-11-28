@@ -2,6 +2,39 @@
 
 Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.11.0 — 2026-11-28
+
+Agents clean up their own temp without an approval prompt, a handoff no longer leaves the session's own long-running shells behind, quoted text stops tripping the recursive-delete rule for text tools, and a turn that ends waiting for you pushes a notification.
+
+### Temp cleanup
+- **`mk-clean <path>…`** (new plugin command in `bin/`, on the Bash tool's PATH while the plugin is enabled). An agent deletes its own session scratchpad temp with it: no approval, several paths and chaining (`cd … && mk-clean …`) allowed. The target is checked at delete time: its parent must resolve to the session scratchpad or below, a symlink target is unlinked and never followed, the scratchpad itself and everything above it are refused. A target with a newline in it, or a path of 1024 bytes or more (measured in bytes, both as the argument was given and as it resolves), is refused with a non-zero exit and one stderr line; the other targets of the call are still handled. `--dry-run` shows what would go. The lone literal-path recursive `rm` of a direct child of the scratchpad stays as the fallback.
+- The SubagentStop scratch gate's entry list prescribes `mk-clean <path> …`, with the lone `rm` of a literal path as a one-sentence fallback. The guard's deny hint on a chained scratch delete names `mk-clean` only (no `rm` fallback in the hint).
+
+### Handoff and background shells
+- The handoff stops the session's own long-running background shells (TaskStop), a Stop check enforces it, and a shell you asked to keep stays and is recorded in the handoff. The reply names each kept shell with a line that starts with `kept running at user's request:` (after blanks, a list dash or star and a backtick); the same phrase inside a sentence, such as an echoed checklist line, does not count.
+- A process meant to outlive the session (emulator, simulator, shared local service) is started detached (`nohup … &` in a foreground call, never `run_in_background`) after checking it is not already running, so it survives the session and is reused instead of rebooted each time. The handoff leaves it alone.
+
+### Quoted text is data for text tools
+- When a command is built only from plain words, quoted strings, `;` `&&` `||` `|`, newlines, a small set of redirections and at most one quoted heredoc, and every segment starts with a text tool (`cd pwd ls cat tee echo printf grep egrep fgrep jq head tail wc uniq cut tr diff cmp mkdir touch date stat true test python python3`), the recursive-delete rule reads a masked view: a quoted string that holds a blank, and the body of the heredoc, are replaced by a placeholder. The view is not built, and the command is read as before, for any `$` or backquote anywhere in the command (inside quotes too; only the quoted heredoc body is exempt), and for the other shapes the README lists. `grep -n 'rm -rf' f` or a quoted heredoc fed to `python3 -` no longer carries `rm-recursive`. Every other rule (SQL, git, kubectl, helm, docker, EF) still reads the command as before. For `python`/`python3` only a quoted heredoc body fed to it is masked. 3 of the 7 observed false positives are solved; the `sed`, `awk` and `"$(date)"` shapes still ask.
+
+### Working model in full
+- The working model is injected in full again. Since 0.8.5 the session start output (STATE, notices and `WORKING-MODEL.md`, about 15,500 characters) was over Claude Code's 10,000-character limit for one hook output, so the model got only a short file preview. `session-start.sh` now injects STATE and the notices only; the new `session-start-wm.sh 1` and `session-start-wm.sh 2` each inject one part of `WORKING-MODEL.md` (§1–§6, and §7 onward, split at the `## §7` heading), each under the limit as its own SessionStart output. Same gate and matcher as `session-start.sh` (an active project; startup, resume, clear, compact); a missing `WORKING-MODEL.md` is skipped silently. A project whose `.claude/memokit.json` is invalid now gets the working model too.
+
+### Push on wait
+- A Stop check (`check-push-wait.sh`) blocks once per turn a turn that ends waiting for you (a `?` in the last paragraph, or a turn that ran at least `notify.pushAfterSeconds`, default 120) until it has sent a PushNotification. `notify.pushOnWait: false` turns it off. A task-notification turn counts as a new turn. A stop while any background task runs (a subagent, or a shell such as a dev server) is not judged, so the check stays silent for as long as it runs. The block tells the model to load a deferred tool with `ToolSearch` `select:PushNotification`, and to write the line `PushNotification unavailable` (`PushNotification yok` in Turkish) when no such tool exists; the second stop in the same turn passes either way, so a surface without the tool costs one extra continuation, never a loop. Phone pushes need Remote Control (`remoteControlAtStartup: true` in the user settings is suggested); without it the push is terminal-only.
+
+### Measured on
+- Claude Code CLI 2.1.332: the plugin `bin/` directory on the Bash PATH and the `background_tasks` list in the Stop payload. Other surfaces (desktop, web) were not measured.
+
+### Kept
+- The guard layer's rules and every verdict outside the masked view above; the single plain `rm` of a direct child of the scratchpad still passes without a code.
+
+### Known residuals
+- **`mk-clean` takes its reach from the agent's own environment.** `CLAUDE_CODE_SESSION_ID` and `MEMOKIT_TEMP_ROOT` as the agent's shell sees them decide which scratchpad it reaches, so an agent that sets them on purpose reaches another session's scratchpad or a private `<dir>/<a>/<b>/scratchpad` tree (accepted; the deliberate-bypass family).
+- **The python heredoc body is not read by the recursive-delete rule** in the masked view: what the rule would have seen there (for example `os.system("rm -rf …")`) is no longer judged. (Python's own delete calls such as `shutil.rmtree` were never judged on any version.)
+- **The masker on awk variants** is measured in Tier 2, not by the unit tests alone: its tests pass on gawk 5.2.1 and 5.3.2 and on mawk 1.3.4 (the `mk-ci` images) and on BWK awk (macOS).
+- **`mk-clean` under shellcheck 0.9 and on the GNU mirrors** (`bin/*` in Tier 2 gate 3; `tests/mk-clean.bats` and `tests/temp-lib.bats` init_sid in gate 2) is measured in Tier 2, not by the unit tests alone.
+
 ## 0.10.0 — 2026-11-25
 
 The guard layer is simplified. memokit keeps the few rules that protect its working model, as small coarse rules keyed on the command word, the tool name or a literal state-file name, and drops the rest: about 20,000 lines of hooks and tests go net (the subagent guard shrinks from 5,239 to 402 lines). Containment against an agent that works around the rules on purpose is Claude Code's permissions and sandbox, as the README always said. zsh is no longer required. A new `tools/guard-replay.sh` measures every verdict change between two commits (Tier 2 gate 4).

@@ -592,7 +592,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
 @test "0.8.1 fix: ledger stamps are defined by event; Measurements has a template" {
   has_all "$PAR" 'the task reached `decided` and every task it depends on is merged' "the lane's first \`running\`" 'the `merged` state' 'ISO-8601 local time to the minute' '`lane | slot wait | wall time`' 'total: <first started → last merged>' 'maxCoders recommendation: keep|raise|lower N' 'replace the block, never append' '30 minutes'
 }
-@test "handoff pre-check: live background work is listed first, waited for, never stopped (0.8.1)" {
+@test "handoff pre-check: live background work is listed first; agents waited for, never stopped; long-running shells stopped (0.8.1, 0.11.0)" {
   f="$MK_REPO/skills/handoff/SKILL.md"
   p="$(grep -n 'Live background work' "$f" | head -n1 | cut -d: -f1)"
   c="$(grep -n 'Collect what changed' "$f" | head -n1 | cut -d: -f1)"
@@ -600,7 +600,10 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   grep -nE '^1\. \*\*Live background work' "$f"
   grep -qE '^2\. \*\*Collect what changed' "$f"
   grep -qF 'never stopped' "$f"
-  run grep -F 'TaskStop' "$f"; [ "$status" -ne 0 ]
+  grep -qF 'select:TaskStop' "$f"
+  grep -qF "kept running at user's request" "$f"
+  grep -qF 'ask the user once' "$f"
+  grep -qF "STATE lists it as \`kept running at user's request:" "$f"
   run grep -F 'finish or stop cleanly' "$f"; [ "$status" -ne 0 ]
   grep -qF 'finish or stop cleanly' "$PAR"
   grep -E '^12\. ' "$PAR" | grep -qF 'finish or stop cleanly'
@@ -610,7 +613,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   grep -qF 'NEEDS_DECISION' "$f"; grep -qF 'BLOCKED' "$f"
   grep -qF 'TALK FIRST' "$f"
   grep -qF 'ListAgents' "$f"
-  grep -qF 'live background agents or self-ending shells left?' "$f"
+  grep -qF 'live background agents or shells left?' "$f"
 }
 
 # --- 0.8.1 Part B (goals 5-7): findings model in /memokit:parallel -----------

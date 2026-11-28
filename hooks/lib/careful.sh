@@ -26,6 +26,21 @@
 # are seen as the command they run. Views are only ever added: a label found
 # in any view stands. Fail closed: a command too long to check in bounded
 # time is labelled too-large, a flat view that cannot be built unparsed.
+#
+# Exception to "views are only ever added" (0.11.0): for a command built from
+# a small syntax set whose every segment starts with a text tool
+# (MK_CF_TEXT_TOOLS: grep, echo, cat, jq, python3, ...), only the
+# recursive-delete rules (rm-recursive, including find, and the rm-segment
+# too-large) read a masked view instead (mk_careful_mask: quoted strings that
+# hold a blank, and the body of a quoted-delimiter heredoc, are data). Every
+# other builtin rule (SQL, git, ef, kubectl, helm, docker) reads the raw views.
+# The accepted false positive "rm -rf" inside quotes therefore remains for
+# every other tool (git commit -m "rm -rf x", sed, awk, rg, sort, ...), for a
+# $( ) or backquote anywhere, and for every shape the masker declines. python
+# and python3: only a heredoc body is data; the accepted gap is what the
+# recursive-delete rule would have seen there (os.system("rm ...")). State
+# files, project patterns, the temp exemption and the approval code always
+# read the raw text.
 
 MK_CF_SAFE_RM="node_modules bin obj dist build .next coverage TestResults __pycache__ .pytest_cache"
 # Longer commands (in characters), or more distinct rm segments, are not
@@ -371,34 +386,82 @@ _mk_cf_find() {
     END { exit(found ? 0 : 1) }'
 }
 
-# mk_careful_builtin CMD -- builtin labels the command matches, one per line
-# (careful-state is checked by mk_careful_labels). A failing stage prints
-# unparsed and falls back to the unprocessed text, so no rule is skipped.
+# _mk_cf_segs VIEW TOK -- sets _MK_CF_SEGS to the segments of VIEW that name a
+# tool a segment rule can match. Per-call sentinel lines (first line through
+# the splitter, END line from the filter) prove each awk read the input; no
+# constant output fakes them. A failing stage prints unparsed and falls back
+# to the unprocessed text.
+_mk_cf_segs() {
+  local all nl='
+'
+  all="$(mk_careful_segments "$2$nl$1")"
+  case "$all" in
+    "$2") all="" ;;
+    "$2$nl"*) all="${all#"$2$nl"}" ;;
+    *) printf 'unparsed\n'; all="$1" ;;
+  esac
+  # Only segments naming a tool can match a segment rule; drop the rest and
+  # duplicates once, not per rule.
+  _MK_CF_SEGS="$(printf '%s\n' "$all" 2>/dev/null | awk -v s="$2" '/git|rm|kubectl|helm|docker|dotnet|[Ff][Ii][Nn][Dd]/ && !seen[$0]++ { print } END { print s }')"
+  case "$_MK_CF_SEGS" in
+    "$2") _MK_CF_SEGS="" ;;
+    *"$nl$2") _MK_CF_SEGS="${_MK_CF_SEGS%"$nl$2"}" ;;
+    *) printf 'unparsed\n'; _MK_CF_SEGS="$1" ;;
+  esac
+}
+
+# _mk_cf_rm_labels VIEW SEGS TOK -- the recursive-delete labels (rm-recursive,
+# and too-large from the rm segment count) of VIEW, whose segments are SEGS.
+# This is the only builtin part that may read the masked view (0.11.0).
+_mk_cf_rm_labels() {
+  local rmsegs seg n fs m fa rc=0 nl='
+'
+  # rm: one grep pre-selects segments and the (fork-free) token parser runs,
+  # at most MK_CF_MAX_RM_SEGS times (bounded time; fail closed past that).
+  rmsegs="$(printf '%s\n' "$2" 2>/dev/null | grep -E '(^|[^[:alnum:]_.-])rm[[:space:]]' 2>/dev/null)" || rc=$?
+  if [ "$rc" -gt 1 ]; then printf 'unparsed\n'; rmsegs="$2"; fi
+  n=0
+  while IFS= read -r seg; do
+    [ -z "$seg" ] && continue
+    n=$((n + 1))
+    if [ "$n" -gt "$MK_CF_MAX_RM_SEGS" ]; then printf 'too-large\n'; break; fi
+    if _mk_cf_rm "$seg"; then printf 'rm-recursive\n'; break; fi
+  done <<EOF
+$rmsegs
+EOF
+  fs="$2"
+  case "$1" in
+    *[Ff][Ii][Nn][Dd]*)
+      # The escaped or quoted ; ( ) of a find expression become tokens
+      # (MKFSEMI, MKFLP, MKFRP) before the split.
+      # shellcheck disable=SC2016  # sed programs, not expansions
+      if m="$(printf '%s' "$1" 2>/dev/null | LC_ALL=C sed -E -e 's/\\;/ MKFSEMI /g' -e 's/\\[(]/ MKFLP /g' -e 's/\\[)]/ MKFRP /g' \
+          -e 's/[$]?'\''[;]'\''/ MKFSEMI /g' -e 's/[$]?'\''[(]'\''/ MKFLP /g' -e 's/[$]?'\''[)]'\''/ MKFRP /g' \
+          -e 's/"[;]"/ MKFSEMI /g' -e 's/"[(]"/ MKFLP /g' -e 's/"[)]"/ MKFRP /g')" &&
+         fa="$(mk_careful_segments "$3$nl$m")"; then
+        case "$fa" in "$3$nl"*) fs="$fs$nl${fa#"$3$nl"}" ;; esac
+      fi ;;
+  esac
+  if _mk_cf_find "$fs"; then printf 'rm-recursive\n'; fi
+}
+
+# mk_careful_builtin CMD [MASKED] -- builtin labels the command matches, one
+# per line (careful-state is checked by mk_careful_labels). A failing stage
+# prints unparsed and falls back to the unprocessed text, so no rule is
+# skipped. Only the recursive-delete rules (rm-recursive, too-large) read
+# MASKED (the masked view of CMD, see mk_careful_mask) when it is given; every
+# other rule (SQL, git, kubectl, helm, docker, EF) reads CMD.
 mk_careful_builtin() {
-  local segs all rmsegs seg flat n fs m fa rc=0 nl='
-' tok="mk-sentinel-$$-$RANDOM-$RANDOM"
+  local segs flat nl='
+' tok="mk-sentinel-$$-$RANDOM-$RANDOM" _MK_CF_SEGS
   if ! flat="$(printf '%s' "$1" 2>/dev/null | tr '\n' ' ')" || _mk_cf_empty "$1" "$flat"; then printf 'unparsed\n'; flat="$1"; fi
   if { _mk_cf_has '(^|[^[:alnum:]_])(psql|pgcli|mysql|mariadb|sqlite3|sqlcmd)([^[:alnum:]_./-]|$)' "$1" i &&
        _mk_cf_has '(^|[^[:alnum:]_])(drop[[:space:]]+(table|database|schema)|truncate|delete[[:space:]]+from)([^[:alnum:]_]|$)' "$1$nl$flat" i; } ||
      _mk_cf_has '(^|[^[:alnum:]_.-])(dropdb|mysqladmin([[:space:]]+[^[:space:]]+)*[[:space:]]+drop)([[:space:]]|$)' "$1" i; then
     printf 'sql-destructive\n'
   fi
-  # Per-call sentinel lines (first line through the splitter, END line from
-  # the filter) prove each awk read the input; no constant output fakes them.
-  all="$(mk_careful_segments "$tok$nl$1")"
-  case "$all" in
-    "$tok") all="" ;;
-    "$tok$nl"*) all="${all#"$tok$nl"}" ;;
-    *) printf 'unparsed\n'; all="$1" ;;
-  esac
-  # Only segments naming a tool can match a segment rule; drop the rest and
-  # duplicates once, not per rule.
-  segs="$(printf '%s\n' "$all" 2>/dev/null | awk -v s="$tok" '/git|rm|kubectl|helm|docker|dotnet|[Ff][Ii][Nn][Dd]/ && !seen[$0]++ { print } END { print s }')"
-  case "$segs" in
-    "$tok") segs="" ;;
-    *"$nl$tok") segs="${segs%"$nl$tok"}" ;;
-    *) printf 'unparsed\n'; segs="$1" ;;
-  esac
+  _mk_cf_segs "$1" "$tok"
+  segs="$_MK_CF_SEGS"
   if _mk_cf_rule "$segs" "$(_mk_cf_cmdre git push)" \
        "[[:space:]](-f|$MK_CF_FORCE|-[a-zA-Z]*f[a-zA-Z]*|\\+[^[:space:]]+)([[:space:]]|\$)"; then
     printf 'git-force-push\n'
@@ -428,33 +491,12 @@ mk_careful_builtin() {
        '[[:space:]](--staged|-S)([[:space:]]|$)' '[[:space:]](--worktree|-W)([[:space:]]|$)'; then
     printf 'git-discard-all\n'
   fi
-  # rm: one grep pre-selects segments and the (fork-free) token parser runs,
-  # at most MK_CF_MAX_RM_SEGS times (bounded time; fail closed past that).
-  rmsegs="$(printf '%s\n' "$segs" 2>/dev/null | grep -E '(^|[^[:alnum:]_.-])rm[[:space:]]' 2>/dev/null)" || rc=$?
-  if [ "$rc" -gt 1 ]; then printf 'unparsed\n'; rmsegs="$segs"; fi
-  n=0
-  while IFS= read -r seg; do
-    [ -z "$seg" ] && continue
-    n=$((n + 1))
-    if [ "$n" -gt "$MK_CF_MAX_RM_SEGS" ]; then printf 'too-large\n'; break; fi
-    if _mk_cf_rm "$seg"; then printf 'rm-recursive\n'; break; fi
-  done <<EOF
-$rmsegs
-EOF
-  fs="$segs"
-  case "$1" in
-    *[Ff][Ii][Nn][Dd]*)
-      # The escaped or quoted ; ( ) of a find expression become tokens
-      # (MKFSEMI, MKFLP, MKFRP) before the split.
-      # shellcheck disable=SC2016  # sed programs, not expansions
-      if m="$(printf '%s' "$1" 2>/dev/null | LC_ALL=C sed -E -e 's/\\;/ MKFSEMI /g' -e 's/\\[(]/ MKFLP /g' -e 's/\\[)]/ MKFRP /g' \
-          -e 's/[$]?'\''[;]'\''/ MKFSEMI /g' -e 's/[$]?'\''[(]'\''/ MKFLP /g' -e 's/[$]?'\''[)]'\''/ MKFRP /g' \
-          -e 's/"[;]"/ MKFSEMI /g' -e 's/"[(]"/ MKFLP /g' -e 's/"[)]"/ MKFRP /g')" &&
-         fa="$(mk_careful_segments "$tok$nl$m")"; then
-        case "$fa" in "$tok$nl"*) fs="$fs$nl${fa#"$tok$nl"}" ;; esac
-      fi ;;
-  esac
-  if _mk_cf_find "$fs"; then printf 'rm-recursive\n'; fi
+  if [ -n "${2:-}" ] && [ "$2" != "$1" ]; then
+    _mk_cf_segs "$2" "$tok"
+    _mk_cf_rm_labels "$2" "$_MK_CF_SEGS" "$tok"
+  else
+    _mk_cf_rm_labels "$1" "$segs" "$tok"
+  fi
   if _mk_cf_rule "$segs" '(^|[^[:alnum:]_.-])dotnet[[:space:]]+ef[[:space:]]+database[[:space:]]+drop([[:space:]]|$)'; then
     printf 'ef-database-drop\n'
   fi
@@ -556,6 +598,215 @@ mk_careful_single_rm() {
   [ "$rc" -eq 0 ] && [ "$first" -eq 0 ] && [ "$targets" -gt 0 ]
 }
 
+# The masked view (0.11.0): quoted text is data, not a command. For a command
+# that is built only from a small syntax set and whose every segment starts
+# with a tool of MK_CF_TEXT_TOOLS, mk_careful_mask replaces each quoted string
+# that holds a blank by the word MKQ and drops the body of a quoted-delimiter
+# heredoc, so `grep -n 'rm -rf' f` or a heredoc fed to `python3 -` no longer
+# reads as a recursive delete. Only the recursive-delete rules (rm-recursive,
+# too-large) read the masked view; every other rule reads the raw views. The syntax set (anything else: no masked view,
+# the raw views decide as in 0.10.0):
+#   - words of letters, digits and _ . / - + , : @ % ^ ~ =, quoted strings
+#     ('...' and "..."), blanks, ; && || | and newline;
+#   - redirections > >> 2> 2>> 2>&1 >&2 &> &>> each followed by a plain word;
+#   - at most one heredoc, with a quoted delimiter ('X' "X" \X, also in part);
+#   - no $ and no backquote anywhere, quoted or not (only the body of a
+#     quoted-delimiter heredoc is exempt): pieces cannot be joined into a
+#     substitution that arithmetic, a subscript or printf -v would run;
+#   - every segment that has a word or a redirection has a command word, and
+#     it is on the list (zsh runs $NULLCMD on a bare redirection);
+#   - NAME=value prefixes are allowed (not PATH, IFS, ENV, BASH_ENV,
+#     SHELLOPTS, PS4, LD_*, DYLD_*);
+#   - no printf -v, test -v, test -R (nor [ -v, [ -R).
+# Everything else unquoted ($ backquote ( ) [ ] { } * ? ! # < & alone,
+# a backslash, <<<, an unquoted heredoc delimiter, a second heredoc) and an
+# unterminated quote or heredoc decline it. One parser both builds the view
+# and checks that each segment starts with a listed tool (after NAME=value
+# prefixes), so the two cannot disagree.
+# python and python3: when any segment runs one, the only text masked in the
+# whole command is a heredoc body fed directly to that segment; every quoted
+# string stays as it is (python3 -c '...', echo '...' | python3, a file
+# written and then run are read as before).
+# Accepted gap (user decision): a recursive delete that python runs from that
+# heredoc, e.g. os.system("rm ..."), is not seen; SQL and git text in it still is.
+MK_CF_TEXT_TOOLS=" cd pwd ls cat tee echo printf grep egrep fgrep jq head tail wc uniq cut tr diff cmp mkdir touch date stat true test [ python python3 "
+
+# mk_careful_mask CMD -- prints the masked command; exit 1 (no masked view)
+# when it cannot be built. One awk (run with LC_ALL=C, so bytes, in any locale; portable
+# to BWK awk, gawk and mawk: no gensub, no \y, no length of an array, no
+# regex intervals), the command passed in the environment, behind a per-call
+# sentinel: output that does not start and end with it is no masked view.
+# Linear in the command: one pass, a heredoc body is split once (a second
+# heredoc declines before any second scan).
+mk_careful_mask() {
+  local out tok="mk-sentinel-$$-$RANDOM-$RANDOM" nl='
+'
+  # shellcheck disable=SC2016  # awk program, not an expansion
+  out="$(MK_CF_IN="$1" MK_CF_TOK="$tok" MK_CF_AL="$MK_CF_TEXT_TOOLS" LC_ALL=C awk '
+function hasblank(t) { return index(t, " ") > 0 || index(t, "\t") > 0 || index(t, "\n") > 0 }
+function isplain(ch) { return ch != "" && index(plain, ch) > 0 }
+# a word is kept (up to 256 bytes) to judge command words and options
+function wadd(t) {
+  inword = 1
+  if (wl < 256) { wd = wd substr(t, 1, 256 - wl); wl = length(wd) }
+}
+function wflush(i) { if (ps) { wadd(substr(s, ps, i - ps)); ps = 0 } }
+function qstart() { wflush(i); if (!wq) { wq = 1; wpl = wl } inword = 1 }
+function addspan(a, b, ty) { np++; sa[np] = a; sb[np] = b; st[np] = ty }
+function wreset() { wd = ""; wl = 0; wq = 0; inword = 0 }
+function wend(    p, nm) {
+  if (!inword) return
+  segany = 1
+  if (skipw) skipw = 0
+  else if (cmd == "") {
+    p = index(wd, "=")
+    if (p > 1 && (!wq || p <= wpl) && substr(wd, 1, p - 1) ~ /^[A-Za-z_][A-Za-z0-9_]*$/) {
+      nm = substr(wd, 1, p - 1)
+      if (nm ~ /^(PATH|path|fpath|cdpath|manpath|module_path|IFS|ENV|BASH_ENV|SHELLOPTS|PS4|LD_[A-Za-z0-9_]*|DYLD_[A-Za-z0-9_]*)$/) bad = 1
+    } else {
+      cmd = wd
+      if (hasblank(wd) || index(al, " " wd " ") == 0) bad = 1
+    }
+  } else if (((cmd == "test" || cmd == "[") && (wd == "-v" || wd == "-R")) || (cmd == "printf" && substr(wd, 1, 2) == "-v")) bad = 1
+  wreset()
+}
+function endseg(    py) {
+  wend()
+  if (segany && cmd == "") bad = 1
+  segany = 0
+  py = (cmd == "python" || cmd == "python3")
+  if (py) anypy = 1
+  if (hdp && !hdset) { hdset = 1; hdpy = py }
+  cmd = ""
+}
+# after a redirection operator at i: a plain word must follow (blanks aside)
+function redir(    j) {
+  j = i
+  while (substr(s, j, 1) == " " || substr(s, j, 1) == "\t") j++
+  if (!isplain(substr(s, j, 1))) bad = 1
+  skipw = 1; segany = 1
+}
+
+BEGIN {
+  s = ENVIRON["MK_CF_IN"]; tok = ENVIRON["MK_CF_TOK"]; al = ENVIRON["MK_CF_AL"]; n = length(s)
+  plain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-+,:@%^~="
+  i = 1
+  while (i <= n && !bad) {
+    c = substr(s, i, 1)
+    if (index(plain, c)) { if (!ps) { ps = i; inword = 1 } i++; continue }
+    wflush(i)
+    if (c == " " || c == "\t") { wend(); i++; continue }
+    if (c == "\n") {
+      endseg(); i++
+      if (hdp) {
+        hdp = 0; b0 = i; m = split(substr(s, b0), ls, "\n"); pos = b0; found = 0
+        for (k = 1; k <= m; k++) {
+          chk = ls[k]
+          if (hdt) sub(/^\t+/, "", chk)
+          if (chk == hdl) { found = 1; break }
+          pos += length(ls[k]) + 1
+        }
+        if (!found) { bad = 1; break }
+        e = pos + length(ls[k]) - 1
+        if (e < n) e++
+        addspan(b0, e, hdpy ? 2 : 3); hdset = 0
+        i = e + 1
+      }
+      continue
+    }
+    if (c == ";") { if (substr(s, i + 1, 1) == ";") { bad = 1; break } endseg(); i++; continue }
+    if (c == "|") { endseg(); i++; if (substr(s, i, 1) == "|") i++; continue }
+    if (c == "&") {
+      d = substr(s, i + 1, 1)
+      if (d == "&") { endseg(); i += 2; continue }
+      if (d != ">") { bad = 1; break }
+      wend(); i += 2
+      if (substr(s, i, 1) == ">") i++
+      redir(); continue
+    }
+    if (c == ">") {
+      if (inword && !wq && wd ~ /^[0-9]+$/) {
+        if (wd != "2") { bad = 1; break }
+        wreset()
+      } else wend()
+      i++
+      if (substr(s, i, 1) == ">" || substr(s, i, 1) == "&") i++
+      redir(); continue
+    }
+    if (c == "<") {
+      if (substr(s, i + 1, 1) != "<" || substr(s, i + 2, 1) == "<" || hdn) { bad = 1; break }
+      wend(); hdn = 1; segany = 1; hdt = 0; hdq = 0; hdl = ""; j = i + 2
+      if (substr(s, j, 1) == "-") { hdt = 1; j++ }
+      while (substr(s, j, 1) == " " || substr(s, j, 1) == "\t") j++
+      while (j <= n) {
+        cj = substr(s, j, 1)
+        if (cj == "\047" || cj == "\"") {
+          k = index(substr(s, j + 1), cj); if (!k) { bad = 1; break }
+          t = substr(s, j + 1, k - 1)
+          if (cj == "\"" && t ~ /[\\$`]/) { bad = 1; break }
+          hdl = hdl t; hdq = 1; j += k + 1; continue
+        }
+        if (cj == "\\") {
+          d = substr(s, j + 1, 1)
+          if (!isplain(d)) { bad = 1; break }
+          hdl = hdl d; hdq = 1; j += 2; continue
+        }
+        if (isplain(cj)) { hdl = hdl cj; j++; continue }
+        break
+      }
+      if (bad) break
+      if (!hdq || hdl == "" || index(hdl, "\n") > 0 || index(hdl, "$") || index(hdl, "`")) { bad = 1; break }
+      hdp = 1; i = j; continue
+    }
+    if (c == "\047") {
+      qstart()
+      k = index(substr(s, i + 1, 256), "\047")
+      if (!k) k = index(substr(s, i + 1), "\047")
+      if (!k) { bad = 1; break }
+      t = substr(s, i + 1, k - 1); wadd(t)
+      if (index(t, "$") || index(t, "`")) { bad = 1; break }
+      if (hasblank(t)) addspan(i, i + k, 1)
+      i += k + 1; continue
+    }
+    if (c == "\"") {
+      qstart(); j = i + 1; hb = 0; closed = 0
+      while (j <= n) {
+        d = substr(s, j, 1)
+        if (d == "\"") { closed = 1; break }
+        if (d == "\\") { if (hasblank(substr(s, j + 1, 1))) hb = 1; j += 2; continue }
+        if (d == "`" || d == "$") break
+        if (d == " " || d == "\t" || d == "\n") hb = 1
+        j++
+      }
+      if (!closed) { bad = 1; break }
+      t = substr(s, i + 1, j - i - 1); wadd(t)
+      if (index(t, "$") || index(t, "`")) { bad = 1; break }
+      if (hb) addspan(i, j, 1)
+      i = j + 1; continue
+    }
+    bad = 1
+  }
+  if (!bad) { wflush(n + 1); endseg(); if (hdp) bad = 1 }
+  if (bad) { print tok ":NO"; exit }
+  out = ""; pos = 1
+  for (k = 1; k <= np; k++) {
+    if (anypy && st[k] != 2) continue
+    if (st[k] == 3 && !anypy) st[k] = 2
+    out = out substr(s, pos, sa[k] - pos)
+    if (st[k] == 1) out = out "MKQ"
+    pos = sb[k] + 1
+  }
+  print tok ":OK"
+  printf "%s%s\n%s:END\n", out, substr(s, pos), tok
+}' 2>/dev/null)" || return 1
+  case "$out" in
+    "$tok:OK$nl"*"$nl$tok:END") ;;
+    *) return 1 ;;
+  esac
+  out="${out#"$tok:OK$nl"}"
+  printf '%s' "${out%"$nl$tok:END"}"
+}
+
 # mk_careful_labels CMD -- builtin + project labels, de-duplicated, in order,
 # without awk: the de-duplication itself cannot lose a label. The labelling
 # runs in a subshell behind a per-call sentinel: one that did not run to its
@@ -643,12 +894,50 @@ _mk_cf_state() {
   return 0
 }
 
+# _mk_cf_views TEXT -- the join / strip / flat views of TEXT, the one place that
+# builds them (raw text and masked text alike). Sets _MK_CF_J (joined),
+# _MK_CF_S (stripped) and _MK_CF_V (all views in one text: every rule is per
+# line or "anywhere in the text", so one pass over it is the union of a pass
+# per view). Returns 1 when a stage failed: the unprocessed text stands in for
+# it and the caller decides (the raw path prints unparsed, the masked path has
+# no masked view).
+# join and strip only change backslash-newline continuations (and a trailing
+# backslash): without one the views are the text itself (no awk, nothing to
+# go wrong). With one, a per-call first line must come back first.
+_mk_cf_views() {
+  local tok flat rc=0 nl='
+'
+  _MK_CF_J="$1"; _MK_CF_S="$1"
+  case "$1" in *"\\$nl"*|*\\)
+    tok="mk-sentinel-$$-$RANDOM-$RANDOM"
+    _MK_CF_J="$(mk_careful_join "$tok$nl$1")"
+    case "$_MK_CF_J" in
+      "$tok") _MK_CF_J="" ;;
+      "$tok$nl"*) _MK_CF_J="${_MK_CF_J#"$tok$nl"}" ;;
+      *) rc=1; _MK_CF_J="$1" ;;
+    esac
+    _MK_CF_S="$(mk_careful_strip "$tok$nl$1")"
+    case "$_MK_CF_S" in
+      "$tok") _MK_CF_S="" ;;
+      "$tok$nl"*) _MK_CF_S="${_MK_CF_S#"$tok$nl"}" ;;
+      *) rc=1; _MK_CF_S="$1" ;;
+    esac ;;
+  esac
+  _MK_CF_V="$_MK_CF_J"
+  [ "$_MK_CF_S" = "$_MK_CF_J" ] || _MK_CF_V="$_MK_CF_V$nl$_MK_CF_S"
+  if flat="$(mk_careful_flat "$_MK_CF_V")" && ! _mk_cf_empty "$_MK_CF_V" "$flat"; then
+    [ "$flat" = "$_MK_CF_V" ] || _MK_CF_V="$_MK_CF_V$nl$flat"
+  else
+    rc=1
+  fi
+  return "$rc"
+}
+
 # _mk_cf_labels CMD -- the labels, possibly repeated. Fail closed: a stage
 # that fails or comes back empty prints unparsed and the next stage works on
 # the unprocessed text, so a broken tool never turns into "no label".
 _mk_cf_labels() {
-  local tok joined stripped views flat _MK_CF_TEMP_OK=0 nl='
-'
+  local tok joined stripped views mviews="" m _MK_CF_J _MK_CF_S _MK_CF_V _MK_CF_TEMP_OK=0
   # Too large for the views: the state test on the raw text (a long command
   # must not turn a state write approvable) and the too-large label; the main
   # session may approve that with a code, a subagent never gets one.
@@ -662,44 +951,26 @@ _mk_cf_labels() {
     fi
     printf 'too-large\n'; return 0
   fi
-  # join and strip only change backslash-newline continuations (and a
-  # trailing backslash): without one the views are the raw text itself (no
-  # awk, nothing to go wrong). With one, a per-call first line must come back
-  # first, or the raw text is used instead.
-  joined="$1"; stripped="$1"
-  case "$1" in *"\\$nl"*|*\\)
-    tok="mk-sentinel-$$-$RANDOM-$RANDOM"
-    joined="$(mk_careful_join "$tok$nl$1")"
-    case "$joined" in
-      "$tok") joined="" ;;
-      "$tok$nl"*) joined="${joined#"$tok$nl"}" ;;
-      *) printf 'unparsed\n'; joined="$1" ;;
-    esac
-    stripped="$(mk_careful_strip "$tok$nl$1")"
-    case "$stripped" in
-      "$tok") stripped="" ;;
-      "$tok$nl"*) stripped="${stripped#"$tok$nl"}" ;;
-      *) printf 'unparsed\n'; stripped="$1" ;;
-    esac ;;
-  esac
-  # All views in one text: every rule is per line or "anywhere in the text",
-  # so one pass over it is the union of a pass per view.
-  views="$joined"
-  [ "$stripped" = "$joined" ] || views="$views$nl$stripped"
-  if flat="$(mk_careful_flat "$views")" && ! _mk_cf_empty "$views" "$flat"; then
-    [ "$flat" = "$views" ] || views="$views$nl$flat"
-  else
-    printf 'unparsed\n'
-    flat=""
-  fi
+  _mk_cf_views "$1" || printf 'unparsed\n'
+  joined="$_MK_CF_J"; stripped="$_MK_CF_S"; views="$_MK_CF_V"
   # The temp exemption, seen by _mk_cf_rm through dynamic scope; never set
   # anywhere else. Only the single-rm form (main session or subagent).
   if [ -n "${MK_TEMP_PROJECT_DIR:-}" ] && [ "$joined" = "$stripped" ] && mk_careful_single_rm "$1"; then
     _MK_CF_TEMP_OK=1
   fi
+  # The masked view (quoted text is data, see mk_careful_mask): only for a
+  # command that holds a quote or a heredoc, and only when it is built whole
+  # (mask, join, strip, flat). Only the recursive-delete rules read it (the
+  # second argument of mk_careful_builtin); SQL, git, kubectl, helm, docker
+  # and EF read the raw views as before. The state test, the project
+  # patterns, the temp exemption and the approval code stay on the raw text.
+  case "$1" in
+    *[\'\"]*|*'<<'*)
+      if m="$(mk_careful_mask "$1")" && [ -n "$m" ] && _mk_cf_views "$m"; then mviews="$_MK_CF_V"; fi ;;
+  esac
   _mk_cf_state "$joined"
   [ "$stripped" = "$joined" ] || _mk_cf_state "$stripped"
-  mk_careful_builtin "$views"
+  mk_careful_builtin "$views" "$mviews"
   mk_careful_project "$views"
 }
 

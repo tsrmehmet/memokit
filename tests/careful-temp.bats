@@ -336,17 +336,26 @@ C" ]
 continued-ok" ] || { echo "$output"; false; }
 }
 
-@test "temp rm (0.6.1): a subagent's chained scratchpad rm is denied with the single-call hint; other denials get none" {
+@test "temp rm (0.11.0): a subagent's chained scratchpad rm is denied with the mk-clean hint; other denials get none" {
   TT_AGENT=a1b2c3
   denied "rm -rf $TT_SP/rv10a && echo done"
-  reason | grep -qF 'rm -rf <'
+  reason | grep -qF 'mk-clean <'
   denied "S=$TT_SP/rv10a; rm -rf \$S"
-  reason | grep -qF 'rm -rf <'
+  reason | grep -qF 'mk-clean <'
   # a lone rm that still fails (not a direct child) and a chained rm elsewhere
   denied "rm -rf $TT_SP/real/Documents"
-  ! reason | grep -qF 'rm -rf <'
+  reason_has_no_hint
   denied "rm -rf $TROOT/outside && echo done"
-  ! reason | grep -qF 'rm -rf <'
+  reason_has_no_hint
+}
+# reason_has_no_hint -- the denial reason carries no scratch hint. Explicit
+# status check: a `! cmd | grep` pipeline does not fail a bats test.
+reason_has_no_hint() {
+  local r rc=0
+  r="$(reason)"
+  printf '%s' "$r" | grep -qF 'mk-clean <' && rc=1
+  printf '%s' "$r" | grep -qF 'rm -rf <' && rc=1
+  [ "$rc" -eq 0 ] || { echo "unexpected hint in: $r"; return 1; }
 }
 
 # --- moved from the removed compound-cleanup tests (0.10.0) --------------------
@@ -422,7 +431,7 @@ ldenied() {
   denied "ls && rm -rf $TT_SP/rv10a $TT_PROJ/$STALE"
   TT_AGENT=a1b2c3
   denied "cd $PROJ && rm -rf \"$TT_SP/rv10a\""
-  reason | grep -qF 'rm -rf <'
+  reason | grep -qF 'mk-clean <'
 }
 
 @test "main: variable, non-temp and wrapped rm targets still ask" {

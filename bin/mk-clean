@@ -1,0 +1,132 @@
+#!/bin/bash
+# mk-clean [--dry-run] [--] PATH... -- delete agent temp inside the current
+# session's scratchpad without an approval prompt. memokit plugin command
+# (the plugin's bin/ is on the Bash tool's PATH while the plugin is enabled).
+#
+# The session is CLAUDE_CODE_SESSION_ID (never the cwd: a subagent in a lane
+# worktree still has its parent's scratchpad). Temp root and project slug are
+# found by hooks/lib/temp.sh (mk_temp_init_sid), the same candidates as the
+# hooks. Per target, at delete time:
+#   - the PARENT is resolved with cd -P; its physical path must be the physical
+#     scratchpad or below it, so a symlinked parent that leads out is refused;
+#   - the name must not be empty, "." or ".."; the scratchpad itself and
+#     everything above it fail the parent test;
+#   - root, project, session and scratchpad must be real dirs, owned by us and
+#     not group/world-writable;
+#   - a symlink target is unlinked (a plain file removal), never followed;
+#   - anything else is removed recursively as <physical parent>/<name>: the
+#     parent is checked once, physically; rm walks that path again, so a
+#     same-user swap of a component in between stays possible (accepted).
+# A target of 1024 bytes or more is refused like a newline path (not echoed).
+# Exit 0: every target removed or absent. 1: some target refused (the others
+# are still removed). 2: usage error or no usable session scratchpad.
+# bash 3.2-safe; no jq.
+
+_mkc_self="${BASH_SOURCE[0]}"
+while [ -L "$_mkc_self" ]; do
+  _mkc_l="$(readlink "$_mkc_self")"
+  case "$_mkc_l" in /*) _mkc_self="$_mkc_l" ;; *) _mkc_self="${_mkc_self%/*}/$_mkc_l" ;; esac
+done
+_mkc_root="$(CDPATH='' cd -P -- "${_mkc_self%/*}/.." 2>/dev/null && pwd -P)" || {
+  echo "mk-clean: cannot locate the memokit plugin dir" >&2; exit 2; }
+# shellcheck source-path=SCRIPTDIR source=../hooks/lib/temp.sh
+. "$_mkc_root/hooks/lib/temp.sh" || { echo "mk-clean: cannot load hooks/lib/temp.sh" >&2; exit 2; }
+
+dry=0; _mkc_rest=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) dry=1; shift ;;
+    --) shift; _mkc_rest=1; break ;;
+    -*) echo "mk-clean: unknown option $1; usage: mk-clean [--dry-run] [--] PATH..." >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+# --dry-run anywhere before a "--" counts for every target (nothing is removed
+# before the whole list is read); "--" and everything after it stay paths.
+_mkc_args=()
+for _mkc_a in "$@"; do
+  if [ "$_mkc_rest" -eq 0 ] && [ "$_mkc_a" = "--dry-run" ]; then dry=1; continue; fi
+  [ "$_mkc_a" = "--" ] && _mkc_rest=1
+  _mkc_args[${#_mkc_args[@]}]="$_mkc_a"
+done
+if [ ${#_mkc_args[@]} -gt 0 ]; then set -- "${_mkc_args[@]}"; else set --; fi
+[ $# -gt 0 ] || { echo "mk-clean: no path given; usage: mk-clean [--dry-run] [--] PATH..." >&2; exit 2; }
+
+sid="${CLAUDE_CODE_SESSION_ID:-}"
+[ -n "$sid" ] || { echo "mk-clean: CLAUDE_CODE_SESSION_ID is not set; nothing removed" >&2; exit 2; }
+mk_temp_init_sid "$sid" || { echo "mk-clean: no scratchpad found for this session; nothing removed" >&2; exit 2; }
+sp="$MK_TEMP_SESSION_DIR/scratchpad"
+if [ -L "$MK_TEMP_PROJECT_DIR" ] || [ -L "$MK_TEMP_SESSION_DIR" ] || [ -L "$sp" ] || [ ! -d "$sp" ]; then
+  echo "mk-clean: this session's scratchpad is not a plain directory; nothing removed" >&2; exit 2
+fi
+for _mkc_d in "$MK_TEMP_ROOT_DIR" "$MK_TEMP_PROJECT_DIR" "$MK_TEMP_SESSION_DIR" "$sp"; do
+  _mk_temp_dir_ok "$_mkc_d" || { echo "mk-clean: $_mkc_d is not private to this user; nothing removed" >&2; exit 2; }
+done
+sp="$(CDPATH='' cd -P -- "$sp" 2>/dev/null && pwd -P)" || { echo "mk-clean: cannot enter the scratchpad; nothing removed" >&2; exit 2; }
+
+rc=0
+refuse() { echo "mk-clean: refused $1: $2" >&2; rc=1; }
+
+for t in "$@"; do
+  # A newline would be eaten by $(...) when the parent is resolved: refuse it
+  # first, and never echo it back.
+  case "$t" in
+    *$'\n'*) refuse "(a path with a newline in it)" "a newline in a path is not allowed; name the entry without it"; continue ;;
+  esac
+  # PATH_MAX is 1024 on macOS: a path this long cannot be resolved, so it would
+  # look absent. Refuse it (byte length: LC_ALL=C), never echo it back.
+  _mkc_len="$(LC_ALL=C; printf '%s' "$t" | wc -c)"
+  if [ "${_mkc_len//[!0-9]/}" -ge 1024 ]; then
+    refuse "(a path of 1024 bytes or more)" "paths this long are not supported; name a shorter entry"; continue
+  fi
+  p="$t"
+  # A trailing slash would make the removal follow a symlink: drop them.
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do p="${p%/}"; done
+  case "$p" in
+    '') refuse "(empty path)" "empty path"; continue ;;
+    /) refuse "$t" "not agent temp; leave it or ask the user"; continue ;;
+  esac
+  name="${p##*/}"
+  case "$name" in
+    ''|.|..) refuse "$t" "the name is empty, . or ..; name the entry itself"; continue ;;
+  esac
+  case "$p" in */*) par="${p%/*}"; [ -n "$par" ] || par=/ ;; *) par=. ;; esac
+  # A parent that does not exist means the target does not either: absent. One
+  # that exists but cannot be entered is refused, never taken for absent.
+  case "$par" in -*) par="./$par" ;; esac
+  # The sentinel keeps a trailing newline of the path out of $(...)'s reach.
+  phys="$(CDPATH='' cd -P -- "$par" 2>/dev/null && pwd -P && printf x)" || {
+    if [ -e "$par" ] || [ -L "$par" ]; then refuse "$t" "cannot resolve its parent; name an entry inside the scratchpad"; fi
+    continue
+  }
+  phys="${phys%x}"; phys="${phys%$'\n'}"
+  case "$phys/" in
+    "$sp"/*) ;;
+    "$MK_TEMP_PROJECT_DIR"/*)
+      rest="${phys#"$MK_TEMP_PROJECT_DIR"/}"
+      other="${rest%%/*}"
+      if [ "$phys" = "$MK_TEMP_PROJECT_DIR" ]; then other="$name"; fi
+      if [ "$other" = "$sid" ]; then
+        refuse "$t" "inside this session but outside its scratchpad; only scratchpad entries can be removed"
+      else
+        refuse "$t" "belongs to session $other; session start removes it once stale, do not retry and do not ask the user"
+      fi
+      continue ;;
+    *) refuse "$t" "not agent temp; leave it or ask the user"; continue ;;
+  esac
+  full="$phys/$name"
+  # The resolved path counts too: a short argument can resolve (cwd, symlinked
+  # parent) to a path that cannot be tested and would look absent.
+  _mkc_len="$(LC_ALL=C; printf '%s' "$full" | wc -c)"
+  if [ "${_mkc_len//[!0-9]/}" -ge 1024 ]; then
+    refuse "(a path of 1024 bytes or more)" "paths this long are not supported; name a shorter entry"; continue
+  fi
+  if [ ! -e "$full" ] && [ ! -L "$full" ]; then continue; fi
+  if [ "$dry" -eq 1 ]; then echo "would remove $full"; continue; fi
+  if [ -L "$full" ]; then
+    rm -f -- "$full" || refuse "$t" "could not remove the link"
+  else
+    rm -rf -- "$full" || refuse "$t" "could not remove it"
+  fi
+done
+exit "$rc"

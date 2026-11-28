@@ -151,7 +151,7 @@ _mk_temp_norm() {
 _mk_temp_san() { printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9-' '-'; }
 
 mk_temp_init() {
-  local p="${1:-}" vals tp sid tdir par slug uid cand root
+  local p="${1:-}" vals tp sid tdir par slug
   MK_TEMP_UID=""; MK_TEMP_ROOT_DIR=""; MK_TEMP_ROOT_LOGICAL=""; MK_TEMP_SLUG=""
   MK_TEMP_PROJECT_DIR=""; MK_TEMP_SESSION_ID=""; MK_TEMP_SESSION_DIR=""
   MK_TEMP_TRANSCRIPT_DIR=""
@@ -178,6 +178,28 @@ mk_temp_init() {
   slug="$(_mk_temp_san "${tdir##*/}")"
   sid="$(_mk_temp_san "$sid")"
   [ -n "$slug" ] && [ -n "$sid" ] || return 1
+  _mk_temp_bind "$slug" "$sid" "$tdir"
+}
+
+# mk_temp_init_sid SID -- like mk_temp_init, for a caller that has only the
+# session id (bin/mk-clean: CLAUDE_CODE_SESSION_ID, no payload). The slug dir
+# is the one <root>/<slug>/SID; none, or more than one, fails. The transcript
+# dir stays unknown (MK_TEMP_TRANSCRIPT_DIR empty).
+mk_temp_init_sid() {
+  local sid
+  MK_TEMP_UID=""; MK_TEMP_ROOT_DIR=""; MK_TEMP_ROOT_LOGICAL=""; MK_TEMP_SLUG=""
+  MK_TEMP_PROJECT_DIR=""; MK_TEMP_SESSION_ID=""; MK_TEMP_SESSION_DIR=""
+  MK_TEMP_TRANSCRIPT_DIR=""
+  sid="$(_mk_temp_san "${1:-}")"
+  [ -n "${1:-}" ] && [ -n "$sid" ] || return 1
+  _mk_temp_bind "" "$sid" ""
+}
+
+# _mk_temp_bind SLUG SID TDIR -- walk the temp-root candidates and set the
+# MK_TEMP_* variables on the first usable root. SLUG empty: the slug is the one
+# dir <root>/*/SID (exactly one, a real dir, else fail).
+_mk_temp_bind() {
+  local slug="$1" sid="$2" tdir="$3" uid cand root found e n
   uid="$(id -u 2>/dev/null)"
   case "$uid" in ''|*[!0-9]*) return 1 ;; esac
   for cand in "${MEMOKIT_TEMP_ROOT:-}" "${CLAUDE_CODE_TMPDIR:+$CLAUDE_CODE_TMPDIR/claude-$uid}" \
@@ -186,15 +208,25 @@ mk_temp_init() {
     root="$(CDPATH='' cd -P -- "$cand" 2>/dev/null && pwd -P)" || continue
     if [ -z "$root" ] || [ "$root" = "/" ]; then continue; fi
     _mk_temp_dir_ok "$root" || continue
-    if [ ! -d "$root/$slug" ] || [ -L "$root/$slug" ]; then continue; fi
-    _mk_temp_dir_ok "$root/$slug" || continue
+    found="$slug"
+    if [ -z "$found" ]; then
+      n=0
+      for e in "$root"/*/"$sid"; do
+        [ -e "$e" ] || [ -L "$e" ] || continue
+        n=$((n + 1)); found="${e%/*}"; found="${found##*/}"
+      done
+      [ "$n" -eq 1 ] || continue
+    fi
+    if [ ! -d "$root/$found" ] || [ -L "$root/$found" ]; then continue; fi
+    _mk_temp_dir_ok "$root/$found" || continue
+    if [ -z "$slug" ] && { [ -L "$root/$found/$sid" ] || [ ! -d "$root/$found/$sid" ]; }; then continue; fi
     MK_TEMP_UID="$uid"
     MK_TEMP_ROOT_DIR="$root"
     MK_TEMP_ROOT_LOGICAL="$(_mk_temp_norm "$cand")"
-    MK_TEMP_SLUG="$slug"
-    MK_TEMP_PROJECT_DIR="$root/$slug"
+    MK_TEMP_SLUG="$found"
+    MK_TEMP_PROJECT_DIR="$root/$found"
     MK_TEMP_SESSION_ID="$sid"
-    MK_TEMP_SESSION_DIR="$root/$slug/$sid"
+    MK_TEMP_SESSION_DIR="$root/$found/$sid"
     MK_TEMP_TRANSCRIPT_DIR="$tdir"
     return 0
   done

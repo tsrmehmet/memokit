@@ -616,3 +616,72 @@ sp_old() { touch -t "$(date -v-"$2"d +%Y%m%d%H%M 2>/dev/null || date -d "$2 days
   run bash -c 'cd "$1" && "$2" -c ". \"\$0/lib/common.sh\"; . \"\$0/lib/temp.sh\"; mk_state_prune -x" "$3"' _ "$SPD" "$MK_BASH" "$HOOKS"
   [ "$output" = "1" ]; [ ! -e "$SPD/-x/memokit-5-x" ]
 }
+
+# --- mk_temp_init_sid (0.11.0): the session dir found by id alone ---------------
+# tls SNIPPET -- run SNIPPET after sourcing common.sh + temp.sh (no payload).
+tls() { "$MK_BASH" -c ". \"\$0/lib/common.sh\"; . \"\$0/lib/temp.sh\"
+    $1" "$HOOKS"; }
+# sid_rc SID -- prints "rc=<mk_temp_init_sid's status>" (a missing function is 127).
+sid_rc() { tls "mk_temp_init_sid '$1'; echo rc=\$?"; }
+
+@test "init_sid finds the session dir by id alone and sets the same variables" {
+  mk_temp_tree
+  run tls "mk_temp_init_sid '$TT_SID' || { echo INIT_FAIL; exit 9; }
+    printf '%s\n' \"\$MK_TEMP_UID\" \"\$MK_TEMP_ROOT_DIR\" \"\$MK_TEMP_SLUG\" \"\$MK_TEMP_PROJECT_DIR\" \"\$MK_TEMP_SESSION_ID\" \"\$MK_TEMP_SESSION_DIR\""
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "$TT_UID" ]
+  [ "${lines[1]}" = "$TT_ROOT" ]
+  [ "${lines[2]}" = "$TT_SLUG" ]
+  [ "${lines[3]}" = "$TT_PROJ" ]
+  [ "${lines[4]}" = "$TT_SID" ]
+  [ "${lines[5]}" = "$TT_SESS" ]
+}
+
+@test "init_sid fails (status 1, variables empty) when no slug dir holds the id, or the id is empty" {
+  mk_temp_tree
+  run sid_rc 'ffffffff-2222-3333-4444-555555555555'
+  [ "$output" = "rc=1" ]
+  run sid_rc ''
+  [ "$output" = "rc=1" ]
+  run tls "mk_temp_init_sid 'ffffffff-2222-3333-4444-555555555555'; printf '%s' \"\$MK_TEMP_SESSION_DIR\$MK_TEMP_ROOT_DIR\""
+  [ -z "$output" ]
+}
+
+@test "init_sid fails when two slug dirs hold the same id" {
+  mk_temp_tree
+  mkdir -p "$TT_ROOT/-other-proj/$TT_SID/scratchpad"
+  chmod 700 "$TT_ROOT/-other-proj"
+  run sid_rc "$TT_SID"
+  [ "$output" = "rc=1" ]
+}
+
+@test "init_sid refuses an id that exists only behind a symlinked slug dir" {
+  mk_temp_tree
+  mkdir -p "$TROOT/elsewhere/$TT_SID"
+  mv "$TT_PROJ" "$TROOT/moved-proj"
+  ln -s "$TROOT/elsewhere" "$TT_ROOT/-linked-slug"
+  run sid_rc "$TT_SID"
+  [ "$output" = "rc=1" ]
+}
+
+@test "init_sid sanitises the id like init (a path-ish id never matches)" {
+  mk_temp_tree
+  run sid_rc "../$TT_SID"
+  [ "$output" = "rc=1" ]
+}
+
+@test "init_sid refuses a session dir that is a symlink to a real dir" {
+  mk_temp_tree
+  mv "$TT_SESS" "$TROOT/real-sess"
+  ln -s "$TROOT/real-sess" "$TT_SESS"
+  run sid_rc "$TT_SID"
+  [ "$output" = "rc=1" ]
+}
+
+@test "init_sid sanitises a path-ish id that would otherwise resolve to the real session dir" {
+  mk_temp_tree
+  run sid_rc "../$TT_SLUG/$TT_SID"
+  [ "$output" = "rc=1" ]
+  run sid_rc "$TT_SLUG/$TT_SID"
+  [ "$output" = "rc=1" ]
+}

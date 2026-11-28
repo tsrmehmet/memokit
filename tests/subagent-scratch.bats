@@ -27,6 +27,8 @@ sp_payload() { # $1 stop_hook_active (optional)
   mk_blob "$TT_SP/big/f" 2048; mk_blob "$TT_SP/small/f" 100
   run_hook check-subagent-scratch.sh "$(sp_payload)"
   [ "$status" -eq 2 ]
+  # 0.11.0 I3: the list prescribes mk-clean first, the lone literal rm stays as the fallback
+  printf '%s' "$output" | grep -q "mk-clean <path>"
   printf '%s' "$output" | grep -q "rm -rf"
   b="$(printf '%s\n' "$output" | grep -n "scratchpad/big" | head -1 | cut -d: -f1)"
   s="$(printf '%s\n' "$output" | grep -n "scratchpad/small" | head -1 | cut -d: -f1)"

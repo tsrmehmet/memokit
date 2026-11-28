@@ -28,13 +28,19 @@ keys() { grep -o '^MK_T_[A-Z0-9_]*' "$HOOKS/messages/$1.sh" | sort; }
   local files=("$HOOKS"/*.sh)
   shopt -u nullglob
   output=""
+  # Under a C/POSIX locale GNU grep reads the bracket set as bytes (byte A7 of
+  # a Turkish letter matches the section sign), so the grep needs a UTF-8
+  # locale. Fail, never skip, when the machine has none.
+  local loc
+  loc="$(locale -a 2>/dev/null | grep -iE '^(C|en_US)\.utf-?8$' | head -n 1)"
+  [ -n "$loc" ] || { echo "no UTF-8 locale (C.UTF-8 or en_US.UTF-8) in 'locale -a'"; false; }
   if [ "${#files[@]}" -gt 0 ]; then
     # -Hn (not -n): grep only prints a "file:" prefix when given multiple
     # files. With exactly one hooks/*.sh file, plain -n would omit the
     # filename and the "file:line:" exclusion regex below would never
     # match, silently breaking the comment exclusion. -H forces the prefix
     # regardless of file count.
-    run bash -c "grep -Hn '[çğıöşüÇĞİÖŞÜ]' \"\$@\" | grep -v '^[^:]*:[0-9]*:[[:space:]]*#' | grep -v \"matches '\"" _ "${files[@]}"
+    run env LC_ALL="$loc" bash -c "grep -Hn '[çğıöşüÇĞİÖŞÜ]' \"\$@\" | grep -v '^[^:]*:[0-9]*:[[:space:]]*#' | grep -v \"matches '\"" _ "${files[@]}"
   fi
   [ -z "$output" ]
 }

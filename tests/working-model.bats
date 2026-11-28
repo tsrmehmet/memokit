@@ -4,7 +4,16 @@ load helpers
   for s in '## §1' '## §2' '## §3' '## §4' '## §5' '## §6' '## §7'; do grep -q "^$s" "$MK_REPO/WORKING-MODEL.md"; done
 }
 @test "session start injects the working model" {
-  mk_project; run_hook session-start.sh '{}'; ctx | grep -q 'Measure, don'"'"'t assume'
+  mk_project
+  run_hook session-start.sh '{}'
+  if ctx | grep -q 'Measure, don'"'"'t assume'; then echo "WM still in session-start.sh"; false; fi
+  run "$MK_BASH" -c 'printf "%s" "{}" | "$0" "$1" "$2"' "$MK_BASH" "$HOOKS/session-start-wm.sh" 1
+  ctx | grep -q '^\[memokit WORKING-MODEL 1/2\]'
+  ctx | grep -q 'Measure, don'"'"'t assume'
+  run "$MK_BASH" -c 'printf "%s" "{}" | "$0" "$1" "$2"' "$MK_BASH" "$HOOKS/session-start-wm.sh" 2
+  ctx | grep -q '^\[memokit WORKING-MODEL 2/2\]'
+  ctx | grep -q '^## §7 '
+  if ctx | grep -q 'Measure, don'"'"'t assume'; then echo "rule text in part 2"; false; fi
 }
 @test "hook messages only cite existing sections" {
   for n in $(grep -oh 'WORKING-MODEL.md §[0-9]' "$HOOKS"/messages/*.sh | sort -u | sed 's/.*§//'); do
@@ -24,6 +33,11 @@ load helpers
 @test "§7 exists and the rule block cites it in both languages" {
   grep -q '^## §7' "$MK_REPO/WORKING-MODEL.md"
   for l in en tr; do grep '^MK_T_IR_RULES_BASE=' "$HOOKS/messages/$l.sh" | grep -qF 'WORKING-MODEL.md §7' || { echo "$l"; false; }; done
+}
+@test "0.11.0: §7 starts session-outliving processes detached, never run_in_background" {
+  l="$(grep -F 'meant to outlive the session' "$MK_REPO/WORKING-MODEL.md")"
+  [ -n "$l" ]
+  for w in 'nohup <cmd> > <log> 2>&1 &' 'adb devices' 'xcrun simctl list devices booted' 'never `run_in_background`' 'The handoff leaves it alone'; do printf '%s' "$l" | grep -qF -- "$w" || { echo "$w"; false; }; done
 }
 @test "§8 and §9 exist and the rule block cites §9 in both languages" {
   grep -q '^## §8 Design quality' "$MK_REPO/WORKING-MODEL.md"
@@ -85,7 +99,7 @@ load helpers
 }
 @test "0.9.2: §2 carries the push-on-wait rule" {
   sec="$(sed -n '/^## §2/,/^## §3/p' "$MK_REPO/WORKING-MODEL.md")"
-  for s in 'Push on wait' '`PushNotification`' 'status: "proactive"' 'under 200 characters' 'no retry, no mention to the user' 'before its final text' 'skip silently'; do
+  for s in 'Push on wait' '`PushNotification`' 'status: "proactive"' 'under 200 characters' 'no retry, no mention to the user' 'before its final text' 'write the line `PushNotification unavailable`' 'A Stop check enforces it'; do
     printf '%s' "$sec" | grep -qF -- "$s" || { echo "missing: $s"; false; }
   done
 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 load helpers
 
-@test "hooks.json wires the 15 hook entries with legacy timeouts" {
-  run jq -r '[.hooks | to_entries[] | .key as $e | .value[] | .matcher as $m | .hooks[] | "\($e)|\($m // "")|\(.command | sub(".*/hooks/"; "") | sub("\"$"; ""))|\(.timeout)"] | sort | .[]' "$HOOKS/hooks.json"
+@test "hooks.json wires the 18 hook entries with legacy timeouts" {
+  run jq -r '[.hooks | to_entries[] | .key as $e | .value[] | .matcher as $m | .hooks[] | "\($e)|\($m // "")|\(.command | sub(".*/hooks/"; "") | gsub("\""; ""))|\(.timeout)"] | sort | .[]' "$HOOKS/hooks.json"
   [ "$output" = "$(printf '%s\n' \
     'PreCompact||precompact-handoff.sh|5' \
     'PostToolUse|Bash|check-disk.sh|5' \
@@ -12,10 +12,13 @@ load helpers
     'PreToolUse|Bash|check-disk.sh|5' \
     'PreToolUse|Read|convert-read.sh|60' \
     'PreToolUse|Edit|Write|MultiEdit|NotebookEdit|Bash|guard-edit.sh|5' \
+    'SessionStart|startup|resume|clear|compact|session-start-wm.sh 1|15' \
+    'SessionStart|startup|resume|clear|compact|session-start-wm.sh 2|15' \
     'SessionStart|startup|resume|clear|compact|session-start.sh|15' \
     'Stop||check-context-budget.sh|8' \
     'Stop||check-disk.sh|10' \
     'Stop||check-handoff-close.sh|8' \
+    'Stop||check-push-wait.sh|8' \
     'Stop||check-state-stale.sh|8' \
     'SubagentStop||check-subagent-background.sh|5' \
     'SubagentStop||check-subagent-scratch.sh|10' \
@@ -39,14 +42,14 @@ load helpers
 }
 
 @test "every wired script exists and is executable" {
-  for s in $(jq -r '.. | .command? // empty' "$HOOKS/hooks.json" | sed 's#.*/hooks/##; s#"$##'); do
+  for s in $(jq -r '.. | .command? // empty' "$HOOKS/hooks.json" | sed 's#.*/hooks/##; s#"##g; s# .*##'); do
     [ -x "$HOOKS/$s" ] || { echo "not executable: $s"; false; }
   done
 }
 
 @test "all hooks silent without config (except session-start hint)" {
   mk_project none; mkdir -p "$PROJ/.claude/hooks"   # legacy project shape
-  for h in guard-edit.sh guard-subagent-authority.sh guard-destructive.sh inject-rules.sh session-start.sh check-state-stale.sh check-handoff-close.sh check-context-budget.sh check-subagent-background.sh check-subagent-scratch.sh precompact-handoff.sh check-disk.sh convert-read.sh; do
+  for h in guard-edit.sh guard-subagent-authority.sh guard-destructive.sh inject-rules.sh session-start.sh check-state-stale.sh check-handoff-close.sh check-push-wait.sh check-context-budget.sh check-subagent-background.sh check-subagent-scratch.sh precompact-handoff.sh check-disk.sh convert-read.sh; do
     run_hook "$h" "$(write_payload "$PROJ/src/A.cs" a1)"
     [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "not silent: $h"; false; }
   done
@@ -57,7 +60,7 @@ load helpers
   export CLAUDE_PROJECT_DIR="$PROJ/src"
   p="$(jq -nc --arg f "$PROJ/src/A.cs" --arg cwd "$PROJ/src" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"},agent_id:"a1",cwd:$cwd}')"
   errf="$(mktemp "${MK_FIXTMP}/mkerr.XXXXXX")"
-  for h in guard-edit.sh guard-subagent-authority.sh guard-destructive.sh inject-rules.sh session-start.sh check-state-stale.sh check-handoff-close.sh check-context-budget.sh check-subagent-background.sh check-subagent-scratch.sh precompact-handoff.sh check-disk.sh convert-read.sh; do
+  for h in guard-edit.sh guard-subagent-authority.sh guard-destructive.sh inject-rules.sh session-start.sh check-state-stale.sh check-handoff-close.sh check-push-wait.sh check-context-budget.sh check-subagent-background.sh check-subagent-scratch.sh precompact-handoff.sh check-disk.sh convert-read.sh; do
     rc=0
     out="$(printf '%s' "$p" | "$MK_BASH" "$HOOKS/$h" 2>"$errf")" || rc=$?
     [ "$rc" -eq 0 ] || { echo "rc=$rc: $h"; false; }

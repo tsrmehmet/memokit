@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # SessionStart hook: inject docs/STATE.md, a knowledge-health summary, the
-# tracked-docs list, standing notes, missing-file/unknown-key warnings, an
-# optional WORKING-MODEL.md overlay and an optional settings risk scan.
+# tracked-docs list, standing notes, missing-file/unknown-key warnings and an
+# optional settings risk scan. WORKING-MODEL.md is not injected here: it would
+# push this output over the 10,000-character hook limit, so
+# session-start-wm.sh injects it in two parts of its own.
 #
 # This hook deviates from the canonical non-guard preamble (see
 # hooks/lib/README.md): every other hook gates on `mk_active` and exits 0
@@ -12,7 +14,7 @@
 # session, without memokit ever running its own setup unprompted.
 #
 # MUST NEVER BLOCK THE SESSION: every branch below ends in `exit 0`. A
-# missing health script, an invalid config, a missing WORKING-MODEL.md or a
+# missing health script, an invalid config or a
 # jq failure all degrade to a smaller (or absent) additionalContext, never
 # to a nonzero exit or a hung hook.
 set -u
@@ -425,15 +427,7 @@ EOF3
   esac
 fi
 
-# WORKING-MODEL.md is a plugin-shipped doc (sibling of hooks/, i.e.
-# $MK_HOOKS_DIR/..), not a project file -- it does not exist yet (see Task
-# 14), so this must tolerate its absence forever, not just until it ships.
-WM=""
-if [ -f "$MK_HOOKS_DIR/../WORKING-MODEL.md" ]; then
-  WM="[memokit WORKING-MODEL]${nl}${nl}$(cat "$MK_HOOKS_DIR/../WORKING-MODEL.md")"
-fi
-
 # RISK was already computed above (before the invalid-config branch), since
 # it does not depend on config validity.
-ctx="$(mk_msg SS_HEADER "$MK_NAME")${nl}${nl}${STATE}${nl}${nl}[knowledge-health] ${HEALTH}${nl}${nl}${DOCS}${NOTES}${MISSING_TXT}${WARN_TXT}${LEFT_TXT}${WT_AUTO_TXT}${WT_TXT}${RISK:+${nl}${RISK}}${WM:+${nl}${nl}${WM}}"
+ctx="$(mk_msg SS_HEADER "$MK_NAME")${nl}${nl}${STATE}${nl}${nl}[knowledge-health] ${HEALTH}${nl}${nl}${DOCS}${NOTES}${MISSING_TXT}${WARN_TXT}${LEFT_TXT}${WT_AUTO_TXT}${WT_TXT}${RISK:+${nl}${RISK}}"
 emit_ctx "$ctx"
