@@ -2,6 +2,20 @@
 
 Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.11.1 — 2026-11-28
+
+Three small init and discover fixes, plus a test-hygiene change.
+
+### Init
+- The code-graph question now counts tracked and untracked-not-ignored files, so a fresh `git init` with existing code no longer counts 0.
+- The unfilled-template check for `CLAUDE.md` / `AGENTS.md` treats a bare CR (old Mac line endings) as a line break, so real content after a leading `#` no longer passes for a template; a heading or quote indented with a tab or 4 or more spaces now counts as content (up to 3 spaces is still a heading), and a stray non-UTF-8 byte no longer makes the check judge only part of the file.
+
+### Discover
+- The config close-out says what to do when jq fails or names a bad key (show jq's output, do not write), copies the validated temp file over `.claude/memokit.json` instead of a re-typed copy, and deletes the temp file in both cases.
+
+### Tests
+- 89 mid-test `[[ … ]]` / `! …` asserts in 10 bats files are now enforced under bash 3.2 with `|| false`, and a repo-hygiene lint lists any remaining one.
+
 ## 0.11.0 — 2026-11-28
 
 Agents clean up their own temp without an approval prompt, a handoff no longer leaves the session's own long-running shells behind, quoted text stops tripping the recursive-delete rule for text tools, and a turn that ends waiting for you pushes a notification.

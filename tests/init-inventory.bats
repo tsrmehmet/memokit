@@ -386,6 +386,47 @@ src() { printf '%s' "$output" | jq -e --arg p "$1" ".sources[] | select(.path ==
   src CLAUDE.md '.template == true'
 }
 
+@test "0.11.1 inventory: a CR-only file with a placeholder and a content line is not a template" {
+  mk_project none
+  put CLAUDE.md $'# {{NAME}}\r\rReal rule: always run the tests.\r'
+  inv
+  src CLAUDE.md '.template == false'
+}
+
+@test "0.11.1 inventory: a CR-only pure template is a template" {
+  mk_project none
+  put CLAUDE.md $'> note\r\r# {{NAME}}\r\r## Stack\r'
+  inv
+  src CLAUDE.md '.template == true'
+}
+
+@test "0.11.1 inventory: a 4-space indented # line is content, 3 spaces is still a heading" {
+  mk_project none
+  put CLAUDE.md $'# {{NAME}}\n\n    # code block\n'
+  put AGENTS.md $'# {{NAME}}\n\n   ## Stack\n   > quote\n'
+  inv
+  src CLAUDE.md '.template == false'
+  src AGENTS.md '.template == true'
+}
+
+@test "0.11.1 inventory: a stray non-UTF-8 byte does not hide content from the template check (UTF-8 locale)" {
+  mk_project none
+  put CLAUDE.md $'# {{NAME}} \227\n\nReal rule: always run the tests.\n'
+  # stderr dropped: the frontmatter awk complains about the stray byte (pre-existing, harmless)
+  run "$MK_BASH" -c 'LC_ALL=en_US.UTF-8 "$1" "$2" inventory "$3" 2>/dev/null' _ "$MK_BASH" "$MK_REPO/skills/init/scripts/memokit-init.sh" "$PROJ"
+  [ "$status" -eq 0 ]
+  src CLAUDE.md '.template == false'
+}
+
+@test "0.11.1 inventory: a pure template with a stray non-UTF-8 byte is still a template" {
+  mk_project none
+  put CLAUDE.md $'# {{NAME}} \227\n'
+  # stderr dropped: the frontmatter awk complains about the stray byte (pre-existing, harmless)
+  run "$MK_BASH" -c 'LC_ALL=en_US.UTF-8 "$1" "$2" inventory "$3" 2>/dev/null' _ "$MK_BASH" "$MK_REPO/skills/init/scripts/memokit-init.sh" "$PROJ"
+  [ "$status" -eq 0 ]
+  src CLAUDE.md '.template == true'
+}
+
 @test "0.9.1 inventory: a memory symlink to a file is read through; a broken link is skipped" {
   mk_project none
   MEM="$PROJ/../mem dir $RANDOM"

@@ -50,12 +50,12 @@ load helpers
   printf '%s' "$sec" | grep -qF "Claude Code's sandbox"
   printf '%s' "$sec" | grep -qF '**Subdirectory launch.**'
 }
-@test "changelog: 0.11.0 entry matches plugin.json version" {
+@test "changelog: 0.11.1 entry matches plugin.json version" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.11.0" ]
+  [ "$v" = "0.11.1" ]
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
-  sec="$(awk '/^## 0\.11\.0/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
-  for w in '### Kept' '### Known residuals'; do
+  sec="$(awk '/^## 0\.11\.1/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  for w in '### Init' '### Discover' '### Tests'; do
     printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
   done
 }
@@ -174,4 +174,35 @@ load helpers
   cd "$MK_REPO"
   run awk -f tests/lint-pipe-writers.awk hooks/*.sh hooks/lib/*.sh skills/*/scripts/*.sh
   [ -z "$output" ] || { echo "$output"; false; }
+}
+# macOS bash 3.2 does not stop on a failing `[[ ... ]]` that is not the last
+# command of a function, and a negated `! cmd` never stops any bash: such a
+# line in the middle of a test stays green when it should be red. Every one
+# carries `|| false` (or sits last in its test).
+# Not modelled: `||`/`&&` inside quoted strings, inline `do ...; done` and
+# `{ ...; }` forms, backslash continuations, and `[[ a ]]; cmd` where a
+# trailing `|| false` would only cover `cmd`.
+@test "repo-hygiene: no bare [[ ]] or ! assert sits in the middle of a bats test" {
+  cd "$MK_REPO"
+  run awk '
+    function bare(l) {
+      if (l ~ /\|\|/ || l ~ /\\[ \t]*$/) return 0
+      if (l ~ /(^[ \t]+|;[ \t]*)(\[\[|!) /) {
+        if (l ~ /&&/ && l !~ /&&[ \t]+(\[\[|!)[ \t]/) return 0
+        return 1
+      }
+      return 0
+    }
+    FNR == 1 { intest = 0; pend = "" }
+    /^@test / { intest = 1; pend = ""; next }
+    intest && /^}/ { intest = 0; pend = ""; next }
+    !intest { next }
+    /^[ \t]*$/ || /^[ \t]*#/ { next }
+    {
+      if (pend != "") print pend
+      pend = ""
+      if (bare($0)) pend = FILENAME ":" FNR ": " $0
+    }
+  ' tests/*.bats
+  [ -z "$output" ] || { echo "bare assert mid-test (append || false):"; echo "$output"; false; }
 }

@@ -27,8 +27,8 @@ setup() {
   run /bin/bash "$MK_REPO/tools/tier2-container.sh" "$T/src/.git" "$SHA1" suite
   [ "$status" -eq 1 ]
   [ "${lines[0]}" = "HEAD $SHA1 user $(id -un)" ]
-  [[ "$output" == *"1..1"* ]]
-  [[ "$output" == *"ok 1 a"* ]]
+  [[ "$output" == *"1..1"* ]] || false
+  [[ "$output" == *"ok 1 a"* ]] || false
   [ "$(git config --file "$HOME/.gitconfig" user.name)" = "ci" ]
   [ "$(git config --file "$HOME/.gitconfig" user.email)" = "ci@example.invalid" ]
   [ "$(git config --file "$HOME/.gitconfig" safe.directory)" = "*" ]
@@ -48,7 +48,7 @@ setup() {
 @test "container shellcheck mode runs the CI line" {
   run /bin/bash "$MK_REPO/tools/tier2-container.sh" "$T/src/.git" "$SHA1" shellcheck
   [ "$status" -eq 0 ]
-  [[ "$output" == *"shellcheck exit 0"* ]]
+  [[ "$output" == *"shellcheck exit 0"* ]] || false
   [ "$(cat "$T/sc.log")" = "-x a.sh b.sh" ]
 }
 
@@ -57,14 +57,14 @@ setup() {
   git -C "$T/src" -c user.name=t -c user.email=t@example.invalid commit -q -am none
   run /bin/bash "$MK_REPO/tools/tier2-container.sh" "$T/src/.git" "$(git -C "$T/src" rev-parse HEAD)" shellcheck
   [ "$status" -eq 3 ]
-  [[ "$output" == *"file set not found"* ]]
+  [[ "$output" == *"file set not found"* ]] || false
   printf '    run: shellcheck -x a.sh\n    run: shellcheck -x b.sh\n' > "$T/src/.github/workflows/ci.yml"
   git -C "$T/src" -c user.name=t -c user.email=t@example.invalid commit -q -am two
   export HOME="$T/home2"
   mkdir -p "$HOME"
   run /bin/bash "$MK_REPO/tools/tier2-container.sh" "$T/src/.git" "$(git -C "$T/src" rev-parse HEAD)" shellcheck
   [ "$status" -eq 3 ]
-  [[ "$output" == *"file set not found"* ]]
+  [[ "$output" == *"file set not found"* ]] || false
   git -C "$T/src" -c user.name=t -c user.email=t@example.invalid rm -q .github/workflows/ci.yml
   git -C "$T/src" -c user.name=t -c user.email=t@example.invalid commit -q -m three
   export HOME="$T/home3"
@@ -187,14 +187,14 @@ t2() {
   t2_setup
   run t2 /bin/bash tools/tier2.sh --out "$T/out"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"gate 1a start"* ]]
-  [[ "$output" == *"gate 3 green"* ]]
+  [[ "$output" == *"gate 1a start"* ]] || false
+  [[ "$output" == *"gate 3 green"* ]] || false
   table=$(printf '%s\n' "$output" | sed -n '/^gate | ok/,$p')
   [ "$(printf '%s\n' "$table" | sed -n 1p)" = "gate | ok | not ok | skip | time | log" ]
   [ "$(printf '%s\n' "$table" | sed -n '2,6p' | cut -d' ' -f1 | tr '\n' ' ')" = "1a 1b 2a 2b 3 " ]
   [ "$(printf '%s\n' "$table" | sed -n '$p')" = "result: green" ]
-  [[ "$(printf '%s\n' "$table" | sed -n 2p)" == "1a | 2 | 0 | 1 | "* ]]
-  [[ "$(printf '%s\n' "$table" | sed -n 6p)" == "3 | - | - | - | "* ]]
+  [[ "$(printf '%s\n' "$table" | sed -n 2p)" == "1a | 2 | 0 | 1 | "* ]] || false
+  [[ "$(printf '%s\n' "$table" | sed -n 6p)" == "3 | - | - | - | "* ]] || false
   [ "$(cat "$T/out/summary.txt")" = "$table" ]
   [ -f "$T/out/1a.log" ]
   grep -qx 'bats tests/' "$STUB_CALLS"
@@ -205,8 +205,8 @@ t2() {
   export STUB_FAIL_RUN="mk-ci:24.04 /bin/bash /tier2-container.sh /src.git $(git -C "$R" rev-parse HEAD) suite"
   run t2 /bin/bash tools/tier2.sh --out "$T/out" --gates 2a,2b,3
   [ "$status" -eq 1 ]
-  [[ "$output" == *"gate 2a red"* ]]
-  [[ "$output" == *"result: red (2a)"* ]]
+  [[ "$output" == *"gate 2a red"* ]] || false
+  [[ "$output" == *"result: red (2a)"* ]] || false
   grep -q 'mk-ci:26.04 .* suite' "$STUB_CALLS"
   grep -q 'mk-ci:24.04 .* shellcheck' "$STUB_CALLS"
 }
@@ -216,7 +216,7 @@ t2() {
   export STUB_TAP=$'1..3\nok 1 a\nok 2 b'
   run t2 /bin/bash tools/tier2.sh --out "$T/out" --gates 2b
   [ "$status" -eq 1 ]
-  [[ "$output" == *"result: red (2b)"* ]]
+  [[ "$output" == *"result: red (2b)"* ]] || false
   export STUB_TAP=$'ok 1 a'
   run t2 /bin/bash tools/tier2.sh --out "$T/out" --gates 2b
   [ "$status" -eq 1 ]
@@ -247,12 +247,12 @@ t2() {
   export STUB_NOIMG="mk-ci:26.04"
   run t2 /bin/bash tools/tier2.sh --out "$T/out" --gates 2a,2b
   [ "$status" -eq 0 ]
-  [[ "$output" == *"building mk-ci:26.04"* ]]
+  [[ "$output" == *"building mk-ci:26.04"* ]] || false
   [ "$(grep -c '^docker build ' "$STUB_CALLS")" -eq 1 ]
   line=$(grep '^docker build ' "$STUB_CALLS")
-  [[ "$line" == *"--build-arg BASE=ubuntu:26.04"* ]]
+  [[ "$line" == *"--build-arg BASE=ubuntu:26.04"* ]] || false
   lacks "$line" ZSH
-  [[ "$line" == *"-t mk-ci:26.04 "* ]]
+  [[ "$line" == *"-t mk-ci:26.04 "* ]] || false
   [[ "$line" == *"/tools/Dockerfile.mk-ci"* ]]
 }
 
@@ -273,8 +273,8 @@ t2() {
   run t2 /bin/bash tools/tier2.sh --out "$T/out" --gates 3,2b
   [ "$status" -eq 0 ]
   [ "$(grep -c '^docker run' "$STUB_CALLS")" -eq 2 ]
-  [[ "$(grep '^docker run' "$STUB_CALLS" | sed -n 1p)" == *"mk-ci:26.04 "* ]]
-  [[ "$(grep '^docker run' "$STUB_CALLS" | sed -n 2p)" == *"mk-ci:24.04 "* ]]
+  [[ "$(grep '^docker run' "$STUB_CALLS" | sed -n 1p)" == *"mk-ci:26.04 "* ]] || false
+  [[ "$(grep '^docker run' "$STUB_CALLS" | sed -n 2p)" == *"mk-ci:24.04 "* ]] || false
   run grep -q '^bats' "$STUB_CALLS"
   [ "$status" -eq 1 ]
   [ ! -e "$T/out/1a.log" ]
@@ -304,7 +304,7 @@ t2() {
   export STUB_FAIL_RUN="shellcheck"
   run t2 /bin/bash tools/tier2.sh --out "$T/out" --gates 3
   [ "$status" -eq 1 ]
-  [[ "$output" == *"gate 3 red"* ]]
+  [[ "$output" == *"gate 3 red"* ]] || false
   [[ "$output" == *"result: red (3)"* ]]
 }
 
@@ -313,6 +313,6 @@ t2() {
   export STUB_RC=1
   run t2 /bin/bash tools/tier2.sh --out "$T/out" --gates 1a
   [ "$status" -eq 1 ]
-  [[ "$output" == *"gate 1a red"* ]]
+  [[ "$output" == *"gate 1a red"* ]] || false
   [[ "$output" == *"result: red (1a)"* ]]
 }

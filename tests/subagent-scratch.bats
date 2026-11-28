@@ -40,7 +40,7 @@ sp_payload() { # $1 stop_hook_active (optional)
   run_hook check-subagent-scratch.sh "$(sp_payload)"
   [ "$status" -eq 2 ]
   printf '%s\n' "$output" | grep -q "$TT_SP/top\$"
-  ! printf '%s' "$output" | grep -q "$TT_SP/top/deep"
+  ! printf '%s' "$output" | grep -q "$TT_SP/top/deep" || false
   printf '%s' "$output" | grep -q "  2 MB  $TT_SP/top"
 }
 @test "pre-existing parent: deep path listed under the marker, parent never an rm target" {
@@ -53,7 +53,7 @@ sp_payload() { # $1 stop_hook_active (optional)
   run_hook check-subagent-scratch.sh "$(sp_payload)"
   [ "$status" -eq 2 ]
   printf '%s\n' "$output" | grep -q "$TT_SP/shared/out.bin\$"
-  ! printf '%s\n' "$output" | grep -q "$TT_SP/shared\$"
+  ! printf '%s\n' "$output" | grep -q "$TT_SP/shared\$" || false
   printf '%s' "$output" | grep -q "BEFORE you started"
 }
 @test "silent below limit" {
@@ -121,11 +121,11 @@ sp_payload() { # $1 stop_hook_active (optional)
   run_hook check-subagent-scratch.sh "$(sp_payload)"
   [ "$status" -eq 2 ]
   printf '%s\n' "$output" | grep -q "$TT_SP/ok\$"
-  ! printf '%s' "$output" | grep -q 'a\*'
-  ! printf '%s' "$output" | grep -q 'sp ace'
-  ! printf '%s' "$output" | grep -q 'IGNORE'
-  ! printf '%s' "$output" | grep -q "tab.x"
-  ! printf '%s' "$output" | grep -q "nl.x"
+  ! printf '%s' "$output" | grep -q 'a\*' || false
+  ! printf '%s' "$output" | grep -q 'sp ace' || false
+  ! printf '%s' "$output" | grep -q 'IGNORE' || false
+  ! printf '%s' "$output" | grep -q "tab.x" || false
+  ! printf '%s' "$output" | grep -q "nl.x" || false
   printf '%s' "$output" | grep -q "unusual names"
 }
 @test "only unusual names over the limit still blocks" {
@@ -164,14 +164,14 @@ sp_payload() { # $1 stop_hook_active (optional)
   run_hook check-subagent-scratch.sh "$(sp_payload)"
   [ "$status" -eq 2 ]
   printf '%s' "$output" | grep -q "unusual names"
-  ! printf '%s\n' "$output" | grep -q "$TT_SP/orch\$"
+  ! printf '%s\n' "$output" | grep -q "$TT_SP/orch\$" || false
   printf '%s' "$output" | grep -q "You created 2 MB"
 }
 @test "non-ASCII letters are rejected by the charset" {
   mk_agent_tr -100; mk_blob "$TT_SP/caf$(printf '\303\251')/f" 2048; mk_blob "$TT_SP/ok/f" 1500
   run_hook check-subagent-scratch.sh "$(sp_payload)"
   [ "$status" -eq 2 ]
-  ! printf '%s' "$output" | grep -q "caf"
+  ! printf '%s' "$output" | grep -q "caf" || false
   printf '%s' "$output" | grep -q "unusual names"
 }
 @test "path length cap applies to the part below the scratchpad" {

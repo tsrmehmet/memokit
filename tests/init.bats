@@ -153,7 +153,7 @@ INIT() { "$MK_BASH" "$MK_REPO/skills/init/scripts/memokit-init.sh" "$@"; }
   # Claude Code puts **/.claude/settings.local.json in the user's global git
   # ignore; keep it out of this check.
   export GIT_CONFIG_GLOBAL=/dev/null XDG_CONFIG_HOME="$PROJ/.xdg"
-  ! git -C "$PROJ" check-ignore -q .claude/settings.local.json
+  ! git -C "$PROJ" check-ignore -q .claude/settings.local.json || false
   run INIT deny-tools "$PROJ" Artifact Workflow; [ "$status" -eq 0 ]
   jq -e '.permissions.deny == ["Artifact","Workflow"] and .permissions.allow == ["Bash(git status)"] and .enabledPlugins["x@y"] == false' "$PROJ/.claude/settings.local.json"
   git -C "$PROJ" check-ignore -q .claude/settings.local.json
@@ -178,7 +178,7 @@ INIT() { "$MK_BASH" "$MK_REPO/skills/init/scripts/memokit-init.sh" "$@"; }
   printf '{}' > "$PROJ/.claude/settings.local.json"; git -C "$PROJ" add -f .claude/settings.local.json
   run INIT deny-tools "$PROJ" Artifact; [ "$status" -eq 0 ]
   printf '%s' "$output" | grep -q '^tracked .claude/settings.local.json'
-  ! grep -qs 'settings.local.json' "$PROJ/.gitignore"
+  ! grep -qs 'settings.local.json' "$PROJ/.gitignore" || false
   run INIT deny-tools; [ "$status" -eq 2 ]
   run INIT deny-tools "$PROJ/nope" Artifact; [ "$status" -eq 2 ]
 }

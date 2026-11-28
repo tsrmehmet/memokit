@@ -205,8 +205,8 @@ sweep_run() {
   printf '%s\n' "$output" | head -n1 | grep -Eq "^stale	[0-9]+	[0-9]+ KB	(2019-12-31|2020-01-01)T[0-9:]+Z	$TT_PROJ/$OLD$"
   printf '%s\n' "$output" | grep -q "^active	[0-9]*	[0-9]* KB	.*	$TT_PROJ/$NEW$"
   printf '%s\n' "$output" | grep -q "^active	[0-9]*	[0-9]* KB	.*	$TT_PROJ/loose$"
-  ! printf '%s\n' "$output" | grep -q "$TT_SID"
-  ! printf '%s\n' "$output" | grep -q "empty"
+  ! printf '%s\n' "$output" | grep -q "$TT_SID" || false
+  ! printf '%s\n' "$output" | grep -q "empty" || false
   rm -rf "$TROOT" "$PROJ"
 }
 @test "memokit-temp.sh list hides control characters and marks the row manual" {
@@ -235,7 +235,7 @@ sweep_run() {
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -q "^manual	.*	$TT_PROJ/a b$"
   printf '%s\n' "$output" | grep -qF "$TT_PROJ/c[1]"
-  ! printf '%s\n' "$output" | grep '^stale' | grep -qE 'a b|c\['
+  ! printf '%s\n' "$output" | grep '^stale' | grep -qE 'a b|c\[' || false
   rm -rf "$TROOT" "$PROJ"
 }
 @test "memokit-temp.sh falls back to the newest transcript, from a subdirectory too" {
@@ -251,7 +251,7 @@ sweep_run() {
     "$MK_BASH" -c 'cd "$1" && "$2" list' x "$PROJ/src/deep" "$MK_REPO/skills/sweep/scripts/memokit-temp.sh"
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -q "^stale	.*	$TROOT/claude-$TT_UID/$slug/$A$"
-  ! printf '%s\n' "$output" | grep -qF "$B"
+  ! printf '%s\n' "$output" | grep -qF "$B" || false
   rm -rf "$TROOT" "$PROJ" "$FH"
 }
 @test "memokit-temp.sh marks non-ASCII names manual under a UTF-8 locale" {
@@ -263,7 +263,7 @@ sweep_run() {
   LC_ALL="$loc" sweep_run list
   [ "$status" -eq 0 ]
   [ "$(printf '%s\n' "$output" | grep -c '^manual')" -eq 2 ]
-  ! printf '%s\n' "$output" | grep -q '^stale'
+  ! printf '%s\n' "$output" | grep -q '^stale' || false
   rm -rf "$TROOT" "$PROJ"
 }
 
@@ -739,6 +739,23 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
            'Aktif faz/dilim' 'Artifact yes: the same re-enable instruction' 'hooks/lib/config.jq' "MK_CONFIG_ERR=''"; do
     grep -qF "$s" "$f" || { echo "missing: $s"; false; }
   done
+}
+@test "0.11.1 init: the code-graph measure counts tracked and untracked-not-ignored files" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  grep -qF 'git ls-files --cached --others --exclude-standard -- <main source dir> | wc -l' "$f"
+  ! grep -qF 'git ls-files <main source dir> | wc -l' "$f" || { echo 'tracked-only measure back'; false; }
+}
+@test "0.11.1 discover: config close-out needs exit 0, copies the validated temp and deletes it" {
+  f="$MK_REPO/skills/discover/SKILL.md"
+  for s in 'copy the validated temp file (not a re-typed copy) over `.claude/memokit.json`' \
+           'only when jq exits 0 and the first line of its output is exactly' \
+           'a non-zero exit (a parse error) or any other first line (the value names the bad key)' \
+           'show jq'"'"'s output and do not write' \
+           'delete the temp file in both cases'; do
+    grep -qF -- "$s" "$f" || { echo "missing: $s"; false; }
+  done
+  ! grep -qF 'malformed JSON prints no' "$f" || { echo 'false claim back'; false; }
+  ! grep -qF 'the value names the bad key) and do not write' "$f" || { echo 'old wording back'; false; }
 }
 @test "0.9.0 batch fix: init skip path promises nothing from resume; stack line lives on the skip path; docsSite list is complete" {
   f="$MK_REPO/skills/init/SKILL.md"

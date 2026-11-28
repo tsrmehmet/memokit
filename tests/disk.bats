@@ -23,7 +23,7 @@ marker() { ls "$TMPDIR"/memokit-*-"$1" 2>/dev/null | head -1; }
   df_hook $((89*GB)) "$(pl PostToolUse s1 tu1)"
   [ "$status" -eq 0 ]
   printf '%s' "$output" | jq -e '.hookSpecificOutput.hookEventName=="PostToolUse"' >/dev/null
-  [[ "$(ctx)" == *"11.0 GB"* ]]
+  [[ "$(ctx)" == *"11.0 GB"* ]] || false
   df_hook $((100*GB)) "$(pl PreToolUse s1 tu2)"
   df_hook $((91*GB)) "$(pl PostToolUse s1 tu2)"
   [ -z "$output" ]
@@ -32,7 +32,7 @@ marker() { ls "$TMPDIR"/memokit-*-"$1" 2>/dev/null | head -1; }
 @test "Pre/Post without tool_use_id key on session + command hash" {
   df_hook $((100*GB)) "$(pl PreToolUse s1 '' 'make big')"
   df_hook $((80*GB)) "$(pl PostToolUse s1 '' 'make big')"
-  [[ "$(ctx)" == *"20.0 GB"* ]]
+  [[ "$(ctx)" == *"20.0 GB"* ]] || false
   df_hook $((100*GB)) "$(pl PreToolUse s1 '' 'make big')"
   df_hook $((80*GB)) "$(pl PostToolUse s1 '' 'other cmd')"
   [ -z "$output" ]
@@ -66,7 +66,7 @@ marker() { ls "$TMPDIR"/memokit-*-"$1" 2>/dev/null | head -1; }
 @test "floor: Post below floor fires once, silent within 10 min, again after 11 min" {
   df_hook $((100*GB)) "$(pl PreToolUse s1 a)"
   df_hook $((20*GB)) "$(pl PostToolUse s1 a)"
-  [[ "$(ctx)" == *"20.0 GB"* ]] && [[ "$(ctx)" == *"30"* ]]
+  [[ "$(ctx)" == *"20.0 GB"* ]] && [[ "$(ctx)" == *"30"* ]] || false
   df_hook $((20*GB)) "$(pl PostToolUse s1 b)"
   [ -z "$output" ]
   m="$(marker disk-floorctx-s1)"; [ -n "$m" ]
@@ -86,7 +86,7 @@ marker() { ls "$TMPDIR"/memokit-*-"$1" 2>/dev/null | head -1; }
 
 @test "Stop below floor: systemMessage once, silent within 30 min, fires after reset" {
   df_hook $((20*GB)) "$(pl Stop s1 '')"
-  [[ "$(sysmsg)" == *"20.0 GB"* ]]
+  [[ "$(sysmsg)" == *"20.0 GB"* ]] || false
   df_hook $((20*GB)) "$(pl Stop s1 '')"
   [ -z "$output" ]
   df_hook $((50*GB)) "$(pl Stop s1 '')"
@@ -183,7 +183,7 @@ marker() { ls "$TMPDIR"/memokit-*-"$1" 2>/dev/null | head -1; }
   df_hook $((89*GB)) "$(pl PostToolUseFailure s1 tf1)"
   [ "$status" -eq 0 ]
   printf '%s' "$output" | jq -e '.hookSpecificOutput.hookEventName=="PostToolUseFailure"' >/dev/null
-  [[ "$(ctx)" == *"11.0 GB"* ]]
+  [[ "$(ctx)" == *"11.0 GB"* ]] || false
   [ -z "$(marker disk-pre-tf1)" ]
   # a small drop on a failing command is silent, and still consumes the record
   df_hook $((100*GB)) "$(pl PreToolUse s1 tf2)"
@@ -195,7 +195,7 @@ marker() { ls "$TMPDIR"/memokit-*-"$1" 2>/dev/null | head -1; }
 @test "PostToolUseFailure reports the floor crossing like PostToolUse" {
   df_hook $((20*GB)) "$(pl PostToolUseFailure s1 a)"
   printf '%s' "$output" | jq -e '.hookSpecificOutput.hookEventName=="PostToolUseFailure"' >/dev/null
-  [[ "$(ctx)" == *"20.0 GB"* ]]
+  [[ "$(ctx)" == *"20.0 GB"* ]] || false
   df_hook $((20*GB)) "$(pl PostToolUse s1 b)"
   [ -z "$output" ]
 }

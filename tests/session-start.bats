@@ -122,14 +122,14 @@ lo_cleanup() { rm -rf "$TMPDIR" "${TROOT_LOGICAL:-}"; unset MEMOKIT_DF_KB MEMOKI
   lo_setup
   mk_project '{"version":1,"project":{"name":"Demo","tag":"DMO"},"language":"en","scratch":{"reportMinMB":50}}'
   run_hook session-start.sh "$TT_PAYLOAD"
-  ! ctx | grep -q '/memokit:sweep'
+  ! ctx | grep -q '/memokit:sweep' || false
   lo_cleanup
 }
 @test "non-stale sibling is not counted" {
   lo_setup
   touch -t 203001010000 "$TT_TDIR/$OLDS.jsonl"
   run_hook session-start.sh "$TT_PAYLOAD"
-  ! ctx | grep -q '/memokit:sweep'
+  ! ctx | grep -q '/memokit:sweep' || false
   lo_cleanup
 }
 @test "leftover total is cached for check-disk (same file path)" {
@@ -157,8 +157,8 @@ lo_cleanup() { rm -rf "$TMPDIR" "${TROOT_LOGICAL:-}"; unset MEMOKIT_DF_KB MEMOKI
 @test "MEMOKIT_SCRATCH_OFF=1 suppresses line and cache" {
   lo_setup
   MEMOKIT_SCRATCH_OFF=1 run_hook session-start.sh "$TT_PAYLOAD"
-  ! ctx | grep -q '/memokit:sweep'
-  ! ls "$TMPDIR"/memokit-*-temp-leftover-* >/dev/null 2>&1
+  ! ctx | grep -q '/memokit:sweep' || false
+  ! ls "$TMPDIR"/memokit-*-temp-leftover-* >/dev/null 2>&1 || false
   lo_cleanup
 }
 @test "no temp tree leaves output without leftover line" {
@@ -166,7 +166,7 @@ lo_cleanup() { rm -rf "$TMPDIR" "${TROOT_LOGICAL:-}"; unset MEMOKIT_DF_KB MEMOKI
   export MEMOKIT_DF_KB=$((500*1048576))
   run_hook session-start.sh '{"session_id":"s","transcript_path":"/nonexistent/x/s.jsonl"}'
   [ "$status" -eq 0 ]
-  ! ctx | grep -q '/memokit:sweep'
+  ! ctx | grep -q '/memokit:sweep' || false
   unset MEMOKIT_DF_KB
 }
 @test "free space below the floor adds the low-disk line; above or off does not" {
@@ -175,7 +175,7 @@ lo_cleanup() { rm -rf "$TMPDIR" "${TROOT_LOGICAL:-}"; unset MEMOKIT_DF_KB MEMOKI
   [ "$status" -eq 0 ]
   ctx | grep -q '10.0 GB'; ctx | grep -q '30 GB'
   MEMOKIT_DF_KB=$((100*1048576)) run_hook session-start.sh '{}'
-  ! ctx | grep -q 'DMO-DISK'
+  ! ctx | grep -q 'DMO-DISK' || false
   MEMOKIT_DISK_OFF=1 MEMOKIT_DF_KB=$((10*1048576)) run_hook session-start.sh '{}'
   ! ctx | grep -q 'DMO-DISK'
 }
@@ -281,7 +281,7 @@ lo_cleanup() { rm -rf "$TMPDIR" "${TROOT_LOGICAL:-}"; unset MEMOKIT_DF_KB MEMOKI
   [ -d "$TT_SESS" ]
   ctx | grep 'DMO-DISK' | grep -qF 'removing 1 stale temp'
   ctx | grep 'DMO-DISK' | grep -qF '2 MB'
-  ! ctx | grep -q '/memokit:sweep'
+  ! ctx | grep -q '/memokit:sweep' || false
   lo_cleanup
 }
 @test "auto-clean keeps a stale entry holding .memokit-keep and a fresh one; the kept one is reported" {
@@ -305,7 +305,7 @@ lo_cleanup() { rm -rf "$TMPDIR" "${TROOT_LOGICAL:-}"; unset MEMOKIT_DF_KB MEMOKI
   lo_setup
   MEMOKIT_AUTOCLEAN_SYNC=1 run_hook session-start.sh "$TT_PAYLOAD"
   [ -f "$TT_PROJ/$OLDS/scratchpad/f" ]
-  ! ctx | grep -qF 'removing'
+  ! ctx | grep -qF 'removing' || false
   lo_cleanup
 }
 # wt_old WT -- age WT's index past staleAfterHours.
@@ -324,25 +324,25 @@ wt_old() { touch -t 202001010000 "$(git -C "$1" rev-parse --path-format=absolute
   git -C "$PROJ" branch mk/r1/b
   MEMOKIT_AUTOCLEAN_SYNC=1 run_hook session-start.sh '{}'
   [ "$status" -eq 0 ]
-  [ ! -e "$W/mk-r1-a" ]; ! git -C "$PROJ" rev-parse -q --verify refs/heads/mk/r1/a
+  [ ! -e "$W/mk-r1-a" ]; ! git -C "$PROJ" rev-parse -q --verify refs/heads/mk/r1/a || false
   [ ! -e "$W/agent-x" ]; git -C "$PROJ" rev-parse -q --verify refs/heads/worktree-agent-x
-  ! git -C "$PROJ" rev-parse -q --verify refs/heads/mk/r1/b
+  ! git -C "$PROJ" rev-parse -q --verify refs/heads/mk/r1/b || false
   [ -d "$W/mk-r1-fresh" ] && [ -f "$W/mk-r1-dirty/new.txt" ] && [ -f "$W/mk-r1-un/x.txt" ]
   # this start launched the check: one line, no sweep suggestion yet
   ctx | grep 'DMO-WORKTREES' | grep -qF '6 leftover'
   ctx | grep 'DMO-WORKTREES' | grep -qF 'checking them in the background'
-  ! ctx | grep -qF '/memokit:sweep'
+  ! ctx | grep -qF '/memokit:sweep' || false
   # the next start has a fresh result for the 3 left: the usual report line
   MEMOKIT_AUTOCLEAN_SYNC=1 run_hook session-start.sh '{}'
   ctx | grep 'DMO-WORKTREES' | grep -qF '3 leftover'
   ctx | grep 'DMO-WORKTREES' | grep -qF '/memokit:sweep worktrees'
-  ! ctx | grep -qF 'checking them'
+  ! ctx | grep -qF 'checking them' || false
   [ -d "$W/mk-r1-fresh" ]
   # a day later (result over an hour old): still the report line; the check reruns quietly
   touch -t 202001010000 "$TMPDIR"/memokit-*-wt-autoclean
   MEMOKIT_AUTOCLEAN_SYNC=1 run_hook session-start.sh '{}'
   ctx | grep 'DMO-WORKTREES' | grep -qF '/memokit:sweep worktrees'
-  ! ctx | grep -qF 'checking them'
+  ! ctx | grep -qF 'checking them' || false
   rm -rf "$TMPDIR"; unset MEMOKIT_DF_KB
 }
 @test "auto-clean keeps an old merged-clean worktree that a process runs in or that has a recent transcript" {

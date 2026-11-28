@@ -334,7 +334,7 @@ untouched() { [ "$status" -eq 0 ] && [ -z "$output" ]; }
   unset IFS
   rm -f "$bin/pgrep"
   export PATH="$bin"
-  ! command -v pgrep
+  ! command -v pgrep || false
   mk_pdf "$PROJ/big.pdf" 1
   export MK_STUB_MODE=sleep MEMOKIT_TEST_CONVERT_SECS=1
   run_hook convert-read.sh "$(read_payload "$PROJ/big.pdf")"

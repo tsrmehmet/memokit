@@ -469,7 +469,7 @@ $TT_SID:n" ]
     chmod "$m" "$TT_ROOT"
     run tl 'echo X'
     [ "$status" -eq 9 ] || { echo "mode $m accepted: $output"; false; }
-    [[ $output == *INIT_FAIL* ]]
+    [[ $output == *INIT_FAIL* ]] || false
   done
   chmod 700 "$TT_ROOT"
   run tl 'echo X'

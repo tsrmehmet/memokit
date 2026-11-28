@@ -87,7 +87,7 @@ reason_of() { printf '%s' "$output" | jq -r '.reason'; }
   add r_user "go"; add r_skill; add r_push "x"
   stop "all done"; blocked
   r="$(reason_of)"
-  [[ "$r" == *"$TR_SENT"* ]]
+  [[ "$r" == *"$TR_SENT"* ]] || false
   [[ "$r" != *"PushNotification yok"* ]]
 }
 
@@ -95,8 +95,8 @@ reason_of() { printf '%s' "$output" | jq -r '.reason'; }
   add r_user "go"; add r_skill
   stop "$TR_SENT"; blocked
   r="$(reason_of)"
-  [[ "$r" == *"PushNotification"* ]]
-  [[ "$r" == *"PushNotification yok"* ]]
+  [[ "$r" == *"PushNotification"* ]] || false
+  [[ "$r" == *"PushNotification yok"* ]] || false
   [[ "$r" != *"$TR_SENT"* ]]
 }
 
@@ -104,8 +104,8 @@ reason_of() { printf '%s' "$output" | jq -r '.reason'; }
   add r_user "go"; add r_skill
   stop "all done"; blocked
   r="$(reason_of)"
-  [[ "$r" == *"$TR_SENT"* ]]
-  [[ "$r" == *"PushNotification yok"* ]]
+  [[ "$r" == *"$TR_SENT"* ]] || false
+  [[ "$r" == *"PushNotification yok"* ]] || false
   [ "$(printf '%s' "$output" | jq -s 'length')" = "1" ]
 }
 
@@ -114,7 +114,7 @@ reason_of() { printf '%s' "$output" | jq -r '.reason'; }
   add r_user "go"; add r_skill
   stop "all done"; blocked
   r="$(reason_of)"
-  [[ "$r" == *"$EN_SENT"* ]]
+  [[ "$r" == *"$EN_SENT"* ]] || false
   [[ "$r" == *"PushNotification unavailable"* ]]
 }
 
@@ -170,9 +170,9 @@ SA='{"type":"subagent","status":"running","agent_type":"memokit:coder"}'
   add r_user "go"; add r_skill
   stop "waiting" false "[$SH1]"; blocked
   r="$(reason_of)"
-  [[ "$r" == *"TaskStop"* ]]
-  [[ "$r" == *"kept running at user's request"* ]]
-  [[ "$r" == *"1 arka plan"* ]]
+  [[ "$r" == *"TaskStop"* ]] || false
+  [[ "$r" == *"kept running at user's request"* ]] || false
+  [[ "$r" == *"1 arka plan"* ]] || false
   stop "waiting" false "[$SH1]"; silent
 }
 
@@ -191,7 +191,7 @@ SA='{"type":"subagent","status":"running","agent_type":"memokit:coder"}'
   add r_user "go"; add r_skill
   stop "waiting" false "[$SH1,$SH2]"; blocked
   r="$(reason_of)"
-  [[ "$r" == *"2 background shell(s)"* ]]
+  [[ "$r" == *"2 background shell(s)"* ]] || false
   [[ "$r" == *"restart next session"* ]]
 }
 
@@ -258,21 +258,21 @@ SA='{"type":"subagent","status":"running","agent_type":"memokit:coder"}'
   stop "waiting" false "[$SH1]"; blocked
   [ "$(printf '%s' "$output" | jq -s 'length')" = "1" ]
   r="$(reason_of)"
-  [[ "$r" == *"TaskStop"* ]]
-  [[ "$r" != *"$TR_SENT"* ]]
-  [[ "$r" != *"PushNotification yok"* ]]
+  [[ "$r" == *"TaskStop"* ]] || false
+  [[ "$r" != *"$TR_SENT"* ]] || false
+  [[ "$r" != *"PushNotification yok"* ]] || false
   stop "waiting" false "[$SH1]"; silent
 }
 
 @test "HC_SHELLS says a self-ending shell is not stopped: end the turn again, no second block (en and tr)" {
   add r_user "go"; add r_skill
   stop "waiting" false "[$SH1]"; blocked
-  [[ "$(reason_of)" == *"bir daha bloklamaz"* ]]
-  [[ "$(reason_of)" == *"durdurma"* ]]
+  [[ "$(reason_of)" == *"bir daha bloklamaz"* ]] || false
+  [[ "$(reason_of)" == *"durdurma"* ]] || false
   mk_project '{"version":1,"project":{"name":"Demo","tag":"DMO"},"language":"en","guardedDirs":["src","tests"]}'
   add r_user "again"; add r_skill
   stop "waiting" false "[$SH1]"; blocked
-  [[ "$(reason_of)" == *"does not block again"* ]]
+  [[ "$(reason_of)" == *"does not block again"* ]] || false
   [[ "$(reason_of)" == *"do not stop"* ]]
 }
 
@@ -280,8 +280,8 @@ SA='{"type":"subagent","status":"running","agent_type":"memokit:coder"}'
   add r_user "go"; add r_skill
   stop "kept running at user's request: sleep 4992" false "[$SH1]"; blocked
   r="$(reason_of)"
-  [[ "$r" == *"$TR_SENT"* ]]
-  [[ "$r" == *"PushNotification yok"* ]]
+  [[ "$r" == *"$TR_SENT"* ]] || false
+  [[ "$r" == *"PushNotification yok"* ]] || false
   stop "kept running at user's request: sleep 4992" false "[$SH1]"; silent
 }
 

@@ -887,14 +887,17 @@ cmd_inventory() {
     case "$rel" in
       CLAUDE.md|AGENTS.md|*/CLAUDE.md|*/AGENTS.md)
         # Structural rule: an upper-case placeholder and nothing but blank,
-        # heading, quote and one-line HTML comment lines (CR ignored). A
-        # multi-line comment counts as content, the safe side.
-        if [ -f "$root/$rel" ] && awk 'BEGIN { p = 0; ok = 1 }
-            { sub(/\r$/, "") }
+        # heading, quote and one-line HTML comment lines. CR is a line
+        # separator (tr: CRLF, CR-only and LF files all work); a heading or
+        # quote may be indented by at most 3 spaces (4+ is an indented code
+        # block, so content). A multi-line comment counts as content, the
+        # safe side. LC_ALL=C on tr and awk: under a UTF-8 locale BSD tr stops
+        # at the first invalid byte and awk would judge only a prefix.
+        if [ -f "$root/$rel" ] && LC_ALL=C tr '\r' '\n' < "$root/$rel" 2>/dev/null | LC_ALL=C awk 'BEGIN { p = 0; ok = 1 }
             /[{][{][A-Z][A-Z0-9_]*[}][}]/ { p = 1 }
-            /^[ \t]*$/ || /^[ \t]*#/ || /^[ \t]*>/ || /^[ \t]*<!--.*-->[ \t]*$/ { next }
+            /^[ \t]*$/ || /^ ? ? ?#/ || /^ ? ? ?>/ || /^[ \t]*<!--.*-->[ \t]*$/ { next }
             { ok = 0 }
-            END { exit !(p && ok) }' "$root/$rel" 2>/dev/null; then template=true; fi ;;
+            END { exit !(p && ok) }'; then template=true; fi ;;
     esac
     entries="$entries$(jq -nc --arg path "$rel" --arg group "$group" --arg tool "$tool" --arg kind "$kind" \
       --argjson bytes "$bytes" --argjson tracked "$tracked" --argjson ignored "$ignored" \

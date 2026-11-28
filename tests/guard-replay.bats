@@ -63,7 +63,7 @@ tsv() { printf '%s' "$T/out/verdicts-$SHA.tsv"; }
   build
   run run_replay --rev "$SHA"
   [ "$status" -eq 0 ]
-  [[ "$output" == "run ${SHA:0:12}: allow 3 deny 1 skip 0" ]]
+  [[ "$output" == "run ${SHA:0:12}: allow 3 deny 1 skip 0" ]] || false
   deny_id="$(jq -r 'select(.command=="rm DENY x")|.id' "$T/out/corpus.jsonl")"
   line="$(awk -F'\t' -v r="$deny_id" '$1==r' "$(tsv)")"
   [ "$(printf '%s' "$line" | cut -f2)" = "main" ]
@@ -101,7 +101,7 @@ tsv() { printf '%s' "$T/out/verdicts-$SHA.tsv"; }
   printf '{"id":1,"role":"main","cwd":"%s/gone","session_id":"s","transcript_path":"x","agent_id":"","command":"echo hi"}\n' "$T" > "$T/gone.jsonl"
   run bash -c "cd '$R' && /bin/bash '$REPLAY' run --corpus '$T/gone.jsonl' --rev '$SHA' --out '$T/out'"
   [ "$status" -eq 0 ]
-  [[ "$output" == "run ${SHA:0:12}: allow 0 deny 0 skip 1" ]]
+  [[ "$output" == "run ${SHA:0:12}: allow 0 deny 0 skip 1" ]] || false
   [ "$(cut -f3,5 "$(tsv)")" = "$(printf 'skip\tcwd-missing')" ]
 }
 
@@ -109,10 +109,10 @@ tsv() { printf '%s' "$T/out/verdicts-$SHA.tsv"; }
   build
   run run_replay --rev "$SHA" --match 'DENY'
   [ "$status" -eq 0 ]
-  [[ "$output" == "run ${SHA:0:12}: allow 0 deny 1 skip 0" ]]
+  [[ "$output" == "run ${SHA:0:12}: allow 0 deny 1 skip 0" ]] || false
   run run_replay --rev "$SHA" --sample 2
   [ "$status" -eq 0 ]
-  [[ "$output" == "run ${SHA:0:12}: allow"* ]]
+  [[ "$output" == "run ${SHA:0:12}: allow"* ]] || false
   [ "$(wc -l < "$(tsv)" | tr -d ' ')" -eq 2 ]
   [ "$(cut -f1 "$(tsv)" | tr '\n' ' ')" = "1 3 " ]
 }
@@ -127,12 +127,12 @@ tsv() { printf '%s' "$T/out/verdicts-$SHA.tsv"; }
   [ "$status" -eq 0 ]
   [ -f "$T/out/replay-summary.txt" ]
   s="$(cat "$T/out/replay-summary.txt")"
-  [[ "$s" == *"allow->deny"* ]]
-  [[ "$s" == *"1  - -> [X] blocked <x> <x>"* ]]
-  [[ "$s" == *"echo hello"* ]]
-  [[ "$s" == *"deny->allow"* ]]
-  [[ "$s" == *"1  [Y] one -> -"* ]]
-  [[ "$output" == *"allow 2"* ]]
+  [[ "$s" == *"allow->deny"* ]] || false
+  [[ "$s" == *"1  - -> [X] blocked <x> <x>"* ]] || false
+  [[ "$s" == *"echo hello"* ]] || false
+  [[ "$s" == *"deny->allow"* ]] || false
+  [[ "$s" == *"1  [Y] one -> -"* ]] || false
+  [[ "$output" == *"allow 2"* ]] || false
   run /bin/bash "$REPLAY" diff "$A" "$T/missing.tsv" --corpus "$T/out/corpus.jsonl" --out "$T/out"
   [ "$status" -eq 1 ]
   printf 'not a tsv\n' > "$T/bad.tsv"
@@ -165,7 +165,7 @@ run_c() { (cd "$R" && /bin/bash "$REPLAY" run --corpus "$T/c.jsonl" --out "$T/ou
   mk_corpus "echo BUDGET_EN" "echo BUDGET_TR"
   run run_c --rev "$SHA"
   [ "$status" -eq 0 ]
-  [[ "$output" == "run ${SHA:0:12}: allow 2 deny 0 skip 0" ]]
+  [[ "$output" == "run ${SHA:0:12}: allow 2 deny 0 skip 0" ]] || false
   [ "$(wc -c < "$T/out/tmp-$SHA/budget-en" | tr -d ' ')" -eq 2 ]
   [ "$(wc -c < "$T/out/tmp-$SHA/budget-tr" | tr -d ' ')" -eq 2 ]
 }
@@ -184,7 +184,7 @@ run_c() { (cd "$R" && /bin/bash "$REPLAY" run --corpus "$T/c.jsonl" --out "$T/ou
   git -C "$R" -c user.name=t -c user.email=t@example.invalid commit -q -am bad
   run run_c --rev HEAD
   [ "$status" -eq 2 ]
-  [[ "$output" == *"hooks/hooks.json"* ]]
+  [[ "$output" == *"hooks/hooks.json"* ]] || false
   [ ! -e "$T/out/tmp-$SHA/stub-ran" ]
 }
 
@@ -210,7 +210,7 @@ run_c() { (cd "$R" && /bin/bash "$REPLAY" run --corpus "$T/c.jsonl" --out "$T/ou
   build
   run run_replay --rev "$SHA" --match 'NO-SUCH-COMMAND'
   [ "$status" -eq 0 ]
-  [[ "$output" == "run ${SHA:0:12}: allow 0 deny 0 skip 0" ]]
+  [[ "$output" == "run ${SHA:0:12}: allow 0 deny 0 skip 0" ]] || false
   [ ! -s "$(tsv)" ]
 }
 
@@ -218,7 +218,7 @@ run_c() { (cd "$R" && /bin/bash "$REPLAY" run --corpus "$T/c.jsonl" --out "$T/ou
   build
   run run_replay --rev "$SHA" --match '(unclosed'
   [ "$status" -eq 2 ]
-  [[ "$output" == *"invalid --match"* ]]
+  [[ "$output" == *"invalid --match"* ]] || false
   [ ! -e "$T/out/tmp-$SHA/stub-ran" ]
 }
 
@@ -228,7 +228,7 @@ run_c() { (cd "$R" && /bin/bash "$REPLAY" run --corpus "$T/c.jsonl" --out "$T/ou
   [ "$status" -eq 0 ]
   run bash -c "cd '$R' && /bin/bash '$REPLAY' run --corpus '$O/corpus.jsonl' --rev '$SHA' --out '$O'"
   [ "$status" -eq 0 ]
-  [[ "$output" == "run ${SHA:0:12}: allow 3 deny 1 skip 0" ]]
+  [[ "$output" == "run ${SHA:0:12}: allow 3 deny 1 skip 0" ]] || false
   [ "$(wc -l < "$O/verdicts-$SHA.tsv" | tr -d ' ')" -eq 4 ]
   run /bin/bash "$REPLAY" diff "$O/verdicts-$SHA.tsv" "$O/verdicts-$SHA.tsv" --corpus "$O/corpus.jsonl" --out "$O"
   [ "$status" -eq 0 ]
