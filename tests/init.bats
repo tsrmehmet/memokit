@@ -439,3 +439,21 @@ EOF
   run INIT detect "$PROJ" --bogus
   [ "$status" -eq 2 ]; [[ "$output" == *"usage: memokit-init.sh detect <root> [--memory-dir <dir>]"* ]]
 }
+
+@test "0.11.5 detect: an unreadable dir is listed, aiSetup and inventoryError unchanged, no stderr" {
+  [ "$(id -u)" -ne 0 ] || skip "root can read mode 000 dirs"
+  mk_project none
+  mkdir -p "$PROJ/pkg"; printf 'x' > "$PROJ/pkg/AGENTS.md"
+  chmod 000 "$PROJ/pkg"
+  err="$BATS_TEST_TMPDIR/err"
+  rc=0; out="$(INIT detect "$PROJ" 2>"$err")" || rc=$?
+  chmod 755 "$PROJ/pkg"
+  [ "$rc" -eq 0 ]
+  [ ! -s "$err" ]
+  printf '%s' "$out" | jq -e '.unreadableDirs == ["pkg"] and .aiSetup == false and .inventoryError == false and .sources == 0'
+}
+@test "0.11.5 detect: a readable repo has unreadableDirs []" {
+  mk_project none
+  run INIT detect "$PROJ"
+  printf '%s' "$output" | jq -e 'has("unreadableDirs") and .unreadableDirs == []'
+}

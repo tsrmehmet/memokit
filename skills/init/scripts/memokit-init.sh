@@ -106,7 +106,7 @@ cmd_detect() {
   local mdir="$MK_MEMORY_DIR" mem_error=false
   local is_git=false is_clean=false is_legacy=false is_configured=false
   local has_claude_md=false has_state=false has_decisions=false
-  local stack docs_site status inv ai_setup src_count inv_error=false inv_rc=0
+  local stack docs_site status inv ai_setup src_count unreadable inv_error=false inv_rc=0
 
   if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     is_git=true
@@ -141,12 +141,15 @@ cmd_detect() {
   if [ "$(printf '%s' "$inv" | jq -c '.memoryError == true' 2>/dev/null || true)" = true ]; then mem_error=true; fi
   case "$ai_setup" in true|false) ;; *) ai_setup=false; inv_error=true ;; esac
   case "$src_count" in ''|*[!0-9]*) src_count=0 ;; esac
+  unreadable="$(printf '%s' "$inv" | jq -c '.unreadableDirs // []' 2>/dev/null || true)"
+  case "$unreadable" in '['*) ;; *) unreadable='[]' ;; esac
 
   jq -n \
     --argjson aiSetup "$ai_setup" \
     --argjson invError "$inv_error" \
     --argjson memError "$mem_error" \
     --argjson sources "$src_count" \
+    --argjson unreadable "$unreadable" \
     --argjson git "$is_git" \
     --argjson clean "$is_clean" \
     --argjson legacy "$is_legacy" \
@@ -161,7 +164,7 @@ cmd_detect() {
       stack: ($stack | split(" ") | map(select(length > 0))),
       files: { claudeMd: $claudeMd, state: $state, decisions: $decisions },
       docsSite: (if $docsSite == "" then null else $docsSite end),
-      aiSetup: $aiSetup, sources: $sources, inventoryError: $invError, memoryError: $memError
+      aiSetup: $aiSetup, sources: $sources, unreadableDirs: $unreadable, inventoryError: $invError, memoryError: $memError
     }'
 }
 
@@ -853,6 +856,9 @@ cmd_inventory() {
     cand+=(-o -path "./$c")
   done
   cand+=(-o -path './.clinerules/*')
+  local prune=(\( -name .git -o -name node_modules -o -name vendor -o -name dist
+      -o -name build -o -name bin -o -name obj -o -name target -o -name .venv -o -name .worktrees
+      -o -name worktrees -o -path ./.claude/worktrees \) -prune)
   git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 && in_git=true
   while IFS= read -r -d '' rel; do
     rel="${rel#./}"
@@ -908,9 +914,19 @@ cmd_inventory() {
       '{path:$path,group:$group,tool:$tool,kind:$kind,bytes:$bytes,tracked:$tracked,ignored:$ignored,
         linkTarget:(if $islink == "1" then $link else null end),frontmatter:$fm,template:$template}')
 "
-  done < <(cd "$root" && find . -mindepth 1 \( -name .git -o -name node_modules -o -name vendor -o -name dist \
-      -o -name build -o -name bin -o -name obj -o -name target -o -name .venv -o -name .worktrees \
-      -o -name worktrees -o -path ./.claude/worktrees \) -prune -o \( "${cand[@]}" \) -print0)
+  done < <(cd "$root" && find . -mindepth 1 "${prune[@]}" -o \( "${cand[@]}" \) -print0 2>/dev/null)
+  # Directories the scan reaches but cannot list or enter (find's own
+  # messages differ per implementation and are dropped): the outermost one
+  # only, since find never descends into it.
+  local ud="" udirs_json
+  while IFS= read -r -d '' rel; do
+    rel="${rel#./}"
+    if [ ! -r "$root/$rel" ] || [ ! -x "$root/$rel" ]; then
+      ud="$ud$(jq -nc --arg p "$rel" '$p')
+"
+    fi
+  done < <(cd "$root" && find . -mindepth 1 "${prune[@]}" -o -type d -print0 2>/dev/null)
+  udirs_json="$(printf '%s' "$ud" | jq -sc 'sort')"
   # Memory folder: read only, listed after the repo scan. A missing path is
   # no memory; a path that exists but is not a readable directory is an error.
   if [ -n "$mdir" ]; then
@@ -997,8 +1013,8 @@ EOF
   fi
   printf '%s' "$entries" | jq -s --argjson hooks "$hooks_json" --argjson serr "$serr" --argjson legacy "$legacy_json" \
     --argjson st "$stracked" --argjson si "$signored" \
-    --arg memdir "$memory_dir" --argjson memerr "$memory_error" \
-    '{sources: (sort_by(.path)), hooks: $hooks, settingsError: $serr, settingsTracked: $st, settingsIgnored: $si, legacy: $legacy,
+    --arg memdir "$memory_dir" --argjson memerr "$memory_error" --argjson udirs "$udirs_json" \
+    '{sources: (sort_by(.path)), unreadableDirs: $udirs, hooks: $hooks, settingsError: $serr, settingsTracked: $st, settingsIgnored: $si, legacy: $legacy,
       memoryDir: (if $memdir == "" then null else $memdir end), memoryError: $memerr,
       adoptable: (any(.[]; (.template != true and (.group == "claude" or .group == "shared" or .group == "other"))
           or (.group == "memory" and .memoryType != "index"))

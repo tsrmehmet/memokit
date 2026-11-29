@@ -566,3 +566,82 @@ mem() { mkdir -p "$MEM"; printf '%s' "$2" > "$MEM/$1"; }
   output="$out"
   src memory/lat.md '.memoryType == "feedback"'
 }
+
+# unreadable directories (0.11.5)
+unrd() { chmod 755 "$PROJ"/pkg "$PROJ"/a "$PROJ"/a/b "$PROJ"/ro "$PROJ"/xo "$PROJ"/.claude/skills/foo "$PROJ"/node_modules/x 2>/dev/null || true; }
+teardown() { [ -z "${PROJ:-}" ] || unrd; }
+
+@test "0.11.5 inventory: a mode-000 dir is listed in unreadableDirs, sources unchanged, no stderr" {
+  [ "$(id -u)" -ne 0 ] || skip "root can read mode 000 dirs"
+  mk_project none
+  put pkg/AGENTS.md
+  chmod 000 "$PROJ/pkg"
+  err="$BATS_TEST_TMPDIR/err"
+  rc=0; out="$(INIT inventory "$PROJ" 2>"$err")" || rc=$?
+  unrd
+  [ "$rc" -eq 0 ]
+  [ ! -s "$err" ]
+  printf '%s' "$out" | jq -e '.unreadableDirs == ["pkg"] and .sources == [] and .adoptable == false'
+}
+
+@test "0.11.5 inventory: an unreadable dir under .claude/skills is listed" {
+  [ "$(id -u)" -ne 0 ] || skip "root can read mode 000 dirs"
+  mk_project none
+  put .claude/skills/foo/SKILL.md
+  chmod 000 "$PROJ/.claude/skills/foo"
+  rc=0; out="$(INIT inventory "$PROJ" 2>&1)" || rc=$?
+  unrd
+  [ "$rc" -eq 0 ]
+  printf '%s' "$out" | jq -e '.unreadableDirs == [".claude/skills/foo"]'
+}
+
+@test "0.11.5 inventory: an unreadable dir inside a pruned dir is never reached" {
+  [ "$(id -u)" -ne 0 ] || skip "root can read mode 000 dirs"
+  mk_project none
+  mkdir -p "$PROJ/node_modules/x"
+  chmod 000 "$PROJ/node_modules/x"
+  rc=0; out="$(INIT inventory "$PROJ" 2>&1)" || rc=$?
+  unrd
+  [ "$rc" -eq 0 ]
+  printf '%s' "$out" | jq -e '.unreadableDirs == []'
+}
+
+@test "0.11.5 inventory: only the outermost of nested unreadable dirs is listed" {
+  [ "$(id -u)" -ne 0 ] || skip "root can read mode 000 dirs"
+  mk_project none
+  mkdir -p "$PROJ/a/b"
+  chmod 000 "$PROJ/a/b" "$PROJ/a"
+  rc=0; out="$(INIT inventory "$PROJ" 2>&1)" || rc=$?
+  unrd
+  [ "$rc" -eq 0 ]
+  printf '%s' "$out" | jq -e '.unreadableDirs == ["a"]'
+}
+
+@test "0.11.5 inventory: a readable repo has unreadableDirs []" {
+  mk_project none
+  put pkg/AGENTS.md
+  inv
+  printf '%s' "$output" | jq -e 'has("unreadableDirs") and .unreadableDirs == []'
+}
+
+@test "0.11.5 inventory: an r-only and an x-only dir are both listed; an r-only dir's files appear at most as unreadable" {
+  [ "$(id -u)" -ne 0 ] || skip "root can read mode 000 dirs"
+  mk_project none
+  put ro/AGENTS.md; put xo/AGENTS.md
+  chmod 444 "$PROJ/ro"; chmod 111 "$PROJ/xo"
+  err="$BATS_TEST_TMPDIR/err"
+  rc=0; out="$(INIT inventory "$PROJ" 2>"$err")" || rc=$?
+  listed="$(cd "$PROJ" && find ro -mindepth 1 2>/dev/null)" || true
+  unrd
+  [ "$rc" -eq 0 ]
+  [ ! -s "$err" ]
+  printf '%s' "$out" | jq -e '.unreadableDirs == ["ro","xo"]'
+  printf '%s' "$out" | jq -e '[.sources[] | select(.path | startswith("xo/"))] == []'
+  # GNU find and bfs list names inside an r-only dir (readdir needs no x); BSD find does not.
+  # Decide by measuring this fixture, not by OS name; stay exact on both sides.
+  if [ -n "$listed" ]; then
+    printf '%s' "$out" | jq -e '(.sources | length) == 1 and .sources[0].path == "ro/AGENTS.md" and .sources[0].kind == "file" and .sources[0].bytes == null'
+  else
+    printf '%s' "$out" | jq -e '.sources == []'
+  fi
+}

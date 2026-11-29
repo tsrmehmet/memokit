@@ -2,6 +2,13 @@
 
 Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.11.5 — 2026-11-29
+
+### Init
+- `/memokit:init` no longer silently takes the New-project route for a repo whose AI setup may sit in a directory it cannot read (for example `pkg/AGENTS.md` with `pkg` at mode 000): it now names the directories and asks first. The `find: ./pkg: Permission denied` leak to the terminal is gone.
+- `memokit-init.sh inventory` and `detect` now carry an `unreadableDirs` list: the repo-relative paths of directories the scan reaches but cannot list or enter (the outermost one only; pruned directories such as `node_modules` are never reached). A readable repo gives `[]`. No existing field changes meaning, and `aiSetup` is not set by it.
+- `/memokit:init` now names those directories before routing, says AI-setup files inside them would be missed, and asks whether to fix their permissions and re-run `detect` or to go on with them noted as not scanned (Adopt mode gives each one a "kept in place: not scanned (unreadable directory)" row).
+
 ## 0.11.4 — 2026-11-29
 
 ### Init

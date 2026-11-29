@@ -551,6 +551,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
 @test "init adopt: legacy routing keyed on inventory .legacy != null; inventoryError and wrapper note" {
   f="$MK_REPO/skills/init/SKILL.md"
   has_all "$f" 'inventoryError:true' 'read the `command` itself'
+  has_all "$f" '`unreadableDirs` non-empty' 'would be missed' 'kept in place: not scanned (unreadable directory)' 'closing summary as not scanned' 'could not list or enter'
   l="$(line_of "$MK_REPO/skills/init/SKILL.md" '3. With legacy hooks (`inventory .legacy != null`): `$INIT remove-legacy')"; [ -n "$l" ]
   l="$(line_of "$MK_REPO/skills/init/SKILL.md" '### When memokit legacy hooks are present (`inventory .legacy != null`)')"; [ -n "$l" ]
 }
