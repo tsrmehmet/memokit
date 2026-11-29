@@ -778,7 +778,9 @@ mk_inv_classify_unknown() {
 # mk_inv_frontmatter FILE -- prints "key<TAB>value" lines for the whitelisted
 # keys of a leading `---` block. Prints nothing when the block never closes.
 mk_inv_frontmatter() {
-  awk '
+  # LC_ALL=C: under a UTF-8 locale BSD awk prints "towc: multibyte conversion
+  # failure" on a non-UTF-8 byte; every byte the parser tests is ASCII.
+  LC_ALL=C awk '
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
     function unq(s) {
       if (s ~ /^".*"$/ || s ~ /^'"'"'.*'"'"'$/) s = substr(s, 2, length(s) - 2)
@@ -811,7 +813,7 @@ mk_inv_frontmatter() {
 # mk_inv_memory_type FILE -- prints the frontmatter `type` (top level, or
 # indented under `metadata:`) of a leading `---` block; nothing otherwise.
 mk_inv_memory_type() {
-  awk '
+  LC_ALL=C awk '
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
     function unq(s) {
       if (s ~ /^".*"$/ || s ~ /^'"'"'.*'"'"'$/) s = substr(s, 2, length(s) - 2)
@@ -866,7 +868,7 @@ cmd_inventory() {
     fi
     group="${gt%% *}"; tool="${gt#* }"
     bytes=null
-    if [ "$kind" = file ] && [ -f "$root/$rel" ]; then
+    if [ "$kind" = file ] && [ -f "$root/$rel" ] && [ -r "$root/$rel" ]; then
       bytes="$(wc -c < "$root/$rel" | tr -d ' ')"
     fi
     link=""
@@ -879,7 +881,7 @@ cmd_inventory() {
     fm='{}'
     case "$rel" in
       *.md|*.mdc)
-        if [ -f "$root/$rel" ]; then
+        if [ -f "$root/$rel" ] && [ -r "$root/$rel" ]; then
           fm="$(mk_inv_frontmatter "$root/$rel" | jq -Rn '[inputs | capture("^(?<k>[^\t]*)\t(?<v>.*)$") | {(.k): .v}] | add // {}')"
         fi ;;
     esac
@@ -893,7 +895,7 @@ cmd_inventory() {
         # block, so content). A multi-line comment counts as content, the
         # safe side. LC_ALL=C on tr and awk: under a UTF-8 locale BSD tr stops
         # at the first invalid byte and awk would judge only a prefix.
-        if [ -f "$root/$rel" ] && LC_ALL=C tr '\r' '\n' < "$root/$rel" 2>/dev/null | LC_ALL=C awk 'BEGIN { p = 0; ok = 1 }
+        if [ -f "$root/$rel" ] && [ -r "$root/$rel" ] && LC_ALL=C tr '\r' '\n' < "$root/$rel" 2>/dev/null | LC_ALL=C awk 'BEGIN { p = 0; ok = 1 }
             /[{][{][A-Z][A-Z0-9_]*[}][}]/ { p = 1 }
             /^[ \t]*$/ || /^ ? ? ?#/ || /^ ? ? ?>/ || /^[ \t]*<!--.*-->[ \t]*$/ { next }
             { ok = 0 }

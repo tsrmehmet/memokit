@@ -535,6 +535,10 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   f="$MK_REPO/skills/init/SKILL.md"
   has_all "$f" 'chore(ai): adopt existing AI setup into memokit' 'git status --porcelain'
 }
+@test "init adopt: an unreadable source or link is named to the user, never edited" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  has_all "$f" 'is unreadable' 'a broken or unreadable link' 'fix its permissions' 'adopt without it' '"kept in place: unreadable, not adopted"' 'never edited or removed' 'skips memokit'"'"'s CLAUDE.md edit'
+}
 @test "init adopt: scoped rules go to .claude/rules with paths" {
   f="$MK_REPO/skills/init/SKILL.md"
   has_all "$f" '.claude/rules/' 'paths:'

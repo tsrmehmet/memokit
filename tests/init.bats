@@ -54,11 +54,19 @@ INIT() { "$MK_BASH" "$MK_REPO/skills/init/scripts/memokit-init.sh" "$@"; }
   printf 'x\n' > "$PROJ/CLAUDE.md"
   run INIT detect "$PROJ"; printf '%s' "$output" | jq -e '.inventoryError == false and .aiSetup == true'
 }
-@test "detect: inventoryError true when inventory cannot run" {
+@test "detect: inventoryError true when inventory cannot run; an unreadable file does not break it" {
   run INIT detect /nonexistent-dir-memokit; printf '%s' "$output" | jq -e '.inventoryError == true and .aiSetup == false'
   [ "$(id -u)" -ne 0 ] || skip "root ignores file modes"
   d="$(mktemp -d)"; printf 'x\n' > "$d/AGENTS.md"; chmod 000 "$d/AGENTS.md"
   run INIT detect "$d"; chmod 600 "$d/AGENTS.md"
+  printf '%s' "$output" | jq -e '.inventoryError == false and .aiSetup == true'
+}
+@test "detect: a command failing partway through the inventory sets inventoryError (errexit in the subshell)" {
+  mk_project none
+  printf 'real rule\n' > "$PROJ/target.md"; ln -s target.md "$PROJ/CLAUDE.md"
+  shim="$BATS_TEST_TMPDIR/shim"; mkdir -p "$shim"
+  printf '#!/bin/sh\nexit 1\n' > "$shim/readlink"; chmod +x "$shim/readlink"
+  PATH="$shim:$PATH" run INIT detect "$PROJ"
   printf '%s' "$output" | jq -e '.inventoryError == true and .aiSetup == false'
 }
 @test "write-config validates and refuses overwrite" {

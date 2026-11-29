@@ -2,6 +2,13 @@
 
 Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.11.4 — 2026-11-29
+
+### Init
+- Fixed `memokit-init.sh inventory` failing when a candidate file (`CLAUDE.md`, `AGENTS.md`, a rules file, ...) is unreadable: the file is now listed with `bytes: null`, an empty `frontmatter` and `template: false`, and the inventory carries on.
+- Fixed a `.md` file whose frontmatter holds a non-UTF-8 byte under a UTF-8 locale: on macOS the reader aborted with `towc: multibyte conversion failure`, so that file's frontmatter and memory type came out empty. They are now read correctly, with no stderr noise; valid UTF-8 values are unchanged.
+- `/memokit:init` Adopt mode now names a source file it cannot read and asks whether to fix its permissions or adopt without it, instead of trying to read it; that source gets one "kept in place" row and is never edited or removed.
+
 ## 0.11.3 — 2026-11-29
 
 ### Handoff

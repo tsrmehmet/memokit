@@ -522,3 +522,47 @@ mem() { mkdir -p "$MEM"; printf '%s' "$2" > "$MEM/$1"; }
   src memory/good.md '.memoryType == "feedback"'
   printf '%s' "$output" | jq -e '.adoptable == true and .memoryError == false'
 }
+
+@test "0.11.4 inventory: an unreadable repo file is listed with null bytes, no stderr noise" {
+  [ "$(id -u)" -ne 0 ] || skip "root can read mode 000 files"
+  mk_project none
+  put CLAUDE.md $'---\nname: a\n---\nbody\n'; put AGENTS.md; put .claude/rules/r.md $'---\ndescription: d\n---\n'
+  chmod 000 "$PROJ/CLAUDE.md" "$PROJ/AGENTS.md" "$PROJ/.claude/rules/r.md"
+  err="$BATS_TEST_TMPDIR/err"
+  rc=0; out="$(INIT inventory "$PROJ" 2>"$err")" || rc=$?
+  chmod 644 "$PROJ/CLAUDE.md" "$PROJ/AGENTS.md" "$PROJ/.claude/rules/r.md"
+  [ "$rc" -eq 0 ]
+  [ ! -s "$err" ]
+  output="$out"
+  src CLAUDE.md '.bytes == null and .frontmatter == {} and .template == false'
+  src AGENTS.md '.bytes == null and .frontmatter == {} and .template == false'
+  src .claude/rules/r.md '.bytes == null and .frontmatter == {} and .template == false'
+}
+
+@test "0.11.4 inventory: a Latin-1 frontmatter byte under a UTF-8 locale gives no stderr noise and valid JSON" {
+  locale -a 2>/dev/null | grep -qi '^en_US\.utf-\{0,1\}8$' || skip "en_US.UTF-8 not installed"
+  mk_project none
+  printf -- '---\nname: caf\xe9\ndescription: T\xc3\xbcrk\xc3\xa7e a\xc3\xa7\xc4\xb1klama \xe2\x9c\x93\n---\nx\n' > "$PROJ/CLAUDE.md"
+  mkdir -p "$PROJ/.claude/rules"
+  printf -- '---\ndescription: caf\xe9\n---\nx\n' > "$PROJ/.claude/rules/x.md"
+  err="$BATS_TEST_TMPDIR/err"
+  rc=0; out="$(LC_ALL=en_US.UTF-8 INIT inventory "$PROJ" 2>"$err")" || rc=$?
+  [ "$rc" -eq 0 ]
+  [ ! -s "$err" ]
+  output="$out"
+  src CLAUDE.md '.frontmatter.description == "Türkçe açıklama ✓"'
+  src .claude/rules/x.md '.frontmatter | has("description")'
+}
+
+@test "0.11.4 inventory: a Latin-1 byte in a memory file's frontmatter keeps its type under a UTF-8 locale" {
+  locale -a 2>/dev/null | grep -qi '^en_US\.utf-\{0,1\}8$' || skip "en_US.UTF-8 not installed"
+  mk_project none
+  MEM="$PROJ/../mem dir $RANDOM"
+  mem lat.md "$(printf -- '---\ntype: feedback\nname: caf\xe9\n---\nx\n')"
+  err="$BATS_TEST_TMPDIR/err"
+  rc=0; out="$(LC_ALL=en_US.UTF-8 INIT inventory "$PROJ" --memory-dir "$MEM" 2>"$err")" || rc=$?
+  [ "$rc" -eq 0 ]
+  [ ! -s "$err" ]
+  output="$out"
+  src memory/lat.md '.memoryType == "feedback"'
+}
