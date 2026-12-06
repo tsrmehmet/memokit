@@ -121,10 +121,17 @@ _floor_due() {
 # multi-GB scratch tree must not run on every silent command). Relies on the
 # mk_temp_init above.
 _temp_h() {
-  local kb=0
+  local kb=0 kb2
   if [ -n "${MK_TEMP_SESSION_DIR:-}" ] && [ -d "$MK_TEMP_SESSION_DIR" ]; then
     kb="$(du -sk "$MK_TEMP_SESSION_DIR" 2>/dev/null | cut -f1)"
     case "$kb" in ''|*[!0-9]*) kb=0 ;; esac
+    # Claude Code 2.1.337 keeps the scratchpad outside the session dir
+    # (<root>/s/<id>/scratchpad, lib/temp.sh): count it too.
+    if [ -n "${MK_TEMP_SCRATCH:-}" ] && [ "$MK_TEMP_SCRATCH" != "$MK_TEMP_SESSION_DIR/scratchpad" ] && [ -d "$MK_TEMP_SCRATCH" ]; then
+      kb2="$(du -sk "$MK_TEMP_SCRATCH" 2>/dev/null | cut -f1)"
+      case "$kb2" in ''|*[!0-9]*) kb2=0 ;; esac
+      kb=$((kb + kb2))
+    fi
   fi
   mk_human_kb "$kb" || printf '0 MB'
 }

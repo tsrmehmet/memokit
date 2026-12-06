@@ -50,14 +50,18 @@ load helpers
   printf '%s' "$sec" | grep -qF "Claude Code's sandbox"
   printf '%s' "$sec" | grep -qF '**Subdirectory launch.**'
 }
-@test "changelog: 0.11.5 entry matches plugin.json version" {
+@test "changelog: 0.11.6 entry matches plugin.json version" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.11.5" ]
+  [ "$v" = "0.11.6" ]
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
-  sec="$(awk '/^## 0\.11\.5/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
-  for w in '### Init'; do
+  sec="$(awk '/^## 0\.11\.6/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  for w in '### Discover' '### Temp'; do
     printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
   done
+}
+@test "changelog: 0.11.5 entry is still present" {
+  sec="$(awk '/^## 0\.11\.5/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  printf '%s' "$sec" | grep -qF -- '### Init'
 }
 @test "changelog: 0.11.4 entry is still present" {
   sec="$(awk '/^## 0\.11\.4/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"

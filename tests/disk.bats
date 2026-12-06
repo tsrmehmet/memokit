@@ -63,6 +63,16 @@ marker() { ls "$TMPDIR"/memokit-*-"$1" 2>/dev/null | head -1; }
   [[ "$(ctx)" == *"3 MB"* ]]
 }
 
+@test "drop message counts a 2.1.337 scratchpad outside the session dir" {
+  mk_temp_tree
+  mk_new_layout
+  mk_blob "$NSP/big" 3072
+  p() { jq -nc --arg e "$1" --arg t "$TT_TDIR/$TT_SID.jsonl" --arg s "$TT_SID" --arg cwd "$PROJ" '{hook_event_name:$e,session_id:$s,transcript_path:$t,tool_use_id:"tu9",tool_input:{command:"x"},cwd:$cwd}'; }
+  df_hook $((100*GB)) "$(p PreToolUse)"
+  df_hook $((80*GB)) "$(p PostToolUse)"
+  [[ "$(ctx)" == *"3 MB"* ]]
+}
+
 @test "floor: Post below floor fires once, silent within 10 min, again after 11 min" {
   df_hook $((100*GB)) "$(pl PreToolUse s1 a)"
   df_hook $((20*GB)) "$(pl PostToolUse s1 a)"

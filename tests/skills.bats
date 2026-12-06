@@ -733,7 +733,10 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   for s in '`discovery`' '`design`' '`tech-decision`' '`coding`' 'docs/PRODUCT.md' 'docs/DECISION-LIST.md' \
            'docs/BACKLOG.md' 'docs/design/' 'superpowers:brainstorming' 'ui-ux-pro-max' 'impeccable' \
            'review-animations' 'llm-council' 'superpowers:writing-plans' 'the orchestrator writes the mockups' \
-           'never added to `guardedDirs`' 'only if it is available'; do
+           'never added to `guardedDirs`' 'only if it is available' \
+           '`oil-motion`' 'built from generated or existing video/frames' \
+           'offer `jury` on the served mockup' 'never a gate' 'only on the user'"'"'s word' \
+           'server stopped afterwards' '<scratchpad>/jury-<screen>/' 'say in the offer that its first run downloads a headless browser' 'production-only items'; do
     grep -qF "$s" "$f" || { echo "missing: $s"; false; }
   done
 }

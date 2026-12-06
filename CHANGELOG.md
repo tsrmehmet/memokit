@@ -2,6 +2,18 @@
 
 Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.11.6 — 2026-12-06
+
+### Discover
+- The `design` phase of `/memokit:discover` now names two more optional design skills, used only if they are available like the others: `oil-motion` for scroll- or pointer-driven animation of a product or object built from generated or existing video/frames, and `jury`, offered on the served mockup before a screen is approved.
+- The `jury` offer says up front that its first run downloads a headless browser into the user's cache (outside the project). The mockup is served locally only for the run, its evidence stays in a scratchpad dir (not the project) that is deleted afterwards, and only design fixes feed the next draft; production-only items (robots.txt, sitemap, 404, metadata) wait for coding.
+- Approval is unchanged: a screen becomes `approved` only on the user's word, and the `jury` offer is never a gate.
+
+### Temp
+- Claude Code 2.1.337 moved the session scratchpad to `<temp root>/s/<12 digits>/scratchpad`, outside the per-session dir memokit looked in. `mk-clean` then exited 2 ("scratchpad is not a plain directory"), a lone recursive delete of a scratchpad entry needed an approval code (and a subagent could not clean up at all), and the `scratch.agentMaxMB` subagent size gate was silently off.
+- memokit now reads the scratchpad path from the session transcript's `scratchpadDirectory` record (the 12 digits cannot be derived from the session id) and uses it in `mk-clean`, the careful-mode scratch exemption, the subagent scratch gate and the free-disk message. Only the first 100 lines of the transcript are read, and no directory is scanned.
+- The recorded path is accepted only as exactly `<temp root>/s/<12 digits>/scratchpad` under the temp root memokit already validates, with `s`, `s/<id>` and `scratchpad` real directories (no symlinks) owned by you and not group- or world-writable. A missing or odd record falls back to the old `<session>/scratchpad`. The exemption keeps its shape (a lone delete of a direct child of the scratchpad only); no other guard rule changed.
+
 ## 0.11.5 — 2026-11-29
 
 ### Init

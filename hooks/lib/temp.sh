@@ -35,6 +35,26 @@
 #   (-Users-x) and session uuid, matching its transcript dir. Subagents share
 #   the parent session's dir (their transcripts sit in
 #   <projects>/<slug>/<session>/subagents/agent-<id>.jsonl).
+# - Claude Code 2.1.337 (measured 2026-12-06) moved the scratchpad out of that
+#   tree: it is <root>/s/<12 digits>/scratchpad (this session:
+#   /private/tmp/claude-501/s/307635800244/scratchpad). The old
+#   <root>/<slug>/<session-uuid>/ dir is still created (started/, tasks/) but
+#   holds no scratchpad/. The 12 digits are NOT derivable from the session id;
+#   the session transcript records them once, early (measured: line 14 of the
+#   main transcript, never past line 40 in 4,034 transcripts, at most 1.3 MB in
+#   before it), as an attachment record containing
+#   "scratchpadDirectory":"<that path>"; every subagent transcript carries it
+#   too. _mk_temp_scratch_resolve reads only the first 100 lines (of the first
+#   4 MiB) of the transcript the caller has, takes the first match and accepts
+#   it only as exactly <validated root>/s/<12 digits>/scratchpad with s,
+#   s/<id> and scratchpad real, owned, non-group/world-writable dirs; else
+#   MK_TEMP_SCRATCH stays the old <session dir>/scratchpad. s/* is never
+#   scanned, so no other session's dir is picked up by guessing. The record is
+#   agent-writable transcript content, though: a forged record can still name
+#   another session's scratchpad of the same user (accepted residual, see
+#   docs/DECISIONS.md 2026-12-06; narrower than the earlier mtime-staleness
+#   trust). Consumers use $MK_TEMP_SCRATCH, never
+#   $MK_TEMP_SESSION_DIR/scratchpad.
 # - Birth time: BSD `stat -f %B` works on APFS (e.g. B=1792286705 for a live
 #   session dir). Old session dirs have mtime refreshed to ~00:00 by a system
 #   cleaner (measured: B=1791470085 [11 Oct] but m=1792270807 [18 Oct 00:00]),
@@ -100,9 +120,10 @@
 # the slug rule itself) before they become paths.
 #
 # Ownership: the temp root, <root>/<slug>, and (for rm_safe) the session dir
-# and its scratchpad must be real dirs owned by the current user (`-O`) and
-# not group- or world-writable, else mk_temp_init fails and mk_temp_rm_safe
-# refuses (on a shared /tmp another user could pre-create the tree).
+# and the scratchpad (with, in the 2.1.337 layout, <root>/s and <root>/s/<id>)
+# must be real dirs owned by the current user (`-O`) and not group- or
+# world-writable, else mk_temp_init fails and mk_temp_rm_safe refuses (on a
+# shared /tmp another user could pre-create the tree).
 #
 # Test-only seams: MEMOKIT_TEMP_ROOT (first temp-root candidate) and
 # MEMOKIT_DF_KB (mk_disk_free_kb prints it when it is a non-negative integer).
@@ -113,7 +134,7 @@
 # shellcheck disable=SC2034
 MK_TEMP_UID=""; MK_TEMP_ROOT_DIR=""; MK_TEMP_ROOT_LOGICAL=""; MK_TEMP_SLUG=""
 MK_TEMP_PROJECT_DIR=""; MK_TEMP_SESSION_ID=""; MK_TEMP_SESSION_DIR=""
-MK_TEMP_TRANSCRIPT_DIR=""
+MK_TEMP_TRANSCRIPT_DIR=""; MK_TEMP_SCRATCH=""
 
 # BSD vs GNU stat, detected once at source time.
 if stat -f %B / >/dev/null 2>&1; then _MK_TEMP_STAT=bsd; else _MK_TEMP_STAT=gnu; fi
@@ -154,7 +175,7 @@ mk_temp_init() {
   local p="${1:-}" vals tp sid tdir par slug
   MK_TEMP_UID=""; MK_TEMP_ROOT_DIR=""; MK_TEMP_ROOT_LOGICAL=""; MK_TEMP_SLUG=""
   MK_TEMP_PROJECT_DIR=""; MK_TEMP_SESSION_ID=""; MK_TEMP_SESSION_DIR=""
-  MK_TEMP_TRANSCRIPT_DIR=""
+  MK_TEMP_TRANSCRIPT_DIR=""; MK_TEMP_SCRATCH=""
   [ -n "$p" ] || return 1
   command -v jq >/dev/null 2>&1 || return 1
   vals="$(printf '%s' "$p" | jq -r '(.transcript_path // "" | tostring), (.session_id // "" | tostring)' 2>/dev/null)" || return 1
@@ -178,21 +199,67 @@ mk_temp_init() {
   slug="$(_mk_temp_san "${tdir##*/}")"
   sid="$(_mk_temp_san "$sid")"
   [ -n "$slug" ] && [ -n "$sid" ] || return 1
-  _mk_temp_bind "$slug" "$sid" "$tdir"
+  _mk_temp_bind "$slug" "$sid" "$tdir" || return 1
+  _mk_temp_scratch_resolve "$tp"
 }
 
 # mk_temp_init_sid SID -- like mk_temp_init, for a caller that has only the
 # session id (bin/mk-clean: CLAUDE_CODE_SESSION_ID, no payload). The slug dir
 # is the one <root>/<slug>/SID; none, or more than one, fails. The transcript
-# dir stays unknown (MK_TEMP_TRANSCRIPT_DIR empty).
+# dir stays unknown (MK_TEMP_TRANSCRIPT_DIR empty); the scratchpad record is
+# read from ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/<slug>/SID.jsonl.
 mk_temp_init_sid() {
   local sid
   MK_TEMP_UID=""; MK_TEMP_ROOT_DIR=""; MK_TEMP_ROOT_LOGICAL=""; MK_TEMP_SLUG=""
   MK_TEMP_PROJECT_DIR=""; MK_TEMP_SESSION_ID=""; MK_TEMP_SESSION_DIR=""
-  MK_TEMP_TRANSCRIPT_DIR=""
+  MK_TEMP_TRANSCRIPT_DIR=""; MK_TEMP_SCRATCH=""
   sid="$(_mk_temp_san "${1:-}")"
   [ -n "${1:-}" ] && [ -n "$sid" ] || return 1
-  _mk_temp_bind "" "$sid" ""
+  _mk_temp_bind "" "$sid" "" || return 1
+  _mk_temp_scratch_resolve "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/projects/$MK_TEMP_SLUG/$sid.jsonl"
+}
+
+# _mk_temp_scratch_dirs_ok SP -- 0 when SP is a usable scratchpad: the old
+# <session dir>/scratchpad (session dir and SP real, owned, private) or the
+# 2.1.337 <root>/s/<id>/scratchpad (s, s/<id> and SP real, owned, private).
+# Judged on the filesystem as it is now; a symlink anywhere in the chain fails.
+_mk_temp_scratch_dirs_ok() {
+  local sp="${1:-}" id s
+  [ -n "$sp" ] && [ ! -L "$sp" ] || return 1
+  if [ "$sp" = "$MK_TEMP_SESSION_DIR/scratchpad" ]; then
+    [ ! -L "$MK_TEMP_SESSION_DIR" ] && _mk_temp_dir_ok "$MK_TEMP_SESSION_DIR" && _mk_temp_dir_ok "$sp"
+    return
+  fi
+  id="${sp%/*}"; s="${id%/*}"
+  [ "$s" = "$MK_TEMP_ROOT_DIR/s" ] || return 1
+  [ ! -L "$s" ] && [ ! -L "$id" ] || return 1
+  _mk_temp_dir_ok "$s" && _mk_temp_dir_ok "$id" && _mk_temp_dir_ok "$sp"
+}
+
+# _mk_temp_scratch_resolve TRANSCRIPT -- set MK_TEMP_SCRATCH: the transcript's
+# scratchpadDirectory when it passes every check (see THE TEMP TREE), else the
+# old <session dir>/scratchpad. Always returns 0. Cost: one bounded head pipe.
+_mk_temp_scratch_resolve() {
+  local tr="${1:-}" line v root id
+  MK_TEMP_SCRATCH="$MK_TEMP_SESSION_DIR/scratchpad"
+  [ -n "$tr" ] && [ -f "$tr" ] && [ -r "$tr" ] || return 0
+  line="$(head -c 4194304 -- "$tr" 2>/dev/null | head -n 100 2>/dev/null | LC_ALL=C grep -m1 -o '"scratchpadDirectory":"[^"]*"' 2>/dev/null)" || :
+  line="${line%%$'\n'*}"
+  case "$line" in '"scratchpadDirectory":"'*'"') ;; *) return 0 ;; esac
+  v="${line#\"scratchpadDirectory\":\"}"; v="${v%\"}"
+  root="$MK_TEMP_ROOT_DIR"
+  # the /tmp and logical-root spellings map to the physical root (as in
+  # _mk_temp_rm_norm); the shape check below is on the physical form only
+  case "$root/" in /private/tmp/*) case "$v" in /tmp/*) v="/private$v" ;; esac ;; esac
+  if [ -n "$MK_TEMP_ROOT_LOGICAL" ] && [ "$MK_TEMP_ROOT_LOGICAL" != "$root" ]; then
+    case "$v" in "$MK_TEMP_ROOT_LOGICAL"/*) v="$root${v#"$MK_TEMP_ROOT_LOGICAL"}" ;; esac
+  fi
+  case "$v" in "$root"/s/*/scratchpad) ;; *) return 0 ;; esac
+  id="${v#"$root"/s/}"; id="${id%/scratchpad}"
+  [ "${#id}" -eq 12 ] || return 0
+  case "$id" in *[!0123456789]*) return 0 ;; esac
+  _mk_temp_scratch_dirs_ok "$v" && MK_TEMP_SCRATCH="$v"
+  return 0
 }
 
 # _mk_temp_bind SLUG SID TDIR -- walk the temp-root candidates and set the
@@ -413,7 +480,7 @@ mk_temp_footprint() {
   tab="$(printf '\t')"; nl=$'\n'; cr=$'\r'
   case "$start" in ''|*[!0-9]*) return 1 ;; esac
   [ -n "$MK_TEMP_SESSION_DIR" ] || return 1
-  sp="$MK_TEMP_SESSION_DIR/scratchpad"
+  sp="${MK_TEMP_SCRATCH:-$MK_TEMP_SESSION_DIR/scratchpad}"
   [ -d "$sp" ] && [ ! -L "$sp" ] || return 0
   if [ "$_MK_TEMP_STAT" = bsd ]; then
     list="$(find "$sp" -mindepth 1 -maxdepth 3 \( -path "*$nl*" -o -path "*$tab*" -o -path "*$cr*" \) -prune -o -exec stat -f '%B %c %N' {} + 2>/dev/null)"
@@ -496,7 +563,7 @@ mk_temp_rm_safe() {
   [ -L "$MK_TEMP_PROJECT_DIR" ] && return 1
   # Re-judged at check time: root and project dir still owned and private.
   _mk_temp_dir_ok "$MK_TEMP_ROOT_DIR" && _mk_temp_dir_ok "$MK_TEMP_PROJECT_DIR" || return 1
-  sp="$MK_TEMP_SESSION_DIR/scratchpad"
+  sp="${MK_TEMP_SCRATCH:-$MK_TEMP_SESSION_DIR/scratchpad}"
   case "$t" in
     "$sp"/*)
       # (a) a direct child of the current session's scratchpad/
@@ -504,7 +571,7 @@ mk_temp_rm_safe() {
       # session or "scratchpad" falls through to a reject), and its dirs must
       # be the real, non-symlinked ones.
       if [ -L "$MK_TEMP_SESSION_DIR" ] || [ -L "$sp" ] || [ ! -d "$sp" ]; then return 1; fi
-      _mk_temp_dir_ok "$MK_TEMP_SESSION_DIR" && _mk_temp_dir_ok "$sp" || return 1
+      _mk_temp_dir_ok "$MK_TEMP_SESSION_DIR" && _mk_temp_scratch_dirs_ok "$sp" || return 1
       # A direct child only (see SAFETY): any intermediate component could be
       # swapped for a symlink by a background job after this check, and a
       # trailing "/" makes rm follow a link. `*` and `?` may stay in the

@@ -129,6 +129,27 @@ mk_temp_tree() {
   export MEMOKIT_TEMP_ROOT TROOT TROOT_LOGICAL TT_UID TT_SLUG TT_SID TT_ROOT TT_PROJ TT_SESS TT_SP TT_TDIR TT_PAYLOAD
 }
 
+# mk_sp_record VALUE -- the fixture transcript with a Claude Code 2.1.337
+# scratchpadDirectory attachment record (VALUE) on line 3.
+mk_sp_record() {
+  {
+    printf '{"type":"x"}\n{"type":"y"}\n'
+    jq -nc --arg v "$1" '{type:"attachment",attachment:{cwd:"/x",scratchpadDirectory:$v}}'
+    printf '{"type":"z"}\n'
+  } > "$TT_TDIR/$TT_SID.jsonl"
+}
+# mk_new_layout [ID] -- after mk_temp_tree: the 2.1.337 scratchpad
+# <root>/s/<12 digits>/scratchpad (private dirs) plus its transcript record.
+# NSP is its path.
+mk_new_layout() {
+  local id="${1:-307635800244}"
+  NSP="$TT_ROOT/s/$id/scratchpad"
+  mkdir -p "$NSP"
+  chmod 700 "$TT_ROOT/s" "$TT_ROOT/s/$id" "$NSP"
+  mk_sp_record "$NSP"
+  export NSP
+}
+
 # mk_blob PATH KB -- a file of KB kilobytes (parent dirs created).
 mk_blob() {
   mkdir -p "$(dirname "$1")"

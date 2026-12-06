@@ -65,7 +65,7 @@ FOOT="$(mk_temp_footprint "$START")" || exit 0
 # only when that child was NOT born during this run (otherwise the child itself
 # is the counted entry). Such a deep entry sits inside a pre-existing dir the
 # agent must not delete, so it is listed separately, by its own path.
-SP="$MK_TEMP_SESSION_DIR/scratchpad"
+SP="${MK_TEMP_SCRATCH:-$MK_TEMP_SESSION_DIR/scratchpad}"
 [ -n "$FOOT" ] || { _ss_counter_ok && rm -f "$COUNTER_FILE" 2>/dev/null; exit 0; }
 
 # Classify every record. Sizes of well-formed records always count toward the

@@ -6,7 +6,10 @@
 # The session is CLAUDE_CODE_SESSION_ID (never the cwd: a subagent in a lane
 # worktree still has its parent's scratchpad). Temp root and project slug are
 # found by hooks/lib/temp.sh (mk_temp_init_sid), the same candidates as the
-# hooks. Per target, at delete time:
+# hooks. The scratchpad is MK_TEMP_SCRATCH: <session>/scratchpad, or on Claude
+# Code 2.1.337 and later <root>/s/<12 digits>/scratchpad as recorded in the
+# session transcript (read and validated by temp.sh). Per target, at delete
+# time:
 #   - the PARENT is resolved with cd -P; its physical path must be the physical
 #     scratchpad or below it, so a symlinked parent that leads out is refused;
 #   - the name must not be empty, "." or ".."; the scratchpad itself and
@@ -55,13 +58,16 @@ if [ ${#_mkc_args[@]} -gt 0 ]; then set -- "${_mkc_args[@]}"; else set --; fi
 sid="${CLAUDE_CODE_SESSION_ID:-}"
 [ -n "$sid" ] || { echo "mk-clean: CLAUDE_CODE_SESSION_ID is not set; nothing removed" >&2; exit 2; }
 mk_temp_init_sid "$sid" || { echo "mk-clean: no scratchpad found for this session; nothing removed" >&2; exit 2; }
-sp="$MK_TEMP_SESSION_DIR/scratchpad"
-if [ -L "$MK_TEMP_PROJECT_DIR" ] || [ -L "$MK_TEMP_SESSION_DIR" ] || [ -L "$sp" ] || [ ! -d "$sp" ]; then
+sp="$MK_TEMP_SCRATCH"
+if [ -L "$MK_TEMP_PROJECT_DIR" ] || [ -L "$MK_TEMP_SESSION_DIR" ] || [ -z "$sp" ] || [ -L "$sp" ] || [ ! -d "$sp" ]; then
   echo "mk-clean: this session's scratchpad is not a plain directory; nothing removed" >&2; exit 2
 fi
-for _mkc_d in "$MK_TEMP_ROOT_DIR" "$MK_TEMP_PROJECT_DIR" "$MK_TEMP_SESSION_DIR" "$sp"; do
+# MK_TEMP_SCRATCH is the old <session>/scratchpad or the transcript's
+# <root>/s/<id>/scratchpad (hooks/lib/temp.sh): the chain to it must be private.
+for _mkc_d in "$MK_TEMP_ROOT_DIR" "$MK_TEMP_PROJECT_DIR" "$MK_TEMP_SESSION_DIR"; do
   _mk_temp_dir_ok "$_mkc_d" || { echo "mk-clean: $_mkc_d is not private to this user; nothing removed" >&2; exit 2; }
 done
+_mk_temp_scratch_dirs_ok "$sp" || { echo "mk-clean: $sp is not private to this user; nothing removed" >&2; exit 2; }
 sp="$(CDPATH='' cd -P -- "$sp" 2>/dev/null && pwd -P)" || { echo "mk-clean: cannot enter the scratchpad; nothing removed" >&2; exit 2; }
 
 rc=0

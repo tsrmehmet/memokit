@@ -196,3 +196,39 @@ sp_payload() { # $1 stop_hook_active (optional)
   printf '%s\n' "$output" | grep -q "$TT_SP/big\$"
   ! printf '%s' "$output" | grep -q "allowed without approval"
 }
+
+# --- 0.11.6: the 2.1.337 scratchpad <root>/s/<12 digits>/scratchpad ---
+
+@test "2.1.337 layout: the size gate counts the recorded scratchpad" {
+  mk_new_layout
+  mk_agent_tr -100
+  mk_blob "$NSP/big/f" 2048; mk_blob "$NSP/small/f" 100
+  run_hook check-subagent-scratch.sh "$(sp_payload)"
+  [ "$status" -eq 2 ]
+  printf '%s' "$output" | grep -q "mk-clean <path>"
+  printf '%s\n' "$output" | grep -q "$NSP/big\$"
+  b="$(printf '%s\n' "$output" | grep -n "s/307635800244/scratchpad/big" | head -1 | cut -d: -f1)"
+  s="$(printf '%s\n' "$output" | grep -n "s/307635800244/scratchpad/small" | head -1 | cut -d: -f1)"
+  [ -n "$b" ] && [ -n "$s" ] && [ "$b" -lt "$s" ]
+}
+@test "2.1.337 layout: silent below the limit and for entries born before the agent" {
+  mk_new_layout
+  mk_agent_tr -100; mk_blob "$NSP/d/f" 100
+  run_hook check-subagent-scratch.sh "$(sp_payload)"
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  mk_blob "$NSP/old/f" 2048; mk_agent_tr 3600
+  run_hook check-subagent-scratch.sh "$(sp_payload)"
+  [ "$status" -eq 0 ]
+}
+@test "2.1.337 layout: a forged record leaves the gate on the old scratchpad" {
+  mk_new_layout
+  mk_agent_tr -100
+  mk_blob "$NSP/big/f" 2048
+  mk_sp_record "$TT_ROOT/s/30763580024/scratchpad"
+  run_hook check-subagent-scratch.sh "$(sp_payload)"
+  [ "$status" -eq 0 ]
+  mk_blob "$TT_SP/big/f" 2048
+  run_hook check-subagent-scratch.sh "$(sp_payload)"
+  [ "$status" -eq 2 ]
+  printf '%s\n' "$output" | grep -q "$TT_SP/big\$"
+}

@@ -685,3 +685,203 @@ sid_rc() { tls "mk_temp_init_sid '$1'; echo rc=\$?"; }
   run sid_rc "$TT_SLUG/$TT_SID"
   [ "$output" = "rc=1" ]
 }
+
+# --- 0.11.6: scratchpad resolved from the transcript record (2.1.337 layout) ---
+
+@test "scratch: without a record MK_TEMP_SCRATCH is the old <session>/scratchpad" {
+  mk_temp_tree
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "$TT_SP" ]
+}
+
+@test "scratch: a valid record in the transcript resolves <root>/s/<12 digits>/scratchpad" {
+  mk_temp_tree
+  rmdir "$TT_SP"
+  mk_new_layout
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "$NSP" ]
+  # the logical spelling of the root, and the /tmp spelling of /private/tmp
+  mk_sp_record "$MEMOKIT_TEMP_ROOT/s/307635800244/scratchpad"
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$NSP" ]
+  # the record on a later line (after a long run of other records) still counts
+  { for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38; do printf '{"type":"a"}\n'; done
+    jq -nc --arg v "$NSP" '{attachment:{scratchpadDirectory:$v}}'; } > "$TT_TDIR/$TT_SID.jsonl"
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$NSP" ]
+}
+
+@test "scratch: a record is read from a subagent transcript too" {
+  mk_temp_tree
+  mk_new_layout
+  mkdir -p "$TT_TDIR/$TT_SID/subagents"
+  cp "$TT_TDIR/$TT_SID.jsonl" "$TT_TDIR/$TT_SID/subagents/agent-a1.jsonl"
+  : > "$TT_TDIR/$TT_SID.jsonl"
+  TLP="$(jq -nc --arg t "$TT_TDIR/$TT_SID/subagents/agent-a1.jsonl" --arg s "$TT_SID" '{session_id:$s,transcript_path:$t}')" \
+    run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "$NSP" ]
+}
+
+@test "scratch: an id that is in no record is never found by scanning s/*" {
+  mk_temp_tree
+  mk_new_layout 111111111111
+  mk_sp_record ""
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$TT_SP" ]
+  : > "$TT_TDIR/$TT_SID.jsonl"
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$TT_SP" ]
+}
+
+@test "scratch: a forged or unsafe record falls back to the old path" {
+  mk_temp_tree
+  mk_new_layout
+  good="$NSP"
+  # shapes that are wrong whatever the disk holds
+  mkdir -p "$TT_ROOT/s/12345678901/scratchpad" "$TT_ROOT/s/1234567890123/scratchpad" "$TT_ROOT/s/abcdefghijkl/scratchpad" \
+    "$TT_ROOT/s/307635800244/scratchpad/sub" "$TT_ROOT/s/307635800244/other" "$TROOT/elsewhere/s/307635800244/scratchpad" "$TT_ROOT/-p/s/307635800244/scratchpad"
+  chmod 700 "$TT_ROOT"/s/12345678901 "$TT_ROOT"/s/1234567890123 "$TT_ROOT"/s/abcdefghijkl \
+    "$TT_ROOT"/s/12345678901/scratchpad "$TT_ROOT"/s/1234567890123/scratchpad "$TT_ROOT"/s/abcdefghijkl/scratchpad
+  for v in \
+    "$TT_ROOT/s/12345678901/scratchpad" \
+    "$TT_ROOT/s/1234567890123/scratchpad" \
+    "$TT_ROOT/s/abcdefghijkl/scratchpad" \
+    "$TT_ROOT/s/307635800244/scratchpad/sub" \
+    "$TT_ROOT/s/307635800244/other" \
+    "$TT_ROOT/s/307635800244/scratchpad/" \
+    "$TT_ROOT/s/307635800244/../307635800244/scratchpad" \
+    "$TT_ROOT/s/307635800244/scratchpad/.." \
+    "$TT_ROOT/s/./307635800244/scratchpad" \
+    "$TT_ROOT/s//307635800244/scratchpad" \
+    "$TROOT/elsewhere/s/307635800244/scratchpad" \
+    "$TT_ROOT/-p/s/307635800244/scratchpad" \
+    "$TT_SESS/s/307635800244/scratchpad" \
+    "/etc/s/307635800244/scratchpad" \
+    "s/307635800244/scratchpad" \
+    "$TT_ROOT/s/307635800244/Scratchpad" \
+    "$TT_ROOT/s/307635800244/scratchpad "; do
+    mk_sp_record "$v"
+    run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+    [ "$status" -eq 0 ]
+    [ "$output" = "$TT_SP" ] || { echo "record [$v] -> [$output]"; false; }
+  done
+  # a record that is not the first match on its line / not valid JSON text
+  printf '{"a":"\\"scratchpadDirectory\\":\\"%s\\""}\n' "$good" > "$TT_TDIR/$TT_SID.jsonl"
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$TT_SP" ]
+  # a record past line 100 is not looked at
+  { for i in $(seq 1 110); do printf '{"type":"a"}\n'; done; jq -nc --arg v "$good" '{scratchpadDirectory:$v}'; } > "$TT_TDIR/$TT_SID.jsonl"
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$TT_SP" ]
+  # control: the good record still resolves
+  mk_sp_record "$good"
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$good" ]
+}
+
+@test "scratch: symlinked s, s/<id> or scratchpad, or unsafe modes, fall back" {
+  mk_temp_tree
+  mk_new_layout
+  good="$NSP"
+  mkdir -p "$TROOT/real-s/307635800244/scratchpad"
+  chmod 700 "$TROOT/real-s" "$TROOT/real-s/307635800244" "$TROOT/real-s/307635800244/scratchpad"
+  # symlinked s
+  mv "$TT_ROOT/s" "$TT_ROOT/s.orig"; ln -s "$TROOT/real-s" "$TT_ROOT/s"
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$TT_SP" ]
+  rm "$TT_ROOT/s"; mv "$TT_ROOT/s.orig" "$TT_ROOT/s"
+  # symlinked s/<id>
+  mv "$TT_ROOT/s/307635800244" "$TT_ROOT/s/orig"; ln -s "$TROOT/real-s/307635800244" "$TT_ROOT/s/307635800244"
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$TT_SP" ]
+  rm "$TT_ROOT/s/307635800244"; mv "$TT_ROOT/s/orig" "$TT_ROOT/s/307635800244"
+  # symlinked scratchpad
+  mv "$good" "$good.orig"; ln -s "$TROOT/real-s/307635800244/scratchpad" "$good"
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$TT_SP" ]
+  rm "$good"; mv "$good.orig" "$good"
+  # group- or world-writable s, s/<id>, scratchpad
+  for d in "$TT_ROOT/s" "$TT_ROOT/s/307635800244" "$good"; do
+    for m in 770 707 777; do
+      chmod "$m" "$d"
+      run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+      [ "$output" = "$TT_SP" ] || { echo "$d mode $m -> $output"; false; }
+    done
+    chmod 700 "$d"
+  done
+  # a scratchpad that is a file
+  rmdir "$good"; : > "$good"
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$TT_SP" ]
+  rm -f "$good"; mkdir "$good"; chmod 700 "$good"
+  # control
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$good" ]
+}
+
+@test "scratch: with both layouts on disk the valid record wins, an invalid one does not" {
+  mk_temp_tree
+  mk_new_layout
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$NSP" ]
+  chmod 777 "$NSP"
+  run tl 'printf "%s" "$MK_TEMP_SCRATCH"'
+  [ "$output" = "$TT_SP" ]
+}
+
+@test "scratch: rm_safe judges the resolved scratchpad (direct children only) and not the old dir" {
+  mk_temp_tree
+  mk_new_layout
+  mkdir -p "$NSP/x" "$NSP/x/deep" "$TT_ROOT/s/999999999999/scratchpad/y"
+  chmod 700 "$TT_ROOT/s/999999999999" "$TT_ROOT/s/999999999999/scratchpad"
+  run rs "$NSP/x" "$NSP/x/deep" "$NSP" "$NSP/x/" "$NSP/nope" \
+    "$TT_ROOT/s/999999999999/scratchpad/y" "$TT_ROOT/s/307635800244" "$TT_ROOT/s" \
+    "$TT_SESS/scratchpad/x" "$TT_SESS"
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "ok $NSP/x" ]
+  [ "${lines[1]}" = "no $NSP/x/deep" ]
+  [ "${lines[2]}" = "no $NSP" ]
+  [ "${lines[3]}" = "no $NSP/x/" ]
+  [ "${lines[4]}" = "ok $NSP/nope" ]
+  [ "${lines[5]}" = "no $TT_ROOT/s/999999999999/scratchpad/y" ]
+  [ "${lines[6]}" = "no $TT_ROOT/s/307635800244" ]
+  [ "${lines[7]}" = "no $TT_ROOT/s" ]
+  [ "${lines[8]}" = "no $TT_SESS/scratchpad/x" ]
+  [ "${lines[9]}" = "no $TT_SESS" ]
+}
+
+@test "scratch: rm_safe refuses once the resolved scratchpad turns into a symlink" {
+  mk_temp_tree
+  mk_new_layout
+  mkdir -p "$NSP/x" "$TROOT/real-sp"
+  chmod 700 "$TROOT/real-sp"
+  run tl 'mv "'"$NSP"'" "'"$NSP"'.orig"; ln -s "'"$TROOT"'/real-sp" "'"$NSP"'"
+          mk_temp_rm_safe "'"$NSP"'/x" && echo ok || echo no'
+  [ "$output" = "no" ]
+}
+
+@test "scratch: mk_temp_init_sid reads the record of the session transcript under the projects dir" {
+  mk_temp_tree
+  mk_new_layout
+  cfg="$TROOT"      # the fixture's projects/<slug>/<sid>.jsonl sits under $TROOT
+  run "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; . '$HOOKS/lib/temp.sh'
+    CLAUDE_CONFIG_DIR='$cfg' mk_temp_init_sid '$TT_SID' && printf '%s' \"\$MK_TEMP_SCRATCH\""
+  [ "$status" -eq 0 ]
+  [ "$output" = "$NSP" ]
+  # no transcript there -> old path
+  run "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; . '$HOOKS/lib/temp.sh'
+    CLAUDE_CONFIG_DIR='$TROOT/none' mk_temp_init_sid '$TT_SID' && printf '%s' \"\$MK_TEMP_SCRATCH\""
+  [ "$output" = "$TT_SP" ]
+}
+
+@test "scratch: mk_temp_footprint counts the resolved scratchpad" {
+  mk_temp_tree
+  mk_new_layout
+  mk_blob "$NSP/big/f" 2048
+  run tl 'mk_temp_footprint 1'
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -q "$NSP/big\$"
+}

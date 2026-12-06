@@ -562,3 +562,72 @@ ldenied() {
   [ "$(decision)" = "deny" ] || { echo "lead30k: expected deny -> $output"; false; }
   [ "$ms" -lt "$bound" ] || { echo "lead30k: $ms ms"; false; }
 }
+
+# --- 0.11.6: the 2.1.337 scratchpad <root>/s/<12 digits>/scratchpad ---
+
+@test "temp rm, 2.1.337 layout: a lone rm of a direct child of the recorded scratchpad is allowed (main and subagent)" {
+  mk_new_layout
+  mkdir -p "$NSP/rv10a/sub" "$NSP/mut.1"
+  allowed "rm -rf $NSP/rv10a"
+  allowed "rm -rf $NSP/mut.*"
+  allowed "rm -rf \"$NSP/rv10a\""
+  allowed "rm -rf $MEMOKIT_TEMP_ROOT/s/307635800244/scratchpad/rv10a"
+  TT_AGENT=a1 allowed "rm -rf $NSP/rv10a"
+  TT_AGENT=a1 allowed "rm -rf $NSP/mut.1"
+  # still a guard only
+  [ -d "$NSP/rv10a/sub" ]
+  # the rest of the shape rules are unchanged
+  denied "rm -rf $NSP"
+  denied "rm -rf $NSP/rv10a/sub"
+  denied "rm -rf $NSP/rv10a/"
+  denied "rm -rf $NSP/../rv10a"
+  denied "rm -rf $NSP/**"
+  denied "rm -rf $TT_ROOT/s"
+  denied "rm -rf $TT_ROOT/s/307635800244"
+  denied "cd $NSP && rm -rf rv10a"
+  denied "rm -rf $NSP/rv10a && rm -rf $NSP/mut.1"
+  TT_AGENT=a1 denied "rm -rf $NSP/rv10a/sub"
+  # another s/<id> that no record names is not exempt
+  mkdir -p "$TT_ROOT/s/999999999999/scratchpad/y"
+  chmod 700 "$TT_ROOT/s/999999999999" "$TT_ROOT/s/999999999999/scratchpad"
+  denied "rm -rf $TT_ROOT/s/999999999999/scratchpad/y"
+  TT_AGENT=a1 denied "rm -rf $TT_ROOT/s/999999999999/scratchpad/y"
+}
+
+@test "temp rm, 2.1.337 layout: a forged or unsafe record does not widen the exemption" {
+  mk_new_layout
+  mkdir -p "$NSP/x" "$TROOT/outside/s/307635800244/scratchpad/x"
+  good="$NSP"
+  # a record that names a dir outside the root, with .., or a symlinked chain
+  for v in "$TROOT/outside/s/307635800244/scratchpad" "$TT_ROOT/s/307635800244/../307635800244/scratchpad" "/tmp" "$HOME"; do
+    mk_sp_record "$v"
+    denied "rm -rf $TROOT/outside/s/307635800244/scratchpad/x"
+    denied "rm -rf $good/x"
+    TT_AGENT=a1 denied "rm -rf $good/x"
+    # the old scratchpad of the session keeps today's verdict
+    allowed "rm -rf $TT_SP/rv10a"
+  done
+  mk_sp_record "$TT_ROOT/s/30763580024/scratchpad"
+  denied "rm -rf $good/x"
+  mk_sp_record "$TT_ROOT/s/3076358002440/scratchpad"
+  denied "rm -rf $good/x"
+  # unsafe mode on s, then a symlinked scratchpad
+  mk_sp_record "$good"
+  chmod 770 "$TT_ROOT/s"
+  denied "rm -rf $good/x"
+  chmod 700 "$TT_ROOT/s"
+  mv "$good" "$good.orig"; ln -s "$TROOT/outside/s/307635800244/scratchpad" "$good"
+  denied "rm -rf $good/x"
+  TT_AGENT=a1 denied "rm -rf $good/x"
+  rm "$good"; mv "$good.orig" "$good"
+  # control
+  allowed "rm -rf $good/x"
+}
+
+@test "temp rm, 2.1.337 layout: no record at all keeps the old layout verdicts" {
+  allowed "rm -rf $TT_SP/rv10a"
+  TT_AGENT=a1 allowed "rm -rf $TT_SP/rv10a"
+  mkdir -p "$TT_ROOT/s/307635800244/scratchpad/x"
+  chmod 700 "$TT_ROOT/s" "$TT_ROOT/s/307635800244" "$TT_ROOT/s/307635800244/scratchpad"
+  denied "rm -rf $TT_ROOT/s/307635800244/scratchpad/x"
+}

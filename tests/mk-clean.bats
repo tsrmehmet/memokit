@@ -516,3 +516,71 @@ deep_dir() {
   [ ! -e "$TT_SP/L" ] && [ ! -L "$TT_SP/L" ]
   [ "${#lines[@]}" -eq 1 ] || { echo "$output"; false; }
 }
+
+# --- 0.11.6: the 2.1.337 scratchpad <root>/s/<12 digits>/scratchpad ---
+# mk-clean has no payload: the transcript is
+# $CLAUDE_CONFIG_DIR/projects/<slug>/<session id>.jsonl (the fixture's $TROOT).
+
+@test "mk-clean: 2.1.337 layout, removes an entry of the recorded scratchpad" {
+  mk_new_layout
+  export CLAUDE_CONFIG_DIR="$TROOT"
+  mkdir -p "$NSP/coder-x/a"; : > "$NSP/coder-x/a/f"
+  mkc "$NSP/coder-x"
+  [ "$status" -eq 0 ]
+  [ ! -e "$NSP/coder-x" ] && [ -d "$NSP" ]
+  mkdir -p "$NSP/d/e"
+  mkc --dry-run "$NSP/d/e"
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -q "^would remove .*/d/e\$"
+  [ -d "$NSP/d/e" ]
+  # the scratchpad itself, the s dir, the old session dir and an unrelated s/<id>
+  mkdir -p "$TT_ROOT/s/999999999999/scratchpad/y"
+  for t in "$NSP" "$TT_ROOT/s" "$TT_ROOT/s/307635800244" "$TT_SESS" "$TT_ROOT/s/999999999999/scratchpad/y"; do
+    mkc "$t"
+    [ "$status" -eq 1 ] || { echo "$t -> $status $output"; false; }
+  done
+  [ -d "$TT_ROOT/s/999999999999/scratchpad/y" ]
+  # a symlink inside it is unlinked, its target stays
+  ln -s "$OUT" "$NSP/lnk"
+  mkc "$NSP/lnk"
+  [ "$status" -eq 0 ]
+  [ ! -L "$NSP/lnk" ] && [ -f "$OUT/precious" ]
+}
+
+@test "mk-clean: 2.1.337 layout, a forged record or an unsafe chain removes nothing" {
+  mk_new_layout
+  export CLAUDE_CONFIG_DIR="$TROOT"
+  good="$NSP"
+  mkdir -p "$good/x"
+  # a record naming something else: the old scratchpad is used, $good is foreign
+  mk_sp_record "$TT_ROOT/s/30763580024/scratchpad"
+  mkc "$good/x"
+  [ "$status" -eq 1 ]; [ -d "$good/x" ]
+  mk_sp_record "$OUT"
+  mkc "$good/x"
+  [ "$status" -eq 1 ]; [ -d "$good/x" ]
+  # an unsafe mode on s or a symlinked scratchpad: nothing under it is removed
+  mk_sp_record "$good"
+  chmod 770 "$TT_ROOT/s"
+  mkc "$good/x"
+  [ "$status" -eq 1 ]; [ -d "$good/x" ]
+  chmod 700 "$TT_ROOT/s"
+  mkdir -p "$OUT/real-sp/x"; chmod 700 "$OUT/real-sp"
+  mv "$good" "$good.orig"; ln -s "$OUT/real-sp" "$good"
+  mkc "$good/x"
+  [ "$status" -eq 1 ]; [ -d "$OUT/real-sp/x" ]
+  rm "$good"; mv "$good.orig" "$good"
+  # control
+  mkc "$good/x"
+  [ "$status" -eq 0 ]; [ ! -e "$good/x" ]
+}
+
+@test "mk-clean: with no record the old scratchpad still works, and a bare s/<id> is not scanned" {
+  export CLAUDE_CONFIG_DIR="$TROOT"
+  mkdir -p "$TT_ROOT/s/307635800244/scratchpad/x" "$TT_SP/y"
+  chmod 700 "$TT_ROOT/s" "$TT_ROOT/s/307635800244" "$TT_ROOT/s/307635800244/scratchpad"
+  mkc "$TT_SP/y"
+  [ "$status" -eq 0 ]; [ ! -e "$TT_SP/y" ]
+  mkc "$TT_ROOT/s/307635800244/scratchpad/x"
+  [ "$status" -eq 1 ]; [ -d "$TT_ROOT/s/307635800244/scratchpad/x" ]
+}

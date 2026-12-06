@@ -14,7 +14,15 @@ so they all locate the temp tree, measure a footprint and decide "stale" the
 same way. Callers run
 `mk_load_config` first (staleness reads `MK_SCRATCH_STALE_HOURS`), then
 `mk_temp_init "$PAYLOAD"`; the live measurements it relies on are recorded in
-its header.
+its header. Since Claude Code 2.1.337 the scratchpad is no longer under the
+session dir (`<root>/s/<12 digits>/scratchpad`, id not derivable): `mk_temp_init`
+reads it from the transcript's `scratchpadDirectory` record, validates it
+(exact shape under the validated root, real private dirs, no scan of `s/*`)
+and sets `MK_TEMP_SCRATCH`, the old `<session>/scratchpad` when there is no
+valid record. Every consumer (`mk_temp_rm_safe`, `mk_temp_footprint`,
+`check-subagent-scratch.sh`, `check-disk.sh`, `bin/mk-clean` through
+`mk_temp_init_sid`) uses `MK_TEMP_SCRATCH`, never the session dir plus
+`/scratchpad`.
 `transcript.sh` (0.8.1) is the one reader of Claude Code session transcripts
 (JSON Lines), sourced after `common.sh` by `check-context-budget.sh` (tail
 only, every Stop: `mk_tr_context_used FILE 500`), `check-handoff-close.sh`
