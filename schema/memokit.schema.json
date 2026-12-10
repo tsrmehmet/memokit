@@ -180,6 +180,14 @@
         "dropWarnGB": { "type": "integer", "minimum": 1, "default": 10, "description": "Free-space drop (GB) during a single Bash command that triggers a warning." }
       }
     },
+    "background": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Warning for a never-exiting command started as a background task.",
+      "properties": {
+        "neverExits": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^[^\\n\\r]+$" }, "default": [], "description": "Extra single-line literal substrings (case-sensitive, no regex) that mark a command as never exiting, in addition to the built-in list; searched in the command and in the local script it runs." }
+      }
+    },
     "parallel": {
       "type": "object",
       "additionalProperties": false,

@@ -22,6 +22,7 @@ This is personal infrastructure shared as-is. MIT licensed, no support guarantee
 | Hook | `check-subagent-background.sh` | SubagentStop: stops a subagent from returning while background work it started is still running. |
 | Hook | `check-subagent-scratch.sh` | SubagentStop: blocks (up to 3 times) a subagent that leaves a large temp footprint in the session scratchpad, so it cleans up before returning. |
 | Hook | `check-disk.sh` | PreToolUse/PostToolUse/PostToolUseFailure (Bash) and Stop: warns when one command drops free disk space by `disk.dropWarnGB`, warns when free space is below `disk.minFreeGB`, and at Stop points to `/memokit:sweep`. |
+| Hook | `check-background-never-exits.sh` | PreToolUse (Bash): warns when a command that never exits (`expo run:ios`, `expo start`, `npm run dev`, `npm start`, `vite`, `next dev`, `dotnet watch`, `tail -f`, plus your `background.neverExits` entries) is started with `run_in_background: true`, directly or through a local `.sh` script it runs (one level), because the completion notice of such a task never comes. A warning only: it never blocks. |
 | Hook | `convert-read.sh` | PreToolUse (Read), opt-in (`convert.markitdown`): redirects a Read of a PDF, DOCX, PPTX or XLSX file to a cached Markdown conversion by markitdown. |
 | Hook | `precompact-handoff.sh` | PreCompact: steers the compaction summary toward what a handoff needs. |
 | Command | `mk-clean` | The plugin's `bin/` command (on the Bash tool's PATH while the plugin is enabled): deletes agent temp inside the current session's scratchpad without an approval code, checking each target at delete time. |
@@ -93,6 +94,7 @@ Requirements: bash 3.2 or newer, jq and git; macOS or Linux. Nothing else is nee
 | `notify.pushAfterSeconds` | no | `120` | A turn that ran this many seconds counts as waiting for the user even without a question; `0` = only a question counts. |
 | `disk.minFreeGB` | no | `30` | Free-space floor (GB) that triggers the low-disk warning; `0` turns it off. |
 | `disk.dropWarnGB` | no | `10` | Free-space drop (GB) during one Bash command that triggers a warning. |
+| `background.neverExits` | no | `[]` | Extra single-line literal substrings (case-sensitive, no regex) that mark a command as never exiting, in addition to the built-in list, for the warning on `run_in_background: true` calls. |
 | `parallel.maxCoders` | no | `3` | Coder lanes `/memokit:parallel` runs at once (integer, minimum 1; `1` = sequential). |
 | `parallel.maxReviewers` | no | `3` | Reviewers `/memokit:parallel` runs at once (integer, minimum 1). |
 | `parallel.auto` | no | `false` | `/memokit:resume` proposes `/memokit:parallel` when two or more tasks remain; with `true` it announces and starts it itself. Plan approval and the decision sweep still happen. |

@@ -2,6 +2,17 @@
 
 Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.12.0 — 2026-12-10
+
+### Hooks
+- New PreToolUse hook `check-background-never-exits.sh` (Bash). A command that never exits, such as `expo run:ios` (build and install finish, then it streams device logs forever) or a dev server, started with `run_in_background: true` leaves the session waiting for a completion notice that never comes (seen for about 7.5 hours, twice). The hook now adds one warning line saying so, and how to start it detached or wrap it in a script that stops at its ready line.
+- It matches a short built-in list (`expo run:ios`, `expo start`, `npm run dev`, `npm start`, `vite`, `next dev`, `dotnet watch`, `tail -f`) in the command, and in the local `.sh` script the command runs (`bash x.sh`, `./x.sh`; one level, the first 3 references, first 256 KB, comment lines ignored). A foreground call, including `nohup ... &`, is never a trigger.
+- It is a warning only: it never blocks and never changes a permission decision. A deliberately long-lived server stays allowed.
+- New config key `background.neverExits`: extra literal substrings (case-sensitive, no regex) to match besides the built-in list.
+
+### Working model
+- §7: the "process meant to outlive the session" rule now also says a never-exiting command whose result you need is not awaited as a background task either.
+
 ## 0.11.6 — 2026-12-06
 
 ### Discover

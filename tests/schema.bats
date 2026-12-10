@@ -7,7 +7,7 @@ load helpers
 }
 @test "schema lists exactly the known keys" {
   run jq -r '.properties | keys | join(",")' "$MK_REPO/schema/memokit.schema.json"
-  [ "$output" = '$schema,careful,contextBudget,convert,disk,graph,guardedDirs,hints,language,notify,parallel,project,review,scratch,sessionStart,stateStale,version' ]
+  [ "$output" = '$schema,background,careful,contextBudget,convert,disk,graph,guardedDirs,hints,language,notify,parallel,project,review,scratch,sessionStart,stateStale,version' ]
 }
 @test "example enables the code graph" {
   jq -e '.graph.root == "src"' "$MK_REPO/examples/memokit.json"
