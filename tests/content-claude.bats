@@ -1,0 +1,260 @@
+#!/usr/bin/env bats
+# Claude Code wiring of content projects: the two content hooks, the init hint,
+# the skill routing, and code projects staying as they were in 0.12.0.
+load helpers
+
+SID=01a29d39-b9de-7692-bec0-9d397692bec0
+
+setup() {
+  export HOME="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$HOME"
+  unset CLAUDE_PROJECT_DIR
+}
+
+# start_payload CWD / stop_payload TRANSCRIPT [EXTRA_JSON]
+start_payload() {
+  jq -nc --arg cwd "$1" --arg s "$SID" '{source:"startup",session_id:$s,cwd:$cwd}'
+}
+stop_payload() {
+  local extra="${2:-}"
+  [ -n "$extra" ] || extra='{}'
+  jq -nc --arg cwd "$PROJ" --arg s "$SID" --arg t "$1" --argjson x "$extra" \
+    '{session_id:$s,cwd:$cwd,transcript_path:$t,stop_hook_active:false} + $x'
+}
+# transcript TOKENS -- a one-record transcript whose context is TOKENS.
+transcript() {
+  TR="$BATS_TEST_TMPDIR/transcript.jsonl"
+  jq -nc --argjson n "$1" '{type:"assistant",message:{id:"m1",usage:{input_tokens:1,cache_read_input_tokens:($n - 1),output_tokens:9}}}' > "$TR"
+}
+# silent HOOK PAYLOAD -- exit 0 and nothing on stdout or stderr.
+silent() {
+  run_hook "$1" "$2"
+  [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "not silent: $1: $status $output"; return 1; }
+}
+open_cli() {
+  "$MK_BASH" "$MK_REPO/core/bin/memokit-state.sh" open --tool claude --dir "$1" --session "$SID"
+}
+
+@test "content project: SessionStart additionalContext equals the output of open" {
+  mk_content_project
+  run_hook content-open.sh "$(start_payload "$PROJ")"
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s' "$output" | jq -r .hookSpecificOutput.hookEventName)" = SessionStart ]
+  got="$(ctx)"
+  want="$(open_cli "$PROJ")"
+  [ "$got" = "$want" ] || { printf 'got:\n%s\nwant:\n%s\n' "$got" "$want"; false; }
+  printf '%s' "$got" | grep -qF 'Session key: claude-9d397692bec0'
+  [ -f "$PROJ/.memokit/session/claude-9d397692bec0" ]
+}
+
+@test "content project: the opening stays within 10000 bytes with a long STATE" {
+  mk_content_project
+  { printf '# STATE\n'; i=0; while [ "$i" -lt 600 ]; do printf 'satır %s şğüöçı İĞÜ uzun metin\n' "$i"; i=$((i + 1)); done; } > "$PROJ/docs/STATE.md"
+  run_hook content-open.sh "$(start_payload "$PROJ")"
+  [ "$status" -eq 0 ]
+  [ "$(ctx | wc -c)" -le 10000 ]
+  ctx | grep -qF '[STATE cut here'
+}
+
+@test "content project: a subfolder and CLAUDE_PROJECT_DIR both find it" {
+  mk_content_project
+  mkdir -p "$PROJ/bölüm 1"
+  run_hook content-open.sh "$(start_payload "$PROJ/bölüm 1")"
+  ctx | grep -qF 'Next step: demo'
+  export CLAUDE_PROJECT_DIR="$PROJ"
+  run_hook content-open.sh "$(start_payload "$BATS_TEST_TMPDIR")"
+  ctx | grep -qF 'Next step: demo'
+}
+
+@test "content project: an invalid config gives one line that says why" {
+  mk_content_project '{"version":1,"kind":"content","project":{"name":"D","tag":"bad tag"}}'
+  run_hook content-open.sh "$(start_payload "$PROJ")"
+  [ "$status" -eq 0 ]
+  [ "$(ctx)" = 'memokit: .memokit/config.json is invalid (project.tag); memokit is off in this session.' ]
+  transcript 400000
+  silent content-context.sh "$(stop_payload "$TR")"
+}
+
+@test "content hooks: garbage payload, no session id, no jq: silent" {
+  mk_content_project
+  transcript 400000
+  for h in content-open.sh content-context.sh; do
+    silent "$h" ''
+    silent "$h" 'not json'
+    silent "$h" "$(jq -nc --arg cwd "$PROJ" --arg t "$TR" '{cwd:$cwd,transcript_path:$t}')"
+  done
+  bin="$(path_without jq)"
+  for h in content-open.sh content-context.sh; do
+    PATH="$bin" silent "$h" "$(stop_payload "$TR")"
+  done
+  [ ! -e "$PROJ/.memokit/session" ]
+}
+
+@test "code project: both content hooks print nothing" {
+  mk_project
+  transcript 400000
+  silent content-open.sh "$(start_payload "$PROJ")"
+  silent content-context.sh "$(stop_payload "$TR")"
+  # a folder with both configs is a code project
+  mkdir -p "$PROJ/.memokit"
+  printf '%s' "$DEFAULT_CONTENT_CONFIG" > "$PROJ/.memokit/config.json"
+  silent content-open.sh "$(start_payload "$PROJ")"
+  silent content-context.sh "$(stop_payload "$TR")"
+  [ ! -e "$PROJ/.memokit/session" ]
+}
+
+@test "a folder that is no project: both content hooks print nothing" {
+  mk_project none
+  transcript 400000
+  silent content-open.sh "$(start_payload "$PROJ")"
+  silent content-context.sh "$(stop_payload "$TR")"
+  [ ! -e "$PROJ/.memokit" ]
+}
+
+@test "content project: every 0.12.0 hook prints nothing" {
+  mk_content_project
+  for h in session-start.sh guard-edit.sh guard-subagent-authority.sh guard-destructive.sh inject-rules.sh check-state-stale.sh check-handoff-close.sh check-push-wait.sh check-context-budget.sh check-subagent-background.sh check-subagent-scratch.sh precompact-handoff.sh check-disk.sh check-background-never-exits.sh convert-read.sh mark-push.sh; do
+    silent "$h" "$(write_payload "$PROJ/notes.md" a1)"
+    silent "$h" "$(start_payload "$PROJ")"
+  done
+  for part in 1 2; do
+    run "$MK_BASH" -c 'printf "%s" "$2" | "$0" "$1" "$3"' "$MK_BASH" "$HOOKS/session-start-wm.sh" "$(start_payload "$PROJ")" "$part"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  done
+}
+
+@test "MEMOKIT_INIT_HINT=1 in a content project with git prints nothing" {
+  mk_content_project
+  git -C "$PROJ" init -q
+  export MEMOKIT_INIT_HINT=1
+  silent session-start.sh "$(start_payload "$PROJ")"
+  mkdir -p "$PROJ/alt klasör"
+  silent session-start.sh "$(start_payload "$PROJ/alt klasör")"
+  export CLAUDE_PROJECT_DIR="$PROJ/alt klasör"
+  silent session-start.sh "$(start_payload "$PROJ/alt klasör")"
+  # the same folder without the config still gets the hint
+  unset CLAUDE_PROJECT_DIR
+  mv "$PROJ/.memokit" "$BATS_TEST_TMPDIR/aside"
+  run_hook session-start.sh "$(start_payload "$PROJ")"
+  ctx | grep -qF '/memokit:init'
+}
+
+@test "content context: warns at the limit as Stop additionalContext, once per band" {
+  mk_content_project
+  transcript 299999
+  silent content-context.sh "$(stop_payload "$TR")"
+  transcript 300000
+  run_hook content-context.sh "$(stop_payload "$TR")"
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s' "$output" | jq -r .hookSpecificOutput.hookEventName)" = Stop ]
+  ctx | grep -qF 'bağlam 300k token (sınır 300k)'
+  ctx | grep -qF 'handoff'
+  silent content-context.sh "$(stop_payload "$TR")"
+}
+
+@test "content project in a subfolder of a git repository: opening and warning" {
+  mk_content_project
+  # the git top is above the content folder
+  git -C "${PROJ%/*}" init -q
+  run_hook content-open.sh "$(start_payload "$PROJ")"
+  [ "$status" -eq 0 ]
+  ctx | grep -qF 'Next step: demo'
+  transcript 300000
+  run_hook content-context.sh "$(stop_payload "$TR")"
+  [ "$status" -eq 0 ]
+  ctx | grep -qF 'handoff'
+}
+
+@test "content context: a reading of 0 does not reset the warned band" {
+  mk_content_project
+  transcript 300000
+  run_hook content-context.sh "$(stop_payload "$TR")"
+  ctx | grep -qF 'handoff'
+  jq -nc '{type:"assistant",message:{id:"m0",usage:{input_tokens:0,cache_read_input_tokens:0,output_tokens:0}}}' > "$TR"
+  silent content-context.sh "$(stop_payload "$TR")"
+  transcript 300000
+  silent content-context.sh "$(stop_payload "$TR")"
+}
+
+@test "content context: silent for a subagent, a running stop hook, OFF, no transcript, no usage" {
+  mk_content_project
+  transcript 400000
+  silent content-context.sh "$(stop_payload "$TR" '{"agent_id":"a1"}')"
+  silent content-context.sh "$(stop_payload "$TR" '{"stop_hook_active":true}')"
+  MEMOKIT_CONTEXT_OFF=1 silent content-context.sh "$(stop_payload "$TR")"
+  silent content-context.sh "$(stop_payload "$BATS_TEST_TMPDIR/yok.jsonl")"
+  printf '{"type":"user"}\n' > "$BATS_TEST_TMPDIR/empty.jsonl"
+  silent content-context.sh "$(stop_payload "$BATS_TEST_TMPDIR/empty.jsonl")"
+  [ ! -e "$PROJ/.memokit/session" ]
+  # the same payload without those does warn
+  MEMOKIT_CONTEXT_OFF=0 run_hook content-context.sh "$(stop_payload "$TR")"
+  ctx | grep -qF 'handoff'
+}
+
+@test "code project: session-start.sh and session-start-wm.sh output is byte-identical to 0.12.0" {
+  git -C "$MK_REPO" cat-file -e '79f46fb^{commit}' 2>/dev/null || skip "the 0.12.0 commit is not in this clone"
+  old="$BATS_TEST_TMPDIR/v0.12.0"
+  mkdir -p "$old"
+  git -C "$MK_REPO" archive 79f46fb hooks skills WORKING-MODEL.md | tar -x -C "$old"
+  export MEMOKIT_SCRATCH_OFF=1 MEMOKIT_DISK_OFF=1 CLAUDE_CODE_CHILD_SESSION=1
+
+  # same PAYLOAD ARGS... -- old and new give the same bytes, and some.
+  same() {
+    local payload="$1" script="$2"
+    shift 2
+    printf '%s' "$payload" | "$MK_BASH" "$old/hooks/$script" "$@" > "$BATS_TEST_TMPDIR/old.out" 2>&1
+    printf '%s' "$payload" | "$MK_BASH" "$HOOKS/$script" "$@" > "$BATS_TEST_TMPDIR/new.out" 2>&1
+    [ -s "$BATS_TEST_TMPDIR/old.out" ] || { echo "no output: $script $*"; return 1; }
+    cmp "$BATS_TEST_TMPDIR/old.out" "$BATS_TEST_TMPDIR/new.out" || { cat "$BATS_TEST_TMPDIR/new.out"; return 1; }
+  }
+
+  mk_project '{"version":1,"project":{"name":"Demo","tag":"DMO"},"language":"tr","guardedDirs":["src"],"sessionStart":{"docs":["docs/A.md — not","docs/B.md"]}}'
+  : > "$PROJ/docs/HISTORY.md"
+  p="$(start_payload "$PROJ")"
+  same "$p" session-start.sh
+  same "$p" session-start-wm.sh 1
+  same "$p" session-start-wm.sh 2
+  # with a content config beside it, and with a broken config
+  mkdir -p "$PROJ/.memokit"
+  printf '%s' "$DEFAULT_CONTENT_CONFIG" > "$PROJ/.memokit/config.json"
+  same "$p" session-start.sh
+  printf '{' > "$PROJ/.claude/memokit.json"
+  same "$p" session-start.sh
+  # the init hint of a repository without any config
+  mk_project none
+  export MEMOKIT_INIT_HINT=1
+  same "$(start_payload "$PROJ")" session-start.sh
+}
+
+@test "handoff and resume route a content project to the core procedure before the gate" {
+  for s in handoff resume; do
+    f="$MK_REPO/skills/$s/SKILL.md"
+    r="$(grep -nF "\`<core>/procedures/$s.md\`" "$f" | head -n1 | cut -d: -f1)"
+    g="$(grep -nF '**memokit gate.**' "$f" | head -n1 | cut -d: -f1)"
+    [ -n "$r" ] && [ -n "$g" ] && [ "$r" -lt "$g" ] || { echo "$s: route '$r', gate '$g'"; false; }
+    line="$(sed -n "${r}p" "$f")"
+    printf '%s' "$line" | grep -qF '${CLAUDE_PLUGIN_ROOT}/core' || { echo "$s: no <core>"; false; }
+    printf '%s' "$line" | grep -qF '.memokit/config.json' || { echo "$s: no config"; false; }
+    printf '%s' "$line" | grep -qvE '^[0-9]+\.' || { echo "$s: numbered"; false; }
+    [ -f "$MK_REPO/core/procedures/$s.md" ]
+  done
+}
+
+@test "init asks the project kind before the git:false stop" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  k="$(grep -nF '**Project kind**' "$f" | head -n1 | cut -d: -f1)"
+  g="$(grep -nF '`git:false` → stop' "$f" | head -n1 | cut -d: -f1)"
+  [ -n "$k" ] && [ -n "$g" ] && [ "$k" -lt "$g" ]
+  line="$(sed -n "${k}p" "$f")"
+  for w in 'core/bin/memokit-content-init.sh" inventory' '${CLAUDE_PLUGIN_ROOT}/core' '<core>/procedures/init.md' 'code path only' 'ask the user'; do
+    printf '%s' "$line" | grep -qF -- "$w" || { echo "missing: $w"; false; }
+  done
+}
+
+@test "init procedure: missing files count as unfinished; a changed file is backed up first" {
+  line="$(sed -n '/`configured` true and work is unfinished/,/`configured` true otherwise/p' "$MK_REPO/core/procedures/init.md" | tr '\n' ' ' | tr -s ' ')"
+  printf '%s' "$line" | grep -qF 'AGENTS.md` or a `docs/` file of step 6 is missing'
+  printf '%s' "$line" | grep -qF 'Without one, run step 4 first when the table changes or removes an existing file'
+  printf '%s' "$line" | grep -qF 'otherwise there is no `<backup folder>` and step 9 is skipped'
+}

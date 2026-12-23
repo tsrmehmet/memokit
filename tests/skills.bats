@@ -22,11 +22,13 @@ load helpers
   grep -q "Handoff güncel, sonraki oturumda 'devam et' demen yeterli." "$HOOKS/messages/tr.sh"
 }
 GATE_DESC='Only in projects that have .claude/memokit.json — '
+BOTH_DESC='Only in projects that have .claude/memokit.json or .memokit/config.json — '
 GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
 @test "handoff and resume are gated on .claude/memokit.json: description prefix and step 0 first" {
   for s in handoff resume triage parallel learn discover; do
     f="$MK_REPO/skills/$s/SKILL.md"
-    sed -n '/^---$/,/^---$/p' "$f" | grep -qF "description: $GATE_DESC" || { echo "$s: description not gated"; false; }
+    case "$s" in handoff|resume) d="$BOTH_DESC" ;; *) d="$GATE_DESC" ;; esac
+    sed -n '/^---$/,/^---$/p' "$f" | grep -qF "description: $d" || { echo "$s: description not gated"; false; }
     g="$(grep -nF "$GATE_STEP" "$f" | head -n1 | cut -d: -f1)"
     n="$(grep -nE '^1\. ' "$f" | head -n1 | cut -d: -f1)"
     [ -n "$g" ] || { echo "$s: no step 0 gate"; false; }

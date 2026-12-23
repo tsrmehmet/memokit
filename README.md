@@ -1,6 +1,6 @@
 # memokit
 
-memokit is a Claude Code plugin that enforces a small working model for AI-assisted development. The orchestrator (your main session) never writes production code; a Sonnet `memokit:coder` subagent does, and an Opus `memokit:reviewer` gates every slice before it counts as done. Session rituals keep `docs/STATE.md` current, and a context budget triggers a measured, autonomous handoff before a session grows too expensive.
+memokit is a Claude Code plugin that enforces a small working model for AI-assisted development. The orchestrator (your main session) never writes production code; a Sonnet `memokit:coder` subagent does, and an Opus `memokit:reviewer` gates every slice before it counts as done. Session rituals keep `docs/STATE.md` current, and a context budget triggers a measured, autonomous handoff before a session grows too expensive. For a folder of content rather than code, memokit keeps the same rituals across Claude Code and Codex (see "Content projects").
 
 This is personal infrastructure shared as-is. MIT licensed, no support guarantee.
 
@@ -24,12 +24,14 @@ This is personal infrastructure shared as-is. MIT licensed, no support guarantee
 | Hook | `check-disk.sh` | PreToolUse/PostToolUse/PostToolUseFailure (Bash) and Stop: warns when one command drops free disk space by `disk.dropWarnGB`, warns when free space is below `disk.minFreeGB`, and at Stop points to `/memokit:sweep`. |
 | Hook | `check-background-never-exits.sh` | PreToolUse (Bash): warns when a command that never exits (`expo run:ios`, `expo start`, `npm run dev`, `npm start`, `vite`, `next dev`, `dotnet watch`, `tail -f`, plus your `background.neverExits` entries) is started with `run_in_background: true`, directly or through a local `.sh` script it runs (one level), because the completion notice of such a task never comes. A warning only: it never blocks. |
 | Hook | `convert-read.sh` | PreToolUse (Read), opt-in (`convert.markitdown`): redirects a Read of a PDF, DOCX, PPTX or XLSX file to a cached Markdown conversion by markitdown. |
+| Hook | `content-open.sh` | SessionStart, content projects only: injects who left the state and when, `docs/STATE.md` and the content working model. |
+| Hook | `content-context.sh` | Stop, content projects only: warns to hand off when the context passes the limit. |
 | Hook | `precompact-handoff.sh` | PreCompact: steers the compaction summary toward what a handoff needs. |
 | Command | `mk-clean` | The plugin's `bin/` command (on the Bash tool's PATH while the plugin is enabled): deletes agent temp inside the current session's scratchpad without an approval code, checking each target at delete time. |
 | Agent | `memokit:coder` | Writes production code and tests, one slice at a time, test-first. |
 | Agent | `memokit:reviewer` | Adversarial review of each coder slice. |
 | Agent | `memokit:analyst` | Read-only analysis of a task before any code: files it touches, dependencies, risk tag, decision questions with recommendations. |
-| Skill | `/memokit:init` | Sets memokit up in a repo (new project, or adoption of an existing AI setup: CLAUDE.md, AGENTS.md, other tools' rules, `.claude/` agents, skills and hooks, legacy per-repo hooks). |
+| Skill | `/memokit:init` | Sets memokit up in a repo (new project, or adoption of an existing AI setup: CLAUDE.md, AGENTS.md, other tools' rules, `.claude/` agents, skills and hooks, legacy per-repo hooks), or in a content folder. |
 | Skill | `/memokit:discover` | For a new project, before any code: discovery (`docs/PRODUCT.md`), design (static HTML mockups under `docs/design/`, approved per screen), tech decision (`docs/DECISION-LIST.md`); resumes from the phase in `docs/STATE.md` and ends by handing over to the implementation plan. |
 | Skill | `/memokit:handoff` | Writes the handoff and verifies it by measurement. |
 | Skill | `/memokit:resume` | Picks up from `docs/STATE.md` in a new session. |
@@ -48,20 +50,59 @@ Install memokit **once, at user level**:
 /plugin install memokit@memokit
 ```
 
-In the `/plugin install` dialog pick the user scope (from a shell: `claude plugin install memokit@memokit --scope user`). The plugin manifest sets `"defaultEnabled": true`, so the install leaves memokit enabled for every project. Then run `/memokit:init` in each git repository that should use it.
+In the `/plugin install` dialog pick the user scope (from a shell: `claude plugin install memokit@memokit --scope user`). The plugin manifest sets `"defaultEnabled": true`, so the install leaves memokit enabled for every project. Then run `/memokit:init` in each git repository or content folder that should use it.
 
-memokit stays out of the way elsewhere: the hooks act only in projects that have `.claude/memokit.json`, the agents and skills (`memokit:coder`, `/memokit:resume`, …) are `memokit:`-namespaced and stop on their own when it is missing, and the "run `/memokit:init`" hint is off by default (`MEMOKIT_INIT_HINT=1` turns it on; see "Kill switches and troubleshooting"). `/memokit:init` asks whether everyone who clones the repository should be offered memokit too; only on yes does it write `enabledPlugins["memokit@memokit"] = true` and the marketplace into the project's shared `.claude/settings.json`. The recommended answer is no unless you maintain the repository and the team agreed: the entry offers every contributor a third-party plugin, and your user-scope install already covers you.
+memokit stays out of the way elsewhere: the hooks act only in projects that have `.claude/memokit.json` or, for content projects, `.memokit/config.json`; the agents and skills (`memokit:coder`, `/memokit:resume`, …) are `memokit:`-namespaced and stop on their own when the file they need is missing, and the "run `/memokit:init`" hint is off by default (`MEMOKIT_INIT_HINT=1` turns it on; see "Kill switches and troubleshooting"). `/memokit:init` asks whether everyone who clones the repository should be offered memokit too; only on yes does it write `enabledPlugins["memokit@memokit"] = true` and the marketplace into the project's shared `.claude/settings.json`. The recommended answer is no unless you maintain the repository and the team agreed: the entry offers every contributor a third-party plugin, and your user-scope install already covers you.
 
 In a repository you do not trust, look at `.claude/memokit.json` before the first session: its `sessionStart.healthScript` runs at every session start and `graph.refreshScript` at handoff. That is the same exposure as hooks in the repository's `.claude/settings.json`; memokit only refuses scripts that resolve outside the project root.
 
-Requirements: bash 3.2 or newer, jq and git; macOS or Linux. Nothing else is needed.
+Requirements: bash 3.2 or newer and jq; git for code projects (a content project needs none); macOS or Linux. Nothing else is needed.
 
 ## Quick start
 
 1. With memokit installed (see Install), open Claude Code in a git repository and run `/memokit:init`.
-2. It detects your stack. In a new or near-empty repo it asks only the project name, tag and language, then offers `/memokit:discover` (discovery, design, tech decision); the other questions (guarded directories, docs at session start, code graph, …) come at the end of the tech decision, with proposals based on the chosen stack. In a repo that already has code it recommends skipping discovery and asks them all now.
+2. It detects your stack. In a new or near-empty repo it asks only the project kind, name, tag and language, then offers `/memokit:discover` (discovery, design, tech decision); the other questions (guarded directories, docs at session start, code graph, …) come at the end of the tech decision, with proposals based on the chosen stack. In a repo that already has code it recommends skipping discovery and asks them all now.
 3. It writes `.claude/memokit.json` and overlay skeletons, creates `CLAUDE.md`, `docs/STATE.md` and `docs/DECISIONS.md` from templates if they are missing (it never overwrites an existing file; if it detects a site generator that publishes `docs/` (mkdocs, Docusaurus, Sphinx with Markdown, VitePress, Jekyll with `docs/_config.yml`), it offers to exclude these files from the site), and, only if you want the team on memokit, registers the marketplace and plugin in `.claude/settings.json`.
-4. Start a new session. Hooks are active only in projects that have `.claude/memokit.json`.
+4. Start a new session. The code-project hooks are active only in projects that have `.claude/memokit.json`.
+
+## Content projects (Claude Code and Codex)
+
+Use this for a folder of content (a video channel, writing, research) that you work on in Claude Code, Codex or both, and want to continue in either. It needs no git, and it has no guards, coder or reviewer agents or test tiers. A folder with `.claude/memokit.json` (there, or at the top of its git repository) is a code project and wins over `.memokit/config.json`.
+
+**Setup.** Run `/memokit:init` (Claude Code) or `$memokit:init` (Codex) in the folder (in Codex, install the plugin first, see "Codex" below). It asks for the name, tag, language and which parent rule files to share; the kind is asked in Claude Code, and in Codex only when the folder looks like code. On a folder that already has rule or state files it shows a plan, writes nothing before your yes, backs up what it touches and checks that no line was lost.
+
+| File | Purpose |
+|---|---|
+| `.memokit/config.json` | `version` 1, `kind` `"content"`, `project.name`, `project.tag`, `language` (`en` or `tr`), `sharedRules` (rule files Codex is told to read; may be outside the folder), `contextBudget` (`claude` 300000, `codex` 200000). |
+| `AGENTS.md` | What the project is and its rules, for every tool (`CLAUDE.md` imports it). |
+| `docs/STATE.md` | Where the work stands, at most 5120 bytes. First lines: `# STATE`, `Left by: <Claude Code\|Codex> · YYYY-MM-DD HH:MM`, `Next step: <one sentence>`. |
+| `docs/HISTORY.md`, `docs/DECISIONS.md`, `docs/LESSONS.md` | Older state, durable decisions, lessons. |
+| `.memokit/backup/` | Earlier `STATE.md` versions and unverified handoff drafts (newest 20) and init backups. |
+
+**The three rituals**
+
+| | Claude Code | Codex |
+|---|---|---|
+| Set up | `/memokit:init` | `$memokit:init` |
+| Hand off | `/memokit:handoff` | `$memokit:handoff` |
+| Continue | `/memokit:resume` | `$memokit:resume`, or plain "devam et" |
+
+A session opens with the state from a hook. A handoff writes a draft of its own (`.memokit/session/<key>.draft.md`); only its verify step replaces `STATE.md`. When `STATE.md` was changed in the meantime (another session or tool, or a hand edit), the handoff does not overwrite it: it backs up that version and merges. The context warning comes at the configured limit (in Codex also never above 80 % of the window), then every 25,000 tokens; `MEMOKIT_CONTEXT_OFF=1` silences it.
+
+**Codex.** The approval and update behaviour below was measured with Codex CLI 0.179.0.
+
+1. In a shell, add this repository as a plugin marketplace and install the plugin:
+
+   ```
+   codex plugin marketplace add tsrmehmet/memokit
+   codex plugin add memokit@memokit
+   ```
+
+2. Start Codex. It opens with "Hooks need review": choose "Trust all and continue", or approve them under `/hooks`. Until then no hook runs (and `codex exec` does not say so).
+
+After an update that changes the Codex plugin, the hooks wait for a new approval: the approval covers every file of the plugin. An update also deletes the old version folder, so close Codex first; a session left open loses its scripts.
+
+**Limits.** Code projects are not supported in Codex yet (its hook says so in one line). Codex sends no phone notification. An opening is at most 10,000 bytes. A handoff that is interrupted leaves `STATE.md` as it was; two verify steps run in the very same instant are not locked against each other.
 
 ## Configuration
 
@@ -199,7 +240,7 @@ The reminder fires once when the budget is crossed and again every step of token
 |---|---|
 | `MEMOKIT_CONTEXT_LIMIT` | Overrides `contextBudget.limitTokens`. |
 | `MEMOKIT_CONTEXT_STEP` | Tokens between repeat reminders (default `100000`). |
-| `MEMOKIT_CONTEXT_OFF=1` | Disables the context-budget reminder. |
+| `MEMOKIT_CONTEXT_OFF=1` | Disables the context-budget reminder, and the context warning of content projects. |
 
 ## Kill switches and troubleshooting
 
@@ -213,18 +254,18 @@ Hooks read these from their environment, so set them in `.claude/settings.local.
 |---|---|
 | `MEMOKIT_GUARD_OFF=1` | Emergency override: disables the write guard and the subagent authority guard. |
 | `MEMOKIT_SUBAGENT_BG_OFF=1` | Disables the subagent background-work gate, so subagents can return while their background tasks still run. |
-| `MEMOKIT_CONTEXT_OFF=1` | Disables the context-budget reminder. |
+| `MEMOKIT_CONTEXT_OFF=1` | Disables the context-budget reminder, and the context warning of content projects. |
 | `MEMOKIT_CAREFUL_OFF=1` | Disables the destructive-command guard. (`MEMOKIT_GUARD_OFF=1` disables it too.) |
 | `MEMOKIT_SCRATCH_OFF=1` | Disables the subagent temp-footprint gate, and the SessionStart temp-leftover line and its cached total. |
 | `MEMOKIT_DISK_OFF=1` | Disables the disk watch (drop warning, free-space floor, Stop message). |
 | `MEMOKIT_AUTOCLEAN_OFF=1` | Disables the session-start auto-clean of stale temp entries and merged, clean leftover worktrees; they are only reported. |
 | `MEMOKIT_TEMP_ROOT=<dir>` | Testing override of the temp root memokit inspects; for tests, do not set it in a real session. |
-| `MEMOKIT_INIT_HINT=1` | Turns on the "run `/memokit:init`" hint (off by default since 0.6.2). With it the hint is added on every SessionStart (startup, resume, clear, compact) in a git work tree that has no `.claude/memokit.json` and no legacy `.claude/hooks/`. The pre-0.6.2 `MEMOKIT_NO_INIT_HINT=1` still silences it and wins over `MEMOKIT_INIT_HINT=1`. |
+| `MEMOKIT_INIT_HINT=1` | Turns on the "run `/memokit:init`" hint (off by default since 0.6.2). With it the hint is added on every SessionStart (startup, resume, clear, compact) in a git work tree that has no `.claude/memokit.json`, is not a content project and has no legacy `.claude/hooks/`. The pre-0.6.2 `MEMOKIT_NO_INIT_HINT=1` still silences it and wins over `MEMOKIT_INIT_HINT=1`. |
 | `MEMOKIT_HOOK_DEBUG=1` | Each hook dumps the payload it received to `$TMPDIR/memokit-<hash>-hook-<name>.json` (`/tmp` if `TMPDIR` is unset). |
 
 Troubleshooting:
 - **Guards deny everything:** `jq` is missing or `.claude/memokit.json` is invalid. The guards fail closed, so the session cannot repair the config itself. Install jq, or fix `.claude/memokit.json` by hand (or set `MEMOKIT_GUARD_OFF=1` in `.claude/settings.local.json` `env` and start a new session to fix it there); the denial message names the cause.
-- **No hooks fire:** the project has no `.claude/memokit.json`, or the plugin is disabled in `settings.json`.
+- **No hooks fire:** the project has neither `.claude/memokit.json` nor `.memokit/config.json`, or the plugin is disabled in `settings.json`. In Codex, the hooks also wait for your approval (`/hooks`).
 
 ## Temp space
 
@@ -266,7 +307,7 @@ bats tests/
 
 To try a local checkout: `/plugin marketplace add /path/to/memokit`.
 
-Releases: `.claude-plugin/plugin.json` pins `version`, and `/plugin update` delivers nothing until that string changes. Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` therefore bumps `version` in `.claude-plugin/plugin.json` and adds a `CHANGELOG.md` entry in the same change.
+Releases: `.claude-plugin/plugin.json` pins `version`, and `/plugin update` delivers nothing until that string changes. Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` therefore bumps `version` in `.claude-plugin/plugin.json` and adds a `CHANGELOG.md` entry in the same change.
 
 ## Destructive commands
 
@@ -316,11 +357,13 @@ memokit'i **bir kez, kullanıcı düzeyinde** kurun:
 /plugin install memokit@memokit
 ```
 
-`/plugin install` penceresinde kullanıcı kapsamını seçin (kabukta: `claude plugin install memokit@memokit --scope user`). Manifest `"defaultEnabled": true` ayarladığı için kurulumla birlikte memokit her projede etkin olur. `.claude/memokit.json` olmayan projelerde hook'lar sessiz kalır, `memokit:` önekli ajan ve skill'ler kendiliğinden durur; "`/memokit:init` çalıştırın" ipucu varsayılan olarak kapalıdır (`MEMOKIT_INIT_HINT=1` açar). `/memokit:init`, depoyu klonlayan herkese de memokit önerilsin mi diye sorar; yalnız evet cevabında projenin paylaşılan `.claude/settings.json` dosyasına `enabledPlugins["memokit@memokit"] = true` ve marketplace kaydını yazar. Önerilen cevap, depoyu siz yönetmiyor ve ekip onaylamadıysa hayırdır: bu kayıt her katkıcıya üçüncü taraf bir eklenti önerir, sizin için kullanıcı kapsamlı kurulum zaten yeterlidir. Güvenmediğiniz bir depoda ilk oturumdan önce `.claude/memokit.json` dosyasına bakın: `sessionStart.healthScript` her oturum başında, `graph.refreshScript` handoff'ta çalışır (deponun `.claude/settings.json` hook'larıyla aynı risk; memokit yalnız proje kökünün dışına çıkan betikleri reddeder).
+`/plugin install` penceresinde kullanıcı kapsamını seçin (kabukta: `claude plugin install memokit@memokit --scope user`). Manifest `"defaultEnabled": true` ayarladığı için kurulumla birlikte memokit her projede etkin olur. `.claude/memokit.json` ya da (içerik projesinde) `.memokit/config.json` olmayan projelerde hook'lar sessiz kalır, `memokit:` önekli ajan ve skill'ler gereken dosya yoksa kendiliğinden durur; "`/memokit:init` çalıştırın" ipucu varsayılan olarak kapalıdır (`MEMOKIT_INIT_HINT=1` açar). `/memokit:init`, depoyu klonlayan herkese de memokit önerilsin mi diye sorar; yalnız evet cevabında projenin paylaşılan `.claude/settings.json` dosyasına `enabledPlugins["memokit@memokit"] = true` ve marketplace kaydını yazar. Önerilen cevap, depoyu siz yönetmiyor ve ekip onaylamadıysa hayırdır: bu kayıt her katkıcıya üçüncü taraf bir eklenti önerir, sizin için kullanıcı kapsamlı kurulum zaten yeterlidir. Güvenmediğiniz bir depoda ilk oturumdan önce `.claude/memokit.json` dosyasına bakın: `sessionStart.healthScript` her oturum başında, `graph.refreshScript` handoff'ta çalışır (deponun `.claude/settings.json` hook'larıyla aynı risk; memokit yalnız proje kökünün dışına çıkan betikleri reddeder).
 
-Gereksinimler: bash 3.2 veya üstü, jq ve git; macOS veya Linux. Başka bir şey gerekmez.
+Gereksinimler: bash 3.2 veya üstü ve jq; kod projeleri için git (içerik projesi gerektirmez); macOS veya Linux. Başka bir şey gerekmez.
 
-Ardından memokit'i kullanacağınız git deposunda `/memokit:init` çalıştırın. Yeni ya da boşa yakın bir depoda yalnız proje adı, etiket ve dili sorar, `.claude/memokit.json` dosyasını yazar ve `/memokit:discover`'u önerir (keşif → tasarım → teknoloji kararı; korunan klasörler, kod grafiği (graphify) gibi sorular teknoloji kararının sonunda, seçilen yığına göre önerilerle gelir). Kodu olan bir depoda keşfi atlamayı önerir ve hepsini hemen sorar. `graph` ayarlıysa her handoff kod grafiğini tazeler (yalnız kod, LLM yok); handoff'un son adımı telefonuna bildirim gönderir (Remote Control bağlıyken). Türkçe yanıt ve hook mesajları için `memokit.json` içinde `"language": "tr"` ayarlayın. Acil durumda korumaları kapatmak için `MEMOKIT_GUARD_OFF=1` değerini `.claude/settings.local.json` içindeki `env` bölümüne yazın ya da `claude`'u başlatmadan önce dışa aktarın. Kişisel bir altyapıdır, olduğu gibi paylaşılır; destek garantisi yoktur. Yıkıcı komutlar (force push, reset --hard, özyinelemeli rm, yıkıcı SQL, kubectl/helm delete ve projenin `careful.patterns` kalıpları) engellenir; onay için bir sonraki mesajınıza `onay <kod>` ile başlayın. Bu bir kaza önleme korkuluğudur, sandbox değildir: yalnızca komut metnine bakar. 64 KiB'tan uzun (ya da 1000'den fazla rm komutu içeren) bir komut denetlenmez, `too-large` olarak engellenir; uzun dosyaları Write aracıyla yazın ya da onay kodu verin. Kırmızı ve flaky testler için `/memokit:triage`. PDF, DOCX, PPTX ve XLSX dosyaları isteğe bağlı olarak markitdown ile Markdown okunur (`"convert": {"markitdown": true}`; markitdown'ı siz kurarsınız: `uv tool install 'markitdown[pdf,docx,pptx,xlsx]'`); taranmış PDF'ler, görseller ve sohbete yapıştırılan ekler eskisi gibi okunur ("PDF and Office files").
+**İçerik projeleri (Claude Code ve Codex).** Kod değil içerik üretilen bir klasörde (video kanalı, yazı, araştırma) git gerekmez; koruma, ajan ve test katmanı yoktur. Kurulum `/memokit:init` (Codex'te `$memokit:init`), devir `/memokit:handoff` / `$memokit:handoff`, devam `/memokit:resume` / `$memokit:resume` ya da düz "devam et". Durum `docs/STATE.md` dosyasındadır; başka bir oturum yazdıysa handoff üzerine yazmaz, birleştirir. Codex'te eklenti kurulduktan ve Codex eklentisini değiştiren her güncellemeden sonra hook'ları onaylamanız gerekir ("Hooks need review" ya da `/hooks`). Kod projeleri Codex'te henüz desteklenmez. Ayrıntılar: "Content projects".
+
+Ardından memokit'i kullanacağınız git deposunda `/memokit:init` çalıştırın. Yeni ya da boşa yakın bir depoda yalnız proje türünü, adını, etiketi ve dili sorar, `.claude/memokit.json` dosyasını yazar ve `/memokit:discover`'u önerir (keşif → tasarım → teknoloji kararı; korunan klasörler, kod grafiği (graphify) gibi sorular teknoloji kararının sonunda, seçilen yığına göre önerilerle gelir). Kodu olan bir depoda keşfi atlamayı önerir ve hepsini hemen sorar. `graph` ayarlıysa her handoff kod grafiğini tazeler (yalnız kod, LLM yok); handoff'un son adımı telefonuna bildirim gönderir (Remote Control bağlıyken). Türkçe yanıt ve hook mesajları için `memokit.json` içinde `"language": "tr"` ayarlayın. Acil durumda korumaları kapatmak için `MEMOKIT_GUARD_OFF=1` değerini `.claude/settings.local.json` içindeki `env` bölümüne yazın ya da `claude`'u başlatmadan önce dışa aktarın. Kişisel bir altyapıdır, olduğu gibi paylaşılır; destek garantisi yoktur. Yıkıcı komutlar (force push, reset --hard, özyinelemeli rm, yıkıcı SQL, kubectl/helm delete ve projenin `careful.patterns` kalıpları) engellenir; onay için bir sonraki mesajınıza `onay <kod>` ile başlayın. Bu bir kaza önleme korkuluğudur, sandbox değildir: yalnızca komut metnine bakar. 64 KiB'tan uzun (ya da 1000'den fazla rm komutu içeren) bir komut denetlenmez, `too-large` olarak engellenir; uzun dosyaları Write aracıyla yazın ya da onay kodu verin. Kırmızı ve flaky testler için `/memokit:triage`. PDF, DOCX, PPTX ve XLSX dosyaları isteğe bağlı olarak markitdown ile Markdown okunur (`"convert": {"markitdown": true}`; markitdown'ı siz kurarsınız: `uv tool install 'markitdown[pdf,docx,pptx,xlsx]'`); taranmış PDF'ler, görseller ve sohbete yapıştırılan ekler eskisi gibi okunur ("PDF and Office files").
 
 Birden çok bağımsız görev için `/memokit:parallel`: her şerit (lane) kendi git worktree'sinde çalışır (aynı deponun, kendi dalı ve dosyaları olan ayrı bir çalışma klasörü; şeritler birbirinin dosyasının üzerine yazamaz). Akış: analiz → plan onayı → öngörülen tüm kararlar tek seferde sorulur → en fazla `parallel.maxCoders` şerit aynı anda → her dilimin Opus ile gözden geçirilmesi (kimlik doğrulama, yetki, kişisel veri, ödeme, sırlar ya da kriptografi söz konusuysa onayınla Fable) → sırayla birleştirme → worktree ve dalın hemen temizlenmesi → Opus ile tüm batch'in gözden geçirilmesi → Tier 2 sorusu. Testler iki katmanlıdır (WORKING-MODEL.md §9): Tier 1 (build + birim testleri + dilimin yeni testleri) her dilimde; ağır kapılar (Tier 2) batch başına bir kez ve yalnız kullanıcı onaylarsa. Komutlar `.claude/memokit/gates.md` dosyasındadır. Koşunun durumu git'e girmeyen yerel bir ledger dosyasında tutulur, handoff ve resume onu sürdürür. Artakalan worktree ve `mk/*` dalları oturum başında raporlanır; 0.6.1'den beri birleşmiş, temiz ve `scratch.staleAfterHours` boyunca kullanılmamış olanlar ile önceki oturumların eski temp dosyaları arka planda otomatik silinir (`MEMOKIT_AUTOCLEAN_OFF=1` kapatır); geri kalanları `/memokit:sweep worktrees` onayınla siler, birleşmemiş ya da değişiklik içeren iş hiçbir zaman otomatik silinmez; etkin bir koşunun (ledger `status: active`) şeritleri artakalan sayılmaz, oturum başı o koşuyu adıyla anar. `git worktree remove --force` bir onay kodu ister (`git-worktree-force`).
 

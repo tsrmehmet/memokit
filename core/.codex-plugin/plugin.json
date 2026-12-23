@@ -1,0 +1,12 @@
+{
+  "name": "memokit",
+  "version": "0.13.0",
+  "description": "Session rituals (handoff/resume) and a context warning for content projects, shared with Claude Code.",
+  "author": { "name": "Mehmet Taşar" },
+  "license": "MIT",
+  "homepage": "https://github.com/tsrmehmet/memokit",
+  "repository": "https://github.com/tsrmehmet/memokit",
+  "hooks": "./codex/hooks.json",
+  "skills": "./codex/skills/",
+  "interface": { "displayName": "memokit" }
+}

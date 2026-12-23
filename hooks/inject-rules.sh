@@ -123,8 +123,14 @@ if [ -n "$_ir_snap" ]; then
 fi
 
 RULES_FILE="$MK_ROOT/.claude/memokit/rules.md"
-if [ -f "$RULES_FILE" ]; then
-  TEXT="${TEXT} $(cat "$RULES_FILE")"
+# A linked rules.md (or a linked folder that leaves the project) is not read:
+# it could put a private file into the context. -L keeps a dangling link in.
+if [ -f "$RULES_FILE" ] || [ -L "$RULES_FILE" ]; then
+  if mk_path_inside_root .claude/memokit/rules.md; then
+    TEXT="${TEXT} $(cat "$RULES_FILE")"
+  else
+    TEXT="${TEXT} $(mk_msg IR_RULES_LINK)"
+  fi
 fi
 
 hint_on() { case " $MK_HINTS_BUILTIN " in *" $1 "*) return 0 ;; esac; return 1; }

@@ -1,6 +1,29 @@
 # Changelog
 
-Every change to `hooks/`, `skills/`, `agents/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
+Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
+
+## 0.13.0 — 2026-12-23
+
+### Content projects
+- memokit now knows two kinds of project. A **code project** (`.claude/memokit.json`, git) works as in 0.12.0, except that linked state and rules files are not read. A **content project** (`.memokit/config.json`; a folder with content, no code) needs no git, has no guards, coder, reviewer or test tiers, and can be handed from Claude Code to Codex and back.
+- Its files: `.memokit/config.json`, `AGENTS.md` (the shared entry for every tool), `CLAUDE.md` (imports `AGENTS.md`), `docs/STATE.md`, `docs/HISTORY.md`, `docs/DECISIONS.md`, `docs/LESSONS.md`. `STATE.md` starts with three fixed lines: `# STATE`, `Left by: <Claude Code|Codex> · YYYY-MM-DD HH:MM`, `Next step: <one sentence>`.
+- Writes of `STATE.md` by a handoff are guarded: the handoff writes a draft of its own (`.memokit/session/<key>.draft.md`), and only the verify step puts it in place of `docs/STATE.md`, with one rename. When `STATE.md` was changed in the meantime (another session or tool, or a hand edit), the handoff is stopped and merges the two instead. The earlier version is backed up under `.memokit/backup/` (newest 20), so another writer's text is not overwritten silently. A handoff that is interrupted leaves `STATE.md` as it was.
+- A session opens with the state: a hook prints who left it and when, `docs/STATE.md` and a short working model, at most 10,000 bytes in all.
+- Context warning: at 300,000 tokens in Claude Code and 200,000 in Codex (`contextBudget` in the config), and never above 80 % of the context window where the tool's transcript reports one (Codex); once when crossed, then every 25,000.
+- `/memokit:init` asks which kind a folder is. On a folder that already has files it shows a plan first, copies the files it will touch to `.memokit/backup/`, and checks that no line was lost.
+
+### Codex
+- memokit is also a Codex plugin, for content projects only (the `core/` folder; `.agents/plugins/marketplace.json`), with the skills `$memokit:init`, `$memokit:handoff`, `$memokit:resume` and hooks for the opening and the context warning.
+- Codex ties the approval of the hooks to every file of the plugin: after each change of `core/` no hook runs until you approve them again. The Codex plugin's version changes only when `core/` changed.
+
+### Claude Code hooks and skills
+- New hooks `content-open.sh` (SessionStart) and `content-context.sh` (Stop). They act only in content projects; `MEMOKIT_CONTEXT_OFF=1` silences the warning too.
+- `/memokit:init`, `/memokit:handoff` and `/memokit:resume` route a content project to the shared procedures. The opt-in init hint stays silent there.
+- Code projects behave as in 0.12.0, with two exceptions: a symlinked `docs/STATE.md` (or `docs/`) is no longer read into the session opening, and a symlinked `.claude/memokit/rules.md` (or one behind a linked folder that leaves the project) is no longer added to the context at each prompt; one line says so in its place.
+
+### Limits
+- Codex does not yet support code projects: its hook prints one line saying the project is managed in Claude Code, and does nothing else.
+- Codex has no phone notification at handoff.
 
 ## 0.12.0 — 2026-12-10
 

@@ -31,6 +31,63 @@ load helpers
   run_hook inject-rules.sh "$(prompt_payload 'x')"
   ctx | grep -q 'PROJ-RULE-7'
 }
+# A project from someone else can ship rules.md as a link to a private file.
+RULES_EN='{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en"}'
+RULES_EN_MSG='[DMO] .claude/memokit/rules.md is a link or lies outside the project, so it is not read.'
+RULES_TR_MSG='[DMO] .claude/memokit/rules.md bir bağlantı ya da proje dışında, bu yüzden okunmadı.'
+rules_refused() {  # rules_refused MESSAGE
+  run_hook inject-rules.sh "$(prompt_payload 'x')"
+  [ "$status" -eq 0 ]
+  lacks "$output" 'PRIVATE-MARK-9'
+  ctx | grep -qF "$1"
+}
+rules_outside() {
+  OUTSIDE="$BATS_TEST_TMPDIR/outside"; mkdir -p "$OUTSIDE"
+  printf 'PRIVATE-MARK-9' > "$OUTSIDE/rules.md"
+}
+@test "rules.md linked to a file outside the project: not read, message (tr)" {
+  mk_project; rules_outside; mkdir -p "$PROJ/.claude/memokit"
+  ln -s "$OUTSIDE/rules.md" "$PROJ/.claude/memokit/rules.md"
+  rules_refused "$RULES_TR_MSG"
+}
+@test "rules.md linked to a file outside the project: not read, message (en)" {
+  mk_project "$RULES_EN"; rules_outside; mkdir -p "$PROJ/.claude/memokit"
+  ln -s "$OUTSIDE/rules.md" "$PROJ/.claude/memokit/rules.md"
+  rules_refused "$RULES_EN_MSG"
+}
+@test "rules.md linked to a file inside the project: also refused" {
+  mk_project; mkdir -p "$PROJ/.claude/memokit"
+  printf 'PRIVATE-MARK-9' > "$PROJ/inside.md"
+  ln -s "$PROJ/inside.md" "$PROJ/.claude/memokit/rules.md"
+  rules_refused "$RULES_TR_MSG"
+}
+@test "rules.md as a dangling link: message" {
+  mk_project; mkdir -p "$PROJ/.claude/memokit"
+  ln -s "$BATS_TEST_TMPDIR/nowhere" "$PROJ/.claude/memokit/rules.md"
+  rules_refused "$RULES_TR_MSG"
+}
+@test "rules.md behind a .claude/memokit link that leaves the project: not read, message" {
+  mk_project; rules_outside; mkdir -p "$PROJ/.claude"
+  [ ! -e "$PROJ/.claude/memokit" ]
+  ln -s "$OUTSIDE" "$PROJ/.claude/memokit"
+  rules_refused "$RULES_TR_MSG"
+}
+@test "plain rules.md: context is the base block, a blank and the file" {
+  mk_project
+  run_hook inject-rules.sh "$(prompt_payload 'x')"; base="$(ctx)"
+  lacks "$base" 'rules.md'
+  mkdir -p "$PROJ/.claude/memokit"; printf 'line one\nline "two" %%s\n' > "$PROJ/.claude/memokit/rules.md"
+  run_hook inject-rules.sh "$(prompt_payload 'x')"
+  [ "$(ctx)" = "$base $(cat "$PROJ/.claude/memokit/rules.md")" ]
+}
+@test "plain rules.md in a project root reached through a link is read" {
+  mk_project; mkdir -p "$PROJ/.claude/memokit"; printf 'PROJ-RULE-7' > "$PROJ/.claude/memokit/rules.md"
+  ln -s "$PROJ" "$BATS_TEST_TMPDIR/rootlink"
+  export CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/rootlink"
+  run_hook inject-rules.sh "$(prompt_payload 'x')"
+  ctx | grep -q 'PROJ-RULE-7'
+  lacks "$(ctx)" 'rules.md'
+}
 @test "resume and handoff hints use memokit names" {
   mk_project
   run_hook inject-rules.sh "$(prompt_payload 'devam et')";        ctx | grep -q 'memokit:resume'

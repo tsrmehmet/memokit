@@ -1,0 +1,276 @@
+#!/usr/bin/env bats
+load helpers
+
+LINE='memokit: this project is managed in Claude Code; Codex support for code projects comes in a later version.'
+
+setup() {
+  export HOME="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$HOME"
+  CORE="$MK_REPO/core"
+  HOOK="$CORE/codex/hook.sh"
+  MANIFEST="$CORE/.codex-plugin/plugin.json"
+  FIX="$MK_REPO/tests/fixtures/codex"
+  mk_content_project
+  TR="$BATS_TEST_TMPDIR/rollout.jsonl"
+}
+
+# payload NAME [CWD] [TRANSCRIPT] -- a fixture payload pointed at this test.
+payload() {
+  jq -c --arg cwd "${2:-$PROJ}" --arg tr "${3:-$TR}" '.cwd = $cwd | .transcript_path = $tr' "$FIX/$1.json"
+}
+# hook MODE JSON -- run merges stderr, so "silent" covers it too.
+hook() { run "$MK_BASH" "$HOOK" "$1" <<< "$2"; }
+silent() {
+  hook "$@"
+  [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "want silence: $status $output"; return 1; }
+}
+# context_of EVENT -- the additionalContext of the one JSON object in $output.
+context_of() {
+  [ "$status" -eq 0 ] || { echo "exit $status: $output" >&2; return 1; }
+  printf '%s' "$output" | jq -rs --arg e "$1" 'if length == 1 and .[0].hookSpecificOutput.hookEventName == $e
+    then .[0].hookSpecificOutput.additionalContext else error("shape") end'
+}
+# usage_record TOKENS [WINDOW] -- one token_count record of a transcript.
+usage_record() {
+  printf '{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":%s},"model_context_window":%s}}}\n' "$1" "${2:-258400}"
+}
+# warns TOKENS -- the context hook gave the warning for that many thousands.
+warns() {
+  hook context "$(payload post-tool-use)"
+  ctx="$(context_of PostToolUse)" || return 1
+  printf '%s' "$ctx" | grep -qF "$1k" || { echo "want $1k: $ctx"; return 1; }
+}
+# filler BYTES -- transcript lines that are no token record, about BYTES long.
+filler() {
+  awk -v n="$1" 'BEGIN { s = sprintf("%1000s", ""); gsub(/ /, "x", s)
+    for (i = 0; i < n / 1000; i++) printf "{\"type\":\"response_item\",\"payload\":{\"text\":\"%s\"}}\n", s }'
+}
+
+@test "manifest paths exist inside core/, its version is not above .claude-plugin/plugin.json" {
+  [ "$(jq -r .name "$MANIFEST")" = memokit ]
+  local k p
+  for k in hooks skills; do
+    p="$(jq -r ".$k" "$MANIFEST")"
+    case "$p" in ./*) ;; *) echo "$k not relative: $p"; false ;; esac
+    case "$p" in *..*) echo "$k leaves core/: $p"; false ;; esac
+    [ -e "$CORE/$p" ] || { echo "$k missing: $p"; false; }
+  done
+  jq -en --slurpfile c "$MANIFEST" --slurpfile m "$MK_REPO/.claude-plugin/plugin.json" \
+    'def v: .version | split(".") | map(tonumber); ($c[0] | v) <= ($m[0] | v)'
+}
+
+@test "marketplace.json points at ./core" {
+  local m="$MK_REPO/.agents/plugins/marketplace.json"
+  [ "$(jq -r '.plugins | length' "$m")" = 1 ]
+  [ "$(jq -r '.plugins[0].name' "$m")" = "$(jq -r .name "$MANIFEST")" ]
+  [ "$(jq -r '.plugins[0].source.source' "$m")" = local ]
+  [ "$(jq -r '.plugins[0].source.path' "$m")" = ./core ]
+}
+
+@test "hooks.json: three events, the limit on SessionStart only, scripts inside core/" {
+  local f="$CORE/codex/hooks.json"
+  [ "$(jq -r '.hooks | keys | join(",")' "$f")" = PostToolUse,SessionStart,UserPromptSubmit ]
+  [ "$(jq -r '.hooks.SessionStart[0].hooks[0].additionalContextLimit' "$f")" = 4000 ]
+  [ "$(jq '[.. | objects | select(has("additionalContextLimit"))] | length' "$f")" = 1 ]
+  [ "$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$f")" = 'bash "${PLUGIN_ROOT}/codex/hook.sh" open' ]
+  local e
+  for e in UserPromptSubmit PostToolUse; do
+    [ "$(jq -r ".hooks.$e[0].hooks[0].command" "$f")" = 'bash "${PLUGIN_ROOT}/codex/hook.sh" context' ]
+  done
+}
+
+@test "core/ copied alone to another folder: SessionStart still works" {
+  local copy="$BATS_TEST_TMPDIR/çekirdek kopya" cmd
+  cp -R "$CORE" "$copy"
+  cmd="$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$copy/codex/hooks.json")"
+  mkdir -p "$BATS_TEST_TMPDIR/elsewhere"
+  cd "$BATS_TEST_TMPDIR/elsewhere"
+  run env PLUGIN_ROOT="$copy" CLAUDE_PLUGIN_ROOT=/nonexistent "$MK_BASH" -c "$cmd" <<< "$(payload session-start)"
+  context_of SessionStart | grep -qF 'Session key: codex-00000000c0de'
+}
+
+@test "the script's own place wins over PLUGIN_ROOT and CLAUDE_PLUGIN_ROOT" {
+  run env PLUGIN_ROOT=/nonexistent CLAUDE_PLUGIN_ROOT=/nonexistent "$MK_BASH" "$HOOK" open <<< "$(payload session-start)"
+  context_of SessionStart | grep -qF 'Session key: codex-00000000c0de'
+}
+
+@test "SessionStart payload → valid JSON holding the opening" {
+  printf '# STATE\nLeft by: Codex · 2026-01-02 03:04\nNext step: çay "demle" \\ $(x)\n' > "$PROJ/docs/STATE.md"
+  hook open "$(payload session-start)"
+  ctx="$(context_of SessionStart)"
+  printf '%s' "$ctx" | grep -qF 'Next step: çay "demle" \ $(x)'
+  printf '%s' "$ctx" | grep -qF 'Talk to the user in: tr'
+  [ -f "$PROJ/.memokit/session/codex-00000000c0de" ]
+}
+
+@test "subfolder payload" {
+  mkdir -p "$PROJ/bölüm 1"
+  printf '# STATE\nLeft by: Codex · 2026-01-02 03:04\nNext step: bölüm sesini kaydet\n' > "$PROJ/docs/STATE.md"
+  hook open "$(payload session-start "$PROJ/bölüm 1")"
+  ctx="$(context_of SessionStart)"
+  printf '%s' "$ctx" | grep -qF "Read $(cd -P "$PROJ" && pwd -P)/AGENTS.md before working."
+  printf '%s' "$ctx" | grep -qxF 'Next step: bölüm sesini kaydet'
+}
+
+@test "a content project below a code project gets its opening, with its own .git or none" {
+  local outer="$BATS_TEST_TMPDIR/kod" kind inner
+  mkdir -p "$outer/.claude"
+  printf '{}' > "$outer/.claude/memokit.json"
+  for kind in git nogit; do
+    inner="$outer/kanal-$kind"
+    mkdir -p "$inner/.memokit" "$inner/docs"
+    printf '%s' "$DEFAULT_CONTENT_CONFIG" > "$inner/.memokit/config.json"
+    printf '# STATE\nLeft by: Codex · 2026-01-02 03:04\nNext step: %s\n' "$kind" > "$inner/docs/STATE.md"
+    if [ "$kind" = git ]; then git -C "$inner" init -q; fi
+    hook open "$(payload session-start "$inner")"
+    context_of SessionStart | grep -qxF "Next step: $kind" || { echo "$kind: $output"; false; }
+  done
+}
+
+@test "invalid config → the line that says why" {
+  printf '{' > "$PROJ/.memokit/config.json"
+  hook open "$(payload session-start)"
+  context_of SessionStart | grep -qF 'memokit is off in this session'
+  usage_record 250000 > "$TR"
+  silent context "$(payload post-tool-use)"
+}
+
+@test "code project → the one line" {
+  local code="$BATS_TEST_TMPDIR/kod projesi"
+  mkdir -p "$code/.claude" "$code/src"
+  printf '{}' > "$code/.claude/memokit.json"
+  hook open "$(payload session-start "$code/src")"
+  [ "$(context_of SessionStart)" = "$LINE" ]
+  [ ! -e "$code/.memokit" ]
+  usage_record 250000 > "$TR"
+  silent context "$(payload post-tool-use "$code")"
+  # it wins over a content project in the same folder
+  mkdir -p "$PROJ/.claude"
+  printf '{}' > "$PROJ/.claude/memokit.json"
+  hook open "$(payload session-start)"
+  [ "$(context_of SessionStart)" = "$LINE" ]
+  silent context "$(payload post-tool-use)"
+}
+
+@test "unrelated folder → no output" {
+  mkdir -p "$BATS_TEST_TMPDIR/other"
+  usage_record 250000 > "$TR"
+  silent open "$(payload session-start "$BATS_TEST_TMPDIR/other")"
+  silent context "$(payload post-tool-use "$BATS_TEST_TMPDIR/other")"
+  # a memokit.json in $HOME does not make every folder under it a code project
+  mkdir -p "$HOME/.claude" "$HOME/x"
+  printf '{}' > "$HOME/.claude/memokit.json"
+  silent open "$(payload session-start "$HOME/x")"
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/other")" ]
+}
+
+@test "context fires once at 200000 and not for a subagent payload" {
+  usage_record 199999 > "$TR"
+  silent context "$(payload post-tool-use)"
+  usage_record 200000 >> "$TR"
+  silent context "$(payload post-tool-use-subagent)"
+  silent open "$(payload post-tool-use-subagent)"
+  [ ! -e "$PROJ/.memokit/session" ]
+  warns 200
+  silent context "$(payload post-tool-use)"
+  silent context "$(payload user-prompt-submit)"
+}
+
+@test "UserPromptSubmit warns under its own event name" {
+  usage_record 210000 > "$TR"
+  hook context "$(payload user-prompt-submit)"
+  context_of UserPromptSubmit | grep -qF '210k'
+}
+
+@test "the window of the last record lowers the limit" {
+  usage_record 110000 128000 > "$TR"
+  warns 110
+}
+
+@test "half-written last line, missing transcript, unknown record → silent" {
+  silent context "$(payload post-tool-use)"
+  silent context "$(payload post-tool-use "$PROJ" "$PROJ")"
+  : > "$TR"
+  silent context "$(payload post-tool-use)"
+  printf '{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tok' > "$TR"
+  silent context "$(payload post-tool-use)"
+  {
+    printf '%s\n' '{"type":"event_msg","payload":{"type":"token_count","info":null}}'
+    printf '%s\n' '{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":"900000"}}}}'
+    printf '%s\n' '{"type":"other","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":900000}}}}'
+    printf '%s\n' '["token_count"]' '"token_count"' 'token_count {' '{"payload":"token_count"}'
+  } > "$TR"
+  silent context "$(payload post-tool-use)"
+}
+
+@test "the last complete record counts, also before a half-written line" {
+  {
+    usage_record 900000
+    usage_record 230000
+    printf '%s\n' '{"type":"event_msg","payload":{"type":"token_count","info":null}}'
+    printf '{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":800000'
+  } > "$TR"
+  warns 230
+}
+
+@test "only the end of the transcript is read" {
+  { usage_record 900000; filler 2000000; } > "$TR"
+  silent context "$(payload post-tool-use)"
+  usage_record 240000 >> "$TR"
+  warns 240
+}
+
+@test "MEMOKIT_CONTEXT_OFF=1 silences the warning" {
+  usage_record 250000 > "$TR"
+  export MEMOKIT_CONTEXT_OFF=1
+  silent context "$(payload post-tool-use)"
+}
+
+@test "garbage payload → exit 0, no output" {
+  usage_record 250000 > "$TR"
+  local mode p
+  for mode in open context bogus ''; do
+    for p in '' 'not json' '[1]' '"x"' '12' 'null' '{' '{}' '{"cwd":5,"session_id":"a"}' \
+      '{"cwd":"relative","session_id":"a","hook_event_name":"PostToolUse"}' \
+      "$(payload post-tool-use)trailing" "$(payload post-tool-use | jq -c 'del(.session_id)')" \
+      "$(payload post-tool-use | jq -c 'del(.cwd)')"; do
+      silent "$mode" "$p"
+    done
+  done
+  # an unknown event name or mode says nothing
+  silent context "$(payload session-start)"
+  silent bogus "$(payload post-tool-use)"
+  [ ! -e "$PROJ/.memokit/session" ]
+}
+
+@test "no jq: silent" {
+  local bin
+  bin="$(path_without jq)"
+  usage_record 250000 > "$TR"
+  run env PATH="$bin" "$MK_BASH" "$HOOK" open <<< "$(payload session-start)"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run env PATH="$bin" "$MK_BASH" "$HOOK" context <<< "$(payload post-tool-use)"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "exactly three skills" {
+  [ "$(cd "$CORE/codex/skills" && ls | tr '\n' ' ')" = "handoff init resume " ]
+  local s f ref
+  for s in init handoff resume; do
+    f="$CORE/codex/skills/$s/SKILL.md"
+    [ "$(sed -n 1p "$f")" = '---' ]
+    [ "$(sed -n 2p "$f")" = "name: $s" ]
+    sed -n 3p "$f" | grep -q '^description: [^:]*\(:[^ ][^:]*\)*$' || { echo "$s: description line"; false; }
+    [ "$(sed -n 4p "$f")" = '---' ]
+    ref="../../../procedures/$s.md"
+    grep -qF "$ref" "$f" || { echo "$s: no $ref"; false; }
+    [ -f "${f%/*}/$ref" ] || { echo "$s: $ref does not resolve"; false; }
+    [ "$(wc -l < "$f")" -le 15 ]
+  done
+  for s in handoff resume; do
+    sed -n 3p "$CORE/codex/skills/$s/SKILL.md" | grep -qF 'description: Only in projects that have .memokit/config.json — '
+  done
+  lacks "$(sed -n 3p "$CORE/codex/skills/init/SKILL.md")" 'Only in projects that have'
+}

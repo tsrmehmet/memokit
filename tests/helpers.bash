@@ -156,6 +156,20 @@ mk_blob() {
   dd if=/dev/zero of="$1" bs=1024 count="$2" 2>/dev/null
 }
 
+DEFAULT_CONTENT_CONFIG='{"version":1,"kind":"content","project":{"name":"Demo","tag":"DMO"},"language":"tr"}'
+
+# mk_content_project [CONFIG_JSON] -- a content project without git; its path
+# holds a space and a Turkish letter. PROJ is the physical path.
+mk_content_project() {
+  PROJ="$(mktemp -d "${MK_FIXTMP}/mk içerik ş.XXXXXX")"
+  PROJ="$(cd -P "$PROJ" && pwd -P)"
+  mkdir -p "$PROJ/.memokit" "$PROJ/docs"
+  printf '%s' "${1:-$DEFAULT_CONTENT_CONFIG}" > "$PROJ/.memokit/config.json"
+  printf '# AGENTS\n' > "$PROJ/AGENTS.md"
+  printf '# STATE\nLeft by: Claude Code · 2026-12-22 21:40\nNext step: demo\n' > "$PROJ/docs/STATE.md"
+  export PROJ
+}
+
 # A project carrying legacy per-repo hooks (shared by migrate and inventory tests).
 legacy_project() {
   mk_project none; mkdir -p "$PROJ/.claude/hooks" "$PROJ/.claude/agents" "$PROJ/.claude/skills/handoff"

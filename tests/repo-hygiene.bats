@@ -50,10 +50,16 @@ load helpers
   printf '%s' "$sec" | grep -qF "Claude Code's sandbox"
   printf '%s' "$sec" | grep -qF '**Subdirectory launch.**'
 }
-@test "changelog: 0.12.0 entry matches plugin.json version" {
+@test "changelog: 0.13.0 entry matches plugin.json version" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.12.0" ]
+  [ "$v" = "0.13.0" ]
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
+  sec="$(awk '/^## 0\.13\.0/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  for w in '### Content projects' '### Codex' '### Claude Code hooks and skills' '### Limits'; do
+    printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
+  done
+}
+@test "changelog: 0.12.0 entry is still present" {
   sec="$(awk '/^## 0\.12\.0/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
   for w in '### Hooks' '### Working model'; do
     printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
@@ -186,7 +192,7 @@ load helpers
 }
 @test "hooks: no writer piped into grep -q/-m or head is left loud" {
   cd "$MK_REPO"
-  run awk -f tests/lint-pipe-writers.awk hooks/*.sh hooks/lib/*.sh skills/*/scripts/*.sh
+  run awk -f tests/lint-pipe-writers.awk hooks/*.sh hooks/lib/*.sh skills/*/scripts/*.sh core/bin/*.sh core/lib/*.sh core/codex/*.sh
   [ -z "$output" ] || { echo "$output"; false; }
 }
 # macOS bash 3.2 does not stop on a failing `[[ ... ]]` that is not the last

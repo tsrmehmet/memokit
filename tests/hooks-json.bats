@@ -24,6 +24,8 @@ load helpers
     'Stop||check-state-stale.sh|8' \
     'SubagentStop||check-subagent-background.sh|5' \
     'SubagentStop||check-subagent-scratch.sh|10' \
+    'SessionStart|startup|resume|clear|compact|content-open.sh|15' \
+    'Stop||content-context.sh|8' \
     'UserPromptSubmit||inject-rules.sh|5' | LC_ALL=C sort)" ]
 }
 

@@ -146,8 +146,11 @@ silently — the activation gate applies before config loading is attempted.
 
 ## Non-guard preamble
 
-Used by every other hook (session-start.sh deviates from this, see Task 7 —
-it must still print the init hint when the project is inactive).
+Used by the other hooks of code projects (session-start.sh deviates from
+this, see Task 7 — it must still print the init hint when the project is
+inactive). The content hooks (`content-open.sh`, `content-context.sh`) do the
+reverse: they exit when `mk_active` and act only in a content project
+(`.memokit/config.json`).
 
 ```bash
 set -u

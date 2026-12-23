@@ -573,3 +573,53 @@ assert_no_warn() {
   run_hook session-start.sh '{}'
   assert_no_warn 'expects the orchestrator on Opus'
 }
+
+# A project from someone else could point docs/STATE.md (or docs/) at a
+# private file: a link is not read into the opening.
+mk_secret_state() {
+  secret="$(mktemp -d "${MK_FIXTMP}/mksecret.XXXXXX")"
+  printf 'PRIVATE-MARKER-4711\n' > "$secret/STATE.md"
+}
+# assert_link_refused TEXT -- the link message is there, no file content, no
+# "could not be read".
+assert_link_refused() {
+  [ "$status" -eq 0 ]
+  [ "$(ctx | grep -cF "$1")" -eq 1 ]
+  lacks "$(ctx)" 'PRIVATE-MARKER-4711'
+  lacks "$(ctx)" 'could not be read'
+  lacks "$(ctx)" 'okunamadı'
+}
+@test "a symlinked docs/STATE.md is not read (tr)" {
+  mk_project; mk_secret_state
+  ln -sf "$secret/STATE.md" "$PROJ/docs/STATE.md"
+  run_hook session-start.sh '{}'
+  assert_link_refused '[DMO] docs/STATE.md bir bağlantı'
+  ctx | grep -q '/memokit:resume'
+}
+@test "a symlinked docs/STATE.md is not read (en)" {
+  mk_project '{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en"}'; mk_secret_state
+  ln -sf "$secret/STATE.md" "$PROJ/docs/STATE.md"
+  run_hook session-start.sh '{}'
+  assert_link_refused '[DMO] docs/STATE.md is a link'
+}
+@test "a symlinked docs/ is not read through" {
+  mk_project; mk_secret_state
+  mv "$PROJ/docs" "$PROJ/docs.real"; ln -s "$secret" "$PROJ/docs"
+  run_hook session-start.sh '{}'
+  assert_link_refused 'docs/STATE.md bir bağlantı'
+}
+@test "a dangling docs/STATE.md link gives the link message" {
+  mk_project '{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en"}'
+  ln -sf "$PROJ/no-such-file" "$PROJ/docs/STATE.md"
+  run_hook session-start.sh '{}'
+  assert_link_refused '[DMO] docs/STATE.md is a link'
+}
+@test "invalid config: a symlinked docs/STATE.md is not read (tr and en)" {
+  for pair in 'tr:bir bağlantı' 'en:is a link'; do
+    mk_project "{\"version\":1,\"project\":{\"name\":\"D\",\"tag\":\"bad\"},\"language\":\"${pair%%:*}\"}"; mk_secret_state
+    ln -sf "$secret/STATE.md" "$PROJ/docs/STATE.md"
+    run_hook session-start.sh '{}'
+    ctx | grep -q 'memokit.json'
+    assert_link_refused "docs/STATE.md ${pair#*:}"
+  done
+}

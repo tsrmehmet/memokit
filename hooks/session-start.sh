@@ -6,12 +6,12 @@
 # session-start-wm.sh injects it in two parts of its own.
 #
 # This hook deviates from the canonical non-guard preamble (see
-# hooks/lib/README.md): every other hook gates on `mk_active` and exits 0
-# silently when the project has no .claude/memokit.json. session-start.sh
-# instead prints a one-line, opt-out init hint in that case (see the
-# "not active" branch below) -- the ONE exception to the activation gate --
-# so a project that never ran /memokit:init still hears about it once per
-# session, without memokit ever running its own setup unprompted.
+# hooks/lib/README.md): the hooks of code projects gate on `mk_active` and
+# exit 0 silently when the project has no .claude/memokit.json (the content
+# hooks, content-*.sh, act only without it, in projects with
+# .memokit/config.json). session-start.sh instead can print a one-line,
+# opt-in init hint in that case (see the "not active" branch below), without
+# memokit ever running its own setup unprompted.
 #
 # MUST NEVER BLOCK THE SESSION: every branch below ends in `exit 0`. A
 # missing health script, an invalid config or a
@@ -64,19 +64,31 @@ legacy_hooks_present() {
   [ -n "$top" ] && [ -d "$top/.claude/hooks" ]
 }
 
+# A content project (.memokit/config.json) is set up: no init hint there.
+content_project() {
+  local dir="${CLAUDE_PROJECT_DIR:-}"
+  [ -n "$dir" ] || dir="$(printf '%s' "$PAYLOAD" | jq -r '.cwd // empty' 2>/dev/null)"
+  (
+    # shellcheck source-path=SCRIPTDIR source=../core/lib/content.sh
+    . "$MK_HOOKS_DIR/../core/lib/content.sh" && mkc_root "${dir:-$MK_ROOT}"
+  ) >/dev/null 2>&1
+}
+
 if ! mk_active; then
   # Init hint: off by default (memokit is enabled at user level, so it would
   # otherwise land in every repo). Only when (a) the user opted in with
   # MEMOKIT_INIT_HINT=1 and the legacy MEMOKIT_NO_INIT_HINT=1 is not set, (b)
   # the root resolves, (c) it is a git work tree, and (d) there is no legacy
   # .claude/hooks (at the root or the git top level) -- a project already
-  # carrying a legacy hook setup gets no unsolicited suggestion. This is the
-  # sole codepath that runs without an active memokit.json; everything below
+  # carrying a legacy hook setup gets no unsolicited suggestion, and (e) it is
+  # not a content project. This is this
+  # hook's only codepath without an active memokit.json; everything below
   # this block requires mk_active.
   if [ "${MEMOKIT_INIT_HINT:-0}" = "1" ] && [ "${MEMOKIT_NO_INIT_HINT:-0}" != "1" ] \
      && [ -n "$MK_ROOT" ] \
      && git -C "$MK_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
-     && ! legacy_hooks_present; then
+     && ! legacy_hooks_present \
+     && ! content_project; then
     lang="en"
     case "${LANG:-}" in tr*) lang="tr" ;; esac
     # mk_load_config (which normally loads messages) is never reached on
@@ -108,7 +120,13 @@ if [ "${CLAUDE_CODE_CHILD_SESSION:-0}" != 1 ] &&
   fi
 fi
 
-STATE="$(cat "$MK_ROOT/docs/STATE.md" 2>/dev/null || mk_msg SS_STATE_UNREADABLE)"
+# A project from someone else could point the file (or docs/) at a private
+# one: a link is not read into the opening.
+if [ -L "$MK_ROOT/docs" ] || [ -L "$MK_ROOT/docs/STATE.md" ]; then
+  STATE="$(mk_msg SS_STATE_LINK)"
+else
+  STATE="$(cat "$MK_ROOT/docs/STATE.md" 2>/dev/null || mk_msg SS_STATE_UNREADABLE)"
+fi
 nl=$'\n'
 
 # Settings risk scan (Task 8): optional and sourced only if present, so this

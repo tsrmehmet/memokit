@@ -1,11 +1,13 @@
 ---
 name: resume
-description: Only in projects that have .claude/memokit.json — continue where the last session stopped; use the injected docs/STATE.md, pick the single next step, check health, confirm with the user in one sentence, then delegate. Use when the user says /resume, "devam et" or "continue".
+description: Only in projects that have .claude/memokit.json or .memokit/config.json — continue where the last session stopped; use the injected docs/STATE.md, pick the single next step, check health, confirm with the user in one sentence, then delegate. Use when the user says /resume, "devam et" or "continue".
 ---
 
 # Resume — session open ritual
 
 Talk to the user in the project `language` (`.claude/memokit.json`).
+
+**Content project** (`.memokit/config.json` in the project root or above it, and no `.claude/memokit.json`): nothing below applies. Here `<core>` is `${CLAUDE_PLUGIN_ROOT}/core`: read `<core>/procedures/resume.md` and follow it instead.
 
 0. **memokit gate.** If `.claude/memokit.json` does not exist in the project root, stop: say memokit is not configured here and use the project's own resume skill/ritual instead. Do nothing else from this skill.
 1. **STATE.** The SessionStart hook already injected `docs/STATE.md`. If it did, do **not** read it again.
