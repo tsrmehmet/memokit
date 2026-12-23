@@ -1,0 +1,10 @@
+{
+  "memokit": {
+    "SessionStart": [
+      { "type": "command", "command": "bash ./antigravity/hook.sh open", "timeout": 20 }
+    ],
+    "PreInvocation": [
+      { "type": "command", "command": "bash ./antigravity/hook.sh context", "timeout": 20 }
+    ]
+  }
+}

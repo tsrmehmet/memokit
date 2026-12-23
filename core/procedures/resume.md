@@ -16,7 +16,7 @@ next to this file. Talk to the user in the project's language.
    ```
 
    - `<folder>`: the folder this session works in.
-   - `<session id>`: if your context has a `Session key:` line, in the newest one the part after `claude-` or `codex-`. Otherwise your
+   - `<session id>`: if your context has a `Session key:` line, in the newest one the part after `claude-`, `codex-` or `antigravity-`. Otherwise your
      session id; if you do not know it, the current date and time as digits.
    - Exit 3: this is not a content project. Say so and stop.
    - Exit 4: `.memokit/config.json` is invalid. Tell the user the line it printed and stop.

@@ -40,20 +40,6 @@ say() {
     '{hookSpecificOutput: {hookEventName: $event, additionalContext: .}}'
 }
 
-# code_project -- cwd belongs to a code project. $HOME and above are not
-# searched, as for the root of a content project.
-code_project() {
-  local d home=""
-  d="$(CDPATH='' cd -P -- "$cwd" && pwd -P)" || return 1
-  if [ -n "${HOME:-}" ]; then home="$(CDPATH='' cd -P -- "$HOME" && pwd -P)"; fi
-  while [ -n "$d" ] && [ "$d" != "/" ]; do
-    case "$home/" in "$d"/*) return 1 ;; esac
-    if [ -e "$d/.claude/memokit.json" ]; then return 0; fi
-    d="${d%/*}"
-  done
-  return 1
-}
-
 run_open() {
   local text status
   [ "$event" = "SessionStart" ] || return 0
@@ -63,7 +49,11 @@ run_open() {
   # 3: no content project; a code project above a content root does not hide it.
   case "$status" in
     0|4) say "$text" ;;
-    3) if code_project; then say "$CODE_LINE"; fi ;;
+    3)
+      # shellcheck source-path=SCRIPTDIR source=../lib/content.sh
+      . "$CORE_DIR/lib/content.sh" || return 0
+      if mkc_code_project "$cwd"; then say "$CODE_LINE"; fi
+      ;;
   esac
 }
 

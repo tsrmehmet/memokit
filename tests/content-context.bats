@@ -1,14 +1,14 @@
 #!/usr/bin/env bats
 load helpers
 
-ID=01a29d39-b9de-7692-bec0-9d397692bec0
+ID=0a000000-0000-7000-8000-00000000c0de
 
 setup() {
   export HOME="$BATS_TEST_TMPDIR/home"
   mkdir -p "$HOME"
   CTX_SH="$MK_REPO/core/bin/memokit-context.sh"
   mk_content_project
-  BAND="$PROJ/.memokit/session/claude-9d397692bec0.band"
+  BAND="$PROJ/.memokit/session/claude-00000000c0de.band"
 }
 
 # ctx_run TOOL USED [ARGS...] -- run merges stderr, so "silent" covers it too.
@@ -48,9 +48,9 @@ fires() {
   fires claude 400000
 }
 
-@test "codex: window 258400 keeps the limit of 200000" {
-  silent codex 199999 --window 258400
-  fires codex 200000 --window 258400
+@test "codex: window 258400 keeps the limit of 175000" {
+  silent codex 174999 --window 258400
+  fires codex 175000 --window 258400
 }
 
 @test "codex: window 128000 warns at 80 percent, bands count from there" {
@@ -61,14 +61,35 @@ fires() {
 }
 
 @test "no window: the configured limit of each tool" {
-  silent codex 199999
-  fires codex 200000
+  silent codex 174999
+  fires codex 175000
   silent claude 200000
   printf '%s' '{"version":1,"kind":"content","project":{"name":"D","tag":"DMO"},"contextBudget":{"claude":5000,"codex":7000}}' > "$PROJ/.memokit/config.json"
   silent claude 4999
   fires claude 5000
   silent codex 6999
   fires codex 7000
+}
+
+@test "antigravity: 175000 by default, or the configured limit; the others keep theirs" {
+  silent antigravity 174999
+  fires antigravity 175000
+  [ -f "$PROJ/.memokit/session/antigravity-00000000c0de.band" ]
+  [ ! -e "$BAND" ]
+  printf '%s' '{"version":1,"kind":"content","project":{"name":"D","tag":"DMO"},"contextBudget":{"antigravity":9000}}' > "$PROJ/.memokit/config.json"
+  rm "$PROJ/.memokit/session/antigravity-00000000c0de.band"
+  silent antigravity 8999
+  fires antigravity 9000
+  silent claude 299999
+  fires claude 300000
+  silent codex 174999
+  fires codex 175000
+}
+
+@test "antigravity: never above 80 percent of a given window; an unknown tool is silent" {
+  silent antigravity 102399 --window 128000
+  fires antigravity 102400 --window 128000
+  silent gemini 400000
 }
 
 @test "two tools and two sessions keep their own bands" {
@@ -135,7 +156,7 @@ fires() {
       [ "$status" -eq 0 ]
       key="${lines[0]#Session key: }"
       rm -f "$PROJ/.memokit/session/$key.band"
-      run env ${loc:+LC_ALL="$loc"} "$MK_BASH" "$CTX_SH" --tool codex --dir "$PROJ" --session "$id" --used 200000
+      run env ${loc:+LC_ALL="$loc"} "$MK_BASH" "$CTX_SH" --tool codex --dir "$PROJ" --session "$id" --used 175000
       [ -f "$PROJ/.memokit/session/$key.band" ] || { echo "id '$id' locale '$loc': no $key.band"; ls "$PROJ/.memokit/session"; false; }
     done
   done

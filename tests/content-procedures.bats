@@ -132,11 +132,11 @@ draft() {
 
 @test "resume.md: opening again with the key's own part keeps the key and reads the new STATE" {
   mk_content_project
-  export P_DIR="$PROJ" P_TOOL=claude P_ID=01a29d39-b9de-7692-bec0-9d397692bec0
+  export P_DIR="$PROJ" P_TOOL=claude P_ID=0a000000-0000-7000-8000-00000000c0de
   state "old step"
   run_command resume.md open
   key="$(printf '%s\n' "$output" | sed -n 's/^Session key: //p')"
-  [ "$key" = "claude-9d397692bec0" ]
+  [ "$key" = "claude-00000000c0de" ]
   # another tool hands off meanwhile
   run "$MK_BASH" "$P_CORE/bin/memokit-state.sh" open --tool codex --dir "$PROJ" --session abc123
   export P_KEY=codex-abc123
@@ -222,6 +222,26 @@ draft() {
   done
   # the phone step does not exist in Codex
   grep -qE '^\| notify the phone \|.*\| *skip *\|$' "$PROCS/tools.md"
+}
+
+@test "tools.md has a filled Antigravity cell in every row" {
+  rows="$(grep -E '^\|' "$PROCS/tools.md" | grep -vE '^\|[-|]+\|$')"
+  [ "$(printf '%s\n' "$rows" | wc -l | tr -d ' ')" -eq 9 ]
+  bad="$(printf '%s\n' "$rows" | awk -F'|' 'NF != 6 || $5 !~ /[^ ]/')"
+  [ -z "$bad" ] || { echo "$bad"; false; }
+  has tools.md '| Action | Claude Code | Codex | Antigravity |'
+  has tools.md '| Value | Claude Code | Codex | Antigravity |'
+  has tools.md '`run_command`'
+  has tools.md '`invoke_subagent`'
+  has tools.md '| `claude` | `codex` | `antigravity` |'
+  has tools.md '| `Claude Code` | `Codex` | `Antigravity` |'
+  grep -qE '^\| notify the phone \|.*\| *skip *\| *skip *\|$' "$PROCS/tools.md"
+  run grep -l 'Antigravity' "$PROCS"/*.md
+  [ "$output" = "$PROCS/tools.md" ] || { echo "$output"; false; }
+}
+
+@test "resume.md names the antigravity key prefix" {
+  has resume.md '`claude-`, `codex-` or `antigravity-`'
 }
 
 @test "procedures name no absolute path, tool variable or file outside core/" {

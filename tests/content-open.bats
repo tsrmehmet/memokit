@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 load helpers
 
-ID=01a29d39-b9de-7692-bec0-9d397692bec0
+ID=0a000000-0000-7000-8000-00000000c0de
 
 setup() {
   export HOME="$BATS_TEST_TMPDIR/home"
@@ -23,14 +23,14 @@ big_state() {
   mkdir -p "$HOME/Beyin" "$PROJ/alt"
   mk_open codex "$PROJ/alt"
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "Session key: codex-9d397692bec0" ]
+  [ "${lines[0]}" = "Session key: codex-00000000c0de" ]
   a="$(line_of "$PROJ/AGENTS.md")"; r="$(line_of '../CLAUDE.md')"; b="$(line_of "$HOME/Beyin")"
   s="$(line_of 'Next step: demo')"; w="$(line_of '# memokit working model')"
   [ "$a" -lt "$r" ]; [ "$r" -lt "$b" ]; [ "$b" -lt "$s" ]; [ "$s" -lt "$w" ]
   says 'Talk to the user in: tr'
   says 'not an approval'
   says 'Left by: Claude Code · 2026-12-22 21:40'
-  [ "$(cat "$PROJ/.memokit/session/codex-9d397692bec0")" = "$(cksum < "$PROJ/docs/STATE.md")" ]
+  [ "$(cat "$PROJ/.memokit/session/codex-00000000c0de")" = "$(cksum < "$PROJ/docs/STATE.md")" ]
 }
 
 @test "session key: punctuation dropped, short ids kept whole" {
@@ -76,6 +76,39 @@ big_state() {
   lacks "$output" "$PROJ/AGENTS.md"
 }
 
+@test "antigravity: the key is antigravity- and the last 12 letters and digits" {
+  mk_content_project
+  mk_open antigravity
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "Session key: antigravity-00000000c0de" ]
+  [ "$(cat "$PROJ/.memokit/session/antigravity-00000000c0de")" = "$(cksum < "$PROJ/docs/STATE.md")" ]
+}
+
+@test "antigravity, from a subfolder: the root AGENTS.md and the shared rules are named" {
+  mk_content_project '{"version":1,"kind":"content","project":{"name":"Demo","tag":"DMO"},"sharedRules":["../CLAUDE.md"]}'
+  mkdir -p "$PROJ/bölüm 1"
+  mk_open antigravity "$PROJ/bölüm 1"
+  [ "$status" -eq 0 ]
+  says "Read $PROJ/AGENTS.md before working."
+  says 'Read these before working'
+  says "- $PROJ/../CLAUDE.md"
+  mk_open antigravity
+  [ "$status" -eq 0 ]
+  lacks "$output" "$PROJ/AGENTS.md"
+  says "- $PROJ/../CLAUDE.md"
+}
+
+@test "an unknown tool is refused" {
+  mk_content_project
+  local t
+  for t in gemini Antigravity agy; do
+    mk_open "$t"
+    [ "$status" -eq 2 ] || { echo "$t: $status $output"; false; }
+    says 'usage: memokit-state.sh open --tool claude|codex|antigravity '
+  done
+  [ ! -e "$PROJ/.memokit/session" ]
+}
+
 @test "missing STATE" {
   mk_content_project
   rm "$PROJ/docs/STATE.md"
@@ -83,7 +116,7 @@ big_state() {
   [ "$status" -eq 0 ]
   says 'docs/STATE.md does not exist'
   says '# memokit working model'
-  [ "$(cat "$PROJ/.memokit/session/claude-9d397692bec0")" = "none" ]
+  [ "$(cat "$PROJ/.memokit/session/claude-00000000c0de")" = "none" ]
 }
 
 @test "9000-byte Turkish STATE" {
@@ -108,7 +141,7 @@ big_state() {
     run grep -vxF 'çğıöşü ÇĞİÖŞÜ satır' <<< "$output"
     [ -z "$output" ]
   done
-  rec="$(cat "$PROJ/.memokit/session/codex-9d397692bec0")"
+  rec="$(cat "$PROJ/.memokit/session/codex-00000000c0de")"
   [ "$rec" = "$(cksum < "$PROJ/docs/STATE.md")" ]
 }
 
@@ -127,7 +160,7 @@ unreadable_state() {
   grep -qF '# memokit working model' "$BATS_TEST_TMPDIR/out"
   run grep -e 'does not exist' -e 'State from docs' "$BATS_TEST_TMPDIR/out"
   [ -z "$output" ]
-  [ "$(cat "$PROJ/.memokit/session/claude-9d397692bec0")" = "unreadable" ]
+  [ "$(cat "$PROJ/.memokit/session/claude-00000000c0de")" = "unreadable" ]
 }
 
 @test "unreadable STATE: no permission" {
@@ -202,7 +235,7 @@ unreadable_state() {
   [ "$hung" -eq 0 ] || { echo "open blocked on the pipe"; false; }
   [ ! -s "$BATS_TEST_TMPDIR/err" ]
   grep -qF 'exists but could not be read' "$BATS_TEST_TMPDIR/out"
-  [ "$(cat "$PROJ/.memokit/session/claude-9d397692bec0")" = "unreadable" ]
+  [ "$(cat "$PROJ/.memokit/session/claude-00000000c0de")" = "unreadable" ]
 }
 
 @test "a long shared rules list still keeps the whole opening within 10000 bytes" {

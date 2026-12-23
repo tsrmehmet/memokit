@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Context warning of a content project, for both tools. bash 3.2-safe.
-#   memokit-context.sh --tool claude|codex --dir DIR --session ID --used N [--window W]
+# Context warning of a content project, for every tool. bash 3.2-safe.
+#   memokit-context.sh --tool claude|codex|antigravity --dir DIR --session ID --used N [--window W]
 # Prints one line when N tokens reach the threshold, then every STEP tokens;
 # otherwise nothing. It runs inside hooks: any error is silent, the exit is 0.
 
@@ -29,7 +29,7 @@ while [ $# -gt 0 ]; do
   esac
   shift 2
 done
-case "$tool" in claude|codex) ;; *) exit 0 ;; esac
+case "$tool" in claude|codex|antigravity) ;; *) exit 0 ;; esac
 [ -n "$dir" ] || exit 0
 plain_number "$used" || exit 0
 if [ "$has_window" -eq 1 ]; then plain_number "$window" || exit 0; fi
@@ -49,6 +49,7 @@ mkc_load_config "$root" || exit 0
 
 limit="$MKC_LIMIT_CLAUDE"
 if [ "$tool" = "codex" ]; then limit="$MKC_LIMIT_CODEX"; fi
+if [ "$tool" = "antigravity" ]; then limit="$MKC_LIMIT_ANTIGRAVITY"; fi
 # never above 80 % of the window; 10# because a leading zero means octal
 if [ "$has_window" -eq 1 ]; then
   cap=$((10#$window * 80 / 100))

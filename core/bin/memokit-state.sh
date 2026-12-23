@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# State of a content project, for both tools. bash 3.2-safe.
-#   memokit-state.sh open --tool claude|codex --dir DIR --session ID
+# State of a content project, for every tool. bash 3.2-safe.
+#   memokit-state.sh open --tool claude|codex|antigravity --dir DIR --session ID
 #   memokit-state.sh begin-write --dir DIR --key KEY [--merged]
 #   memokit-state.sh verify --dir DIR --key KEY
 # Exit: 0 ok, 2 usage, 3 not a content project, 4 invalid config,
@@ -21,7 +21,7 @@ BACKUP_KEEP=20
 
 usage() {
   {
-    printf 'usage: memokit-state.sh open --tool claude|codex --dir DIR --session ID\n'
+    printf 'usage: memokit-state.sh open --tool claude|codex|antigravity --dir DIR --session ID\n'
     printf '       memokit-state.sh begin-write --dir DIR --key KEY [--merged]\n'
     printf '       memokit-state.sh verify --dir DIR --key KEY\n'
   } >&2
@@ -41,7 +41,7 @@ open_head() {
   if [ -n "$MKC_CONFIG_WARN" ]; then
     printf 'memokit: unknown keys in .memokit/config.json: %s\n' "$MKC_CONFIG_WARN"
   fi
-  if [ "$tool" = "codex" ]; then
+  if [ "$tool" != "claude" ]; then
     if [ "$here" != "$root" ]; then printf 'Read %s/AGENTS.md before working.\n' "$root"; fi
     if [ -n "$MKC_SHARED_RULES" ]; then
       rules="$(printf '%s\n' "$MKC_SHARED_RULES" | ROOT="$root" LC_ALL=C awk '
@@ -108,7 +108,7 @@ cmd_open() {
     esac
     shift 2
   done
-  case "$tool" in claude|codex) ;; *) usage ;; esac
+  case "$tool" in claude|codex|antigravity) ;; *) usage ;; esac
   [ -n "$dir" ] || usage
   # the last 12 letters and digits: Codex ids start with a timestamp
   id="$(printf '%s' "$session" | LC_ALL=C tr -cd 'A-Za-z0-9')"
@@ -169,7 +169,7 @@ quoted() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 # state_args "$@" -- sets root, key and merged for begin-write and verify.
 state_args() {
-  local LC_ALL=C dir="" pattern='^(claude|codex)-[A-Za-z0-9]{1,12}$'
+  local LC_ALL=C dir="" pattern='^(claude|codex|antigravity)-[A-Za-z0-9]{1,12}$'
   key=""; merged=""
   while [ $# -gt 0 ]; do
     if [ "$1" = "--merged" ]; then merged=1; shift; continue; fi
@@ -373,7 +373,7 @@ $backup" || fail 'cannot write .memokit/session. Nothing is marked.'
 state_lines() {
   NAME="$1" LC_ALL=C awk '
     function left_by_ok(line,   d, y, m, day, last) {
-      if (line !~ /^Left by: (Claude Code|Codex) · [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]$/) return 0
+      if (line !~ /^Left by: (Claude Code|Codex|Antigravity) · [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]$/) return 0
       d = substr(line, length(line) - 15)
       y = substr(d, 1, 4) + 0; m = substr(d, 6, 2) + 0; day = substr(d, 9, 2) + 0
       if (m < 1 || m > 12) return 0
@@ -387,7 +387,7 @@ state_lines() {
     NR == 3 { three = ($0 ~ /^Next step: .*[^[:space:]]/) }
     END {
       if (!one) print "memokit: line 1 of " ENVIRON["NAME"] " must be: # STATE"
-      if (!two) print "memokit: line 2 must be: Left by: <Claude Code|Codex> · YYYY-MM-DD HH:MM (a real date)"
+      if (!two) print "memokit: line 2 must be: Left by: <Claude Code|Codex|Antigravity> · YYYY-MM-DD HH:MM (a real date)"
       if (!three) print "memokit: line 3 must be: Next step: <one sentence>"
     }' "$1"
 }

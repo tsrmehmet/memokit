@@ -164,14 +164,14 @@ filler() {
   [ -z "$(ls -A "$BATS_TEST_TMPDIR/other")" ]
 }
 
-@test "context fires once at 200000 and not for a subagent payload" {
-  usage_record 199999 > "$TR"
+@test "context fires once at 175000 and not for a subagent payload" {
+  usage_record 174999 > "$TR"
   silent context "$(payload post-tool-use)"
-  usage_record 200000 >> "$TR"
+  usage_record 175000 >> "$TR"
   silent context "$(payload post-tool-use-subagent)"
   silent open "$(payload post-tool-use-subagent)"
   [ ! -e "$PROJ/.memokit/session" ]
-  warns 200
+  warns 175
   silent context "$(payload post-tool-use)"
   silent context "$(payload user-prompt-submit)"
 }
@@ -240,6 +240,12 @@ filler() {
   # an unknown event name or mode says nothing
   silent context "$(payload session-start)"
   silent bogus "$(payload post-tool-use)"
+  [ ! -e "$PROJ/.memokit/session" ]
+}
+
+@test "a relative cwd that leads into the project → no output" {
+  cd "$PROJ"
+  silent open "$(payload session-start .)"
   [ ! -e "$PROJ/.memokit/session" ]
 }
 

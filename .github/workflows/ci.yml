@@ -10,9 +10,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: shellcheck
-        run: shellcheck -x hooks/*.sh hooks/lib/*.sh skills/init/scripts/*.sh skills/handoff/scripts/*.sh skills/sweep/scripts/*.sh skills/parallel/scripts/*.sh skills/learn/scripts/*.sh core/lib/*.sh core/bin/*.sh core/codex/*.sh tools/*.sh bin/*
+        run: shellcheck -x hooks/*.sh hooks/lib/*.sh skills/init/scripts/*.sh skills/handoff/scripts/*.sh skills/sweep/scripts/*.sh skills/parallel/scripts/*.sh skills/learn/scripts/*.sh core/lib/*.sh core/bin/*.sh core/codex/*.sh core/antigravity/*.sh tools/*.sh bin/*
       - name: json manifests
-        run: for f in .claude-plugin/*.json hooks/hooks.json schema/*.json examples/*.json core/.codex-plugin/*.json core/codex/*.json .agents/plugins/*.json; do jq empty "$f"; done
+        run: for f in .claude-plugin/*.json hooks/hooks.json schema/*.json examples/*.json core/.codex-plugin/*.json core/codex/*.json core/.antigravity-plugin/*.json core/hooks.json .agents/plugins/*.json; do jq empty "$f"; done
       - name: schema validates example
         run: npx -y ajv-cli@5 validate -s schema/memokit.schema.json -d examples/memokit.json
   test:

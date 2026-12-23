@@ -3,7 +3,7 @@
 # the skill routing, and code projects staying as they were in 0.12.0.
 load helpers
 
-SID=01a29d39-b9de-7692-bec0-9d397692bec0
+SID=0a000000-0000-7000-8000-00000000c0de
 
 setup() {
   export HOME="$BATS_TEST_TMPDIR/home"
@@ -43,8 +43,8 @@ open_cli() {
   got="$(ctx)"
   want="$(open_cli "$PROJ")"
   [ "$got" = "$want" ] || { printf 'got:\n%s\nwant:\n%s\n' "$got" "$want"; false; }
-  printf '%s' "$got" | grep -qF 'Session key: claude-9d397692bec0'
-  [ -f "$PROJ/.memokit/session/claude-9d397692bec0" ]
+  printf '%s' "$got" | grep -qF 'Session key: claude-00000000c0de'
+  [ -f "$PROJ/.memokit/session/claude-00000000c0de" ]
 }
 
 @test "content project: the opening stays within 10000 bytes with a long STATE" {

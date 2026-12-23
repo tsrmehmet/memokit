@@ -1,6 +1,6 @@
 # memokit
 
-memokit is a Claude Code plugin that enforces a small working model for AI-assisted development. The orchestrator (your main session) never writes production code; a Sonnet `memokit:coder` subagent does, and an Opus `memokit:reviewer` gates every slice before it counts as done. Session rituals keep `docs/STATE.md` current, and a context budget triggers a measured, autonomous handoff before a session grows too expensive. For a folder of content rather than code, memokit keeps the same rituals across Claude Code and Codex (see "Content projects").
+memokit is a Claude Code plugin that enforces a small working model for AI-assisted development. The orchestrator (your main session) never writes production code; a Sonnet `memokit:coder` subagent does, and an Opus `memokit:reviewer` gates every slice before it counts as done. Session rituals keep `docs/STATE.md` current, and a context budget triggers a measured, autonomous handoff before a session grows too expensive. For a folder of content rather than code, memokit keeps the same rituals across Claude Code, Codex and Antigravity (see "Content projects").
 
 This is personal infrastructure shared as-is. MIT licensed, no support guarantee.
 
@@ -65,31 +65,31 @@ Requirements: bash 3.2 or newer and jq; git for code projects (a content project
 3. It writes `.claude/memokit.json` and overlay skeletons, creates `CLAUDE.md`, `docs/STATE.md` and `docs/DECISIONS.md` from templates if they are missing (it never overwrites an existing file; if it detects a site generator that publishes `docs/` (mkdocs, Docusaurus, Sphinx with Markdown, VitePress, Jekyll with `docs/_config.yml`), it offers to exclude these files from the site), and, only if you want the team on memokit, registers the marketplace and plugin in `.claude/settings.json`.
 4. Start a new session. The code-project hooks are active only in projects that have `.claude/memokit.json`.
 
-## Content projects (Claude Code and Codex)
+## Content projects (Claude Code, Codex and Antigravity)
 
-Use this for a folder of content (a video channel, writing, research) that you work on in Claude Code, Codex or both, and want to continue in either. It needs no git, and it has no guards, coder or reviewer agents or test tiers. A folder with `.claude/memokit.json` (there, or at the top of its git repository) is a code project and wins over `.memokit/config.json`.
+Use this for a folder of content (a video channel, writing, research) that you work on in Claude Code, Codex, Antigravity or several of them, and want to continue in any. It needs no git, and it has no guards, coder or reviewer agents or test tiers. A folder with `.claude/memokit.json` (there, or at the top of its git repository) is a code project and wins over `.memokit/config.json`.
 
-**Setup.** Run `/memokit:init` (Claude Code) or `$memokit:init` (Codex) in the folder (in Codex, install the plugin first, see "Codex" below). It asks for the name, tag, language and which parent rule files to share; the kind is asked in Claude Code, and in Codex only when the folder looks like code. On a folder that already has rule or state files it shows a plan, writes nothing before your yes, backs up what it touches and checks that no line was lost.
+**Setup.** Run `/memokit:init` (Claude Code), `$memokit:init` (Codex) or `/init` (Antigravity) in the folder (in Codex and Antigravity, install the plugin first, see "Codex" and "Antigravity" below). It asks for the name, tag, language and which parent rule files to share; the kind is asked in Claude Code, and in Codex and Antigravity only when the folder looks like code. On a folder that already has rule or state files it shows a plan, writes nothing before your yes, backs up what it touches and checks that no line was lost.
 
 | File | Purpose |
 |---|---|
-| `.memokit/config.json` | `version` 1, `kind` `"content"`, `project.name`, `project.tag`, `language` (`en` or `tr`), `sharedRules` (rule files Codex is told to read; may be outside the folder), `contextBudget` (`claude` 300000, `codex` 200000). |
+| `.memokit/config.json` | `version` 1, `kind` `"content"`, `project.name`, `project.tag`, `language` (`en` or `tr`), `sharedRules` (rule files Codex and Antigravity are told to read; may be outside the folder), `contextBudget` (`claude` 300000, `codex` 175000, `antigravity` 175000). |
 | `AGENTS.md` | What the project is and its rules, for every tool (`CLAUDE.md` imports it). |
-| `docs/STATE.md` | Where the work stands, at most 5120 bytes. First lines: `# STATE`, `Left by: <Claude Code\|Codex> · YYYY-MM-DD HH:MM`, `Next step: <one sentence>`. |
+| `docs/STATE.md` | Where the work stands, at most 5120 bytes. First lines: `# STATE`, `Left by: <Claude Code\|Codex\|Antigravity> · YYYY-MM-DD HH:MM`, `Next step: <one sentence>`. |
 | `docs/HISTORY.md`, `docs/DECISIONS.md`, `docs/LESSONS.md` | Older state, durable decisions, lessons. |
 | `.memokit/backup/` | Earlier `STATE.md` versions and unverified handoff drafts (newest 20) and init backups. |
 
 **The three rituals**
 
-| | Claude Code | Codex |
-|---|---|---|
-| Set up | `/memokit:init` | `$memokit:init` |
-| Hand off | `/memokit:handoff` | `$memokit:handoff` |
-| Continue | `/memokit:resume` | `$memokit:resume`, or plain "devam et" |
+| | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| Set up | `/memokit:init` | `$memokit:init` | `/init` |
+| Hand off | `/memokit:handoff` | `$memokit:handoff` | `/handoff` |
+| Continue | `/memokit:resume` | `$memokit:resume`, or plain "devam et" | plain "devam et" or "continue" |
 
 A session opens with the state from a hook. A handoff writes a draft of its own (`.memokit/session/<key>.draft.md`); only its verify step replaces `STATE.md`. When `STATE.md` was changed in the meantime (another session or tool, or a hand edit), the handoff does not overwrite it: it backs up that version and merges. The context warning comes at the configured limit (in Codex also never above 80 % of the window), then every 25,000 tokens; `MEMOKIT_CONTEXT_OFF=1` silences it.
 
-**Codex.** The approval and update behaviour below was measured with Codex CLI 0.179.0.
+**Codex.** Codex lists plugin skills with `$` (`$memokit:init`), not in its `/` menu. The approval and update behaviour below was measured with Codex CLI 0.179.0. Use 0.145 or newer: 0.140 and older also load the Antigravity skills in `core/skills/`.
 
 1. In a shell, add this repository as a plugin marketplace and install the plugin:
 
@@ -102,7 +102,15 @@ A session opens with the state from a hook. A handoff writes a draft of its own 
 
 After an update that changes the Codex plugin, the hooks wait for a new approval: the approval covers every file of the plugin. An update also deletes the old version folder, so close Codex first; a session left open loses its scripts.
 
-**Limits.** Code projects are not supported in Codex yet (its hook says so in one line). Codex sends no phone notification. An opening is at most 10,000 bytes. A handoff that is interrupted leaves `STATE.md` as it was; two verify steps run in the very same instant are not locked against each other.
+**Antigravity.** Use agy 1.5.22 or newer: older versions leave a field out of the hook payload, and memokit's hooks then stay silent. In a shell, install or update the plugin, then start a new `agy` session:
+
+```
+agy plugin install https://github.com/tsrmehmet/memokit/tree/main/core
+```
+
+The hooks and skills were measured with agy 1.6.3, in headless runs and in one interactive session, with the plugin installed from a local folder; the install and update from the address above are not measured yet. No hook approval was asked for; if `/plugin` shows a `needs review` badge on memokit, review it there, because agy keeps such a plugin off until then. The skills are listed without a prefix, so `/init` in Antigravity is memokit's, for content projects. `/resume` is agy's own conversation picker: to continue a project, write "devam et" or "continue" instead.
+
+**Limits.** Code projects are not supported in Codex or Antigravity yet (their hooks say so in one line). Neither sends a phone notification. An opening is at most 10,000 bytes. A handoff that is interrupted leaves `STATE.md` as it was; two verify steps run in the very same instant are not locked against each other.
 
 ## Configuration
 
@@ -265,7 +273,7 @@ Hooks read these from their environment, so set them in `.claude/settings.local.
 
 Troubleshooting:
 - **Guards deny everything:** `jq` is missing or `.claude/memokit.json` is invalid. The guards fail closed, so the session cannot repair the config itself. Install jq, or fix `.claude/memokit.json` by hand (or set `MEMOKIT_GUARD_OFF=1` in `.claude/settings.local.json` `env` and start a new session to fix it there); the denial message names the cause.
-- **No hooks fire:** the project has neither `.claude/memokit.json` nor `.memokit/config.json`, or the plugin is disabled in `settings.json`. In Codex, the hooks also wait for your approval (`/hooks`).
+- **No hooks fire:** the project has neither `.claude/memokit.json` nor `.memokit/config.json`, or the plugin is disabled in `settings.json`. In Codex, the hooks also wait for your approval (`/hooks`). In Antigravity, use agy 1.5.22 or newer, start a new `agy` session after installing or updating the plugin, and look in `/plugin` for a `needs review` badge.
 
 ## Temp space
 
@@ -361,7 +369,7 @@ memokit'i **bir kez, kullanıcı düzeyinde** kurun:
 
 Gereksinimler: bash 3.2 veya üstü ve jq; kod projeleri için git (içerik projesi gerektirmez); macOS veya Linux. Başka bir şey gerekmez.
 
-**İçerik projeleri (Claude Code ve Codex).** Kod değil içerik üretilen bir klasörde (video kanalı, yazı, araştırma) git gerekmez; koruma, ajan ve test katmanı yoktur. Kurulum `/memokit:init` (Codex'te `$memokit:init`), devir `/memokit:handoff` / `$memokit:handoff`, devam `/memokit:resume` / `$memokit:resume` ya da düz "devam et". Durum `docs/STATE.md` dosyasındadır; başka bir oturum yazdıysa handoff üzerine yazmaz, birleştirir. Codex'te eklenti kurulduktan ve Codex eklentisini değiştiren her güncellemeden sonra hook'ları onaylamanız gerekir ("Hooks need review" ya da `/hooks`). Kod projeleri Codex'te henüz desteklenmez. Ayrıntılar: "Content projects".
+**İçerik projeleri (Claude Code, Codex ve Antigravity).** Kod değil içerik üretilen bir klasörde (video kanalı, yazı, araştırma) git gerekmez; koruma, ajan ve test katmanı yoktur. Kurulum `/memokit:init` (Codex'te `$memokit:init`, Antigravity'de `/init`), devir `/memokit:handoff` / `$memokit:handoff` / `/handoff`, devam `/memokit:resume` / `$memokit:resume` ya da Codex ve Antigravity'de düz "devam et" (Antigravity'de `/resume` memokit'in değil, `agy`'nin kendi konuşma seçicisidir). Durum `docs/STATE.md` dosyasındadır; başka bir oturum yazdıysa handoff üzerine yazmaz, birleştirir. Codex eklenti becerilerini `/` menüsünde değil `$` ile listeler. Codex'te eklenti kurulduktan ve Codex eklentisini değiştiren her güncellemeden sonra hook'ları onaylamanız gerekir ("Hooks need review" ya da `/hooks`). Antigravity'de kurulum ya da güncelleme kabukta `agy plugin install https://github.com/tsrmehmet/memokit/tree/main/core` komutuyla yapılır, ardından yeni bir `agy` oturumu açılır; agy 1.5.22 ya da üstü gerekir (eskisinde hook'lar sessiz kalır). Ölçümlerimiz agy 1.6.3 ile, kullanıcısız (headless) denemelerde ve bir ekran oturumunda, yerel klasörden kurulumla yapıldı: hook onayı istenmedi; bu adresten kurulum ve güncelleme henüz ölçülmedi. `/plugin` ekranında memokit'in yanında `needs review` yazıyorsa orada inceleyip onaylayın. Kod projeleri Codex'te ve Antigravity'de henüz desteklenmez; ikisi de telefona bildirim göndermez. Ayrıntılar: "Content projects".
 
 Ardından memokit'i kullanacağınız git deposunda `/memokit:init` çalıştırın. Yeni ya da boşa yakın bir depoda yalnız proje türünü, adını, etiketi ve dili sorar, `.claude/memokit.json` dosyasını yazar ve `/memokit:discover`'u önerir (keşif → tasarım → teknoloji kararı; korunan klasörler, kod grafiği (graphify) gibi sorular teknoloji kararının sonunda, seçilen yığına göre önerilerle gelir). Kodu olan bir depoda keşfi atlamayı önerir ve hepsini hemen sorar. `graph` ayarlıysa her handoff kod grafiğini tazeler (yalnız kod, LLM yok); handoff'un son adımı telefonuna bildirim gönderir (Remote Control bağlıyken). Türkçe yanıt ve hook mesajları için `memokit.json` içinde `"language": "tr"` ayarlayın. Acil durumda korumaları kapatmak için `MEMOKIT_GUARD_OFF=1` değerini `.claude/settings.local.json` içindeki `env` bölümüne yazın ya da `claude`'u başlatmadan önce dışa aktarın. Kişisel bir altyapıdır, olduğu gibi paylaşılır; destek garantisi yoktur. Yıkıcı komutlar (force push, reset --hard, özyinelemeli rm, yıkıcı SQL, kubectl/helm delete ve projenin `careful.patterns` kalıpları) engellenir; onay için bir sonraki mesajınıza `onay <kod>` ile başlayın. Bu bir kaza önleme korkuluğudur, sandbox değildir: yalnızca komut metnine bakar. 64 KiB'tan uzun (ya da 1000'den fazla rm komutu içeren) bir komut denetlenmez, `too-large` olarak engellenir; uzun dosyaları Write aracıyla yazın ya da onay kodu verin. Kırmızı ve flaky testler için `/memokit:triage`. PDF, DOCX, PPTX ve XLSX dosyaları isteğe bağlı olarak markitdown ile Markdown okunur (`"convert": {"markitdown": true}`; markitdown'ı siz kurarsınız: `uv tool install 'markitdown[pdf,docx,pptx,xlsx]'`); taranmış PDF'ler, görseller ve sohbete yapıştırılan ekler eskisi gibi okunur ("PDF and Office files").
 

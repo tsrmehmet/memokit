@@ -54,6 +54,20 @@ mkc_root() {
   return 1
 }
 
+# mkc_code_project DIR -- DIR belongs to a code project. $HOME and above are not
+# searched, as for the root of a content project.
+mkc_code_project() {
+  local d home=""
+  d="$(CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)" || return 1
+  if [ -n "${HOME:-}" ]; then home="$(CDPATH='' cd -P -- "$HOME" 2>/dev/null && pwd -P)"; fi
+  while [ -n "$d" ] && [ "$d" != "/" ]; do
+    case "$home/" in "$d"/*) return 1 ;; esac
+    if [ -e "$d/.claude/memokit.json" ]; then return 0; fi
+    d="${d%/*}"
+  done
+  return 1
+}
+
 # mkc_state_file ROOT -- prints docs/STATE.md of ROOT (a physical path) when it
 # is a regular file of the current user, not a link, in a docs/ folder that is
 # not a link: nothing outside the project is read or written. 1: it does not
@@ -72,7 +86,8 @@ mkc_state_file() {
 mkc_load_config() {
   local out
   MKC_CONFIG_ERR=""; MKC_CONFIG_WARN=""; MKC_NAME=""; MKC_TAG=""; MKC_LANG="en"
-  MKC_SHARED_RULES=""; MKC_LIMIT_CLAUDE=300000; MKC_LIMIT_CODEX=200000
+  MKC_SHARED_RULES=""; MKC_LIMIT_CLAUDE=300000; MKC_LIMIT_CODEX=175000
+  MKC_LIMIT_ANTIGRAVITY=175000
   if ! command -v jq >/dev/null 2>&1; then MKC_CONFIG_ERR="jq"; return 1; fi
   out="$(jq -r -f "$MKC_LIB_DIR/config-content.jq" "$1/.memokit/config.json" 2>/dev/null)" || out=""
   # the filter's output always starts with MKC_CONFIG_ERR=

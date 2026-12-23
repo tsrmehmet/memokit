@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 load helpers
 
-ID=01a29d39-b9de-7692-bec0-9d397692bec0
-KEY=claude-9d397692bec0
+ID=0a000000-0000-7000-8000-00000000c0de
+KEY=claude-00000000c0de
 
 setup() {
   export HOME="$BATS_TEST_TMPDIR/home"
@@ -240,6 +240,37 @@ fake_bin() {
   cp "$BATS_TEST_TMPDIR/full" "$(draft)"
   check
   rc 0
+}
+
+@test "antigravity: a whole write with its key and Left by line" {
+  mk_content_project
+  mk_open antigravity
+  [ "${lines[0]}" = "Session key: antigravity-00000000c0de" ] || { echo "$output"; false; }
+  local KEY=antigravity-00000000c0de
+  begin
+  rc 0
+  state "agy işi" Antigravity
+  check
+  rc 0
+  says 'STATE verified'
+  in_file 'Left by: Antigravity · 2026-12-23 10:15' "$PROJ/docs/STATE.md"
+}
+
+@test "antigravity handed off -> a claude session that has not read it gets exit 5" {
+  mk_content_project
+  mk_open claude aaaa1111; rc 0
+  mk_open antigravity cccc4444; rc 0
+  handoff antigravity-cccc4444 "agy işi" Antigravity
+  local KEY=claude-aaaa1111
+  begin
+  rc 5
+  says 'Left by: Antigravity · 2026-12-23 10:15'
+}
+
+@test "a refused Left by line names the three tools" {
+  started
+  printf '# STATE\nLeft by: Gemini · 2026-12-23 10:15\nNext step: x\n' > "$(draft)"
+  fails 'line 2 must be: Left by: <Claude Code|Codex|Antigravity> · YYYY-MM-DD HH:MM'
 }
 
 @test "missing Next step line -> exit 6" {
@@ -512,8 +543,8 @@ B=codex-bbbb2222
 two() { mk_content_project; mk_open claude aaaa1111; rc 0; mk_open codex bbbb2222; rc 0; }
 # as KEY COMMAND... -- run begin or check for that session.
 as() { local KEY="$1"; shift; "$@"; }
-# handoff KEY TEXT -- a whole begin-write, write, verify.
-handoff() { as "$1" begin; rc 0; as "$1" state "$2"; as "$1" check; rc 0; }
+# handoff KEY TEXT [TOOL] -- a whole begin-write, write, verify.
+handoff() { as "$1" begin; rc 0; as "$1" state "$2" "${3:-}"; as "$1" check; rc 0; }
 LAST=.memokit/backup/last-verified.md
 # other_done -- verify of A refuses because of another session's handoff.
 other_done() {

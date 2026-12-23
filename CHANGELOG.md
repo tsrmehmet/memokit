@@ -2,6 +2,21 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.14.0 — 2026-12-23
+
+### Antigravity
+- memokit is also an Antigravity CLI plugin, for content projects only (the `core/` folder), with the commands `/init` and `/handoff`, plain "devam et" or "continue" to go on (`/resume` there is agy's own conversation picker), and hooks for the opening and the context warning. It needs agy 1.5.22 or newer.
+
+### Content projects
+- Antigravity is the third tool: a project can be handed between Claude Code, Codex and Antigravity. `STATE.md` accepts `Left by: Antigravity`, and the config has `contextBudget.antigravity` (default 175,000).
+- The default context warning in Codex comes at 175,000 tokens instead of 200,000. A `contextBudget.codex` in the project's config still wins.
+
+### Codex
+- `core/` changed, so Codex asks for a new approval of the hooks after this update.
+
+### Limits
+- Antigravity does not support code projects and sends no phone notification. Its context warning has no window-based cap, because its transcript names no window size.
+
 ## 0.13.0 — 2026-12-23
 
 ### Content projects

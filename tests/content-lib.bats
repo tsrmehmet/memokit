@@ -16,6 +16,7 @@ cfg() {
     printf "rc=%s\nERR=%s\nWARN=%s\n" "$rc" "$MKC_CONFIG_ERR" "$MKC_CONFIG_WARN"
     printf "NAME=%s\nTAG=%s\nLANG=%s\nRULES=%s\n" "$MKC_NAME" "$MKC_TAG" "$MKC_LANG" "$MKC_SHARED_RULES"
     printf "CLAUDE=%s\nCODEX=%s\n" "$MKC_LIMIT_CLAUDE" "$MKC_LIMIT_CODEX"
+    printf "ANTIGRAVITY=%s\n" "$MKC_LIMIT_ANTIGRAVITY"
   ' _ "$MK_REPO/core/lib/content.sh" "$PROJ"
 }
 
@@ -233,7 +234,7 @@ why() { MKC_WHY=1 root "$1"; }
   mk_content_project '{"version":1,"kind":"content","project":{"name":"Demo","tag":"DMO"}}'
   cfg
   has "rc=0"; has "ERR="; has "WARN="; has "NAME=Demo"; has "TAG=DMO"; has "LANG=en"; has "RULES="
-  has "CLAUDE=300000"; has "CODEX=200000"
+  has "CLAUDE=300000"; has "CODEX=175000"
 }
 
 @test "set values are loaded" {
@@ -261,6 +262,29 @@ why() { MKC_WHY=1 root "$1"; }
   printf '{' > "$PROJ/.memokit/config.json"
   cfg
   has "rc=1"; has "ERR=parse"
+}
+
+@test "the antigravity limit: default, set value, and the other tools keep theirs" {
+  mk_content_project
+  cfg
+  has "rc=0"; has "ANTIGRAVITY=175000"
+  config '.contextBudget={"antigravity":150000}'
+  cfg
+  has "rc=0"; has "ANTIGRAVITY=150000"; has "CLAUDE=300000"; has "CODEX=175000"
+  config '.contextBudget={"claude":5000,"codex":7000}'
+  cfg
+  has "rc=0"; has "ANTIGRAVITY=175000"; has "CLAUDE=5000"; has "CODEX=7000"
+}
+
+@test "a bad contextBudget.antigravity is refused" {
+  mk_content_project
+  local filter
+  for filter in '.contextBudget={"antigravity":"abc"}' '.contextBudget={"antigravity":999}' \
+    '.contextBudget={"antigravity":10000001}' '.contextBudget={"antigravity":1e17}'; do
+    config "$filter"
+    cfg
+    has "rc=1"; has "ERR=contextBudget.antigravity"
+  done
 }
 
 @test "config values load literally" {
