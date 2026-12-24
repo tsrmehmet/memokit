@@ -195,7 +195,7 @@
       "properties": {
         "maxCoders": { "type": "integer", "minimum": 1, "default": 3, "description": "Maximum coder subagents running at once." },
         "maxReviewers": { "type": "integer", "minimum": 1, "default": 3, "description": "Maximum reviewer subagents running at once." },
-        "auto": { "type": "boolean", "default": false, "description": "When true, /memokit:resume announces and starts /memokit:parallel itself if two or more tasks remain, instead of offering it." }
+        "auto": { "type": "boolean", "default": false, "description": "Accepted and ignored: with two or more independent tasks the orchestrator starts /memokit:parallel itself. Kept so existing configs stay valid." }
       }
     },
     "review": {
@@ -203,8 +203,21 @@
       "additionalProperties": false,
       "description": "Reviewer settings.",
       "properties": {
-        "model": { "enum": ["auto", "opus", "sonnet"], "default": "auto", "description": "Ignored since 0.9.0: every review runs on Opus. Kept so existing configs stay valid." },
+        "model": { "enum": ["auto", "opus", "sonnet"], "default": "auto", "description": "Ignored since 0.9.0: the reviewer's model is roles.reviewer (default opus). Kept so existing configs stay valid." },
         "validate": { "enum": ["high", "always", "never"], "default": "high", "description": "When a REJECT review is checked by a second reviewer that tries to refute each finding: for high-risk tasks only, for every task, or never." }
+      }
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Model of each role, named in every dispatch. A missing role or model keeps its default. A bad entry never invalidates the config: the default applies and session start warns.",
+      "properties": {
+        "analyst": { "$ref": "#/definitions/role", "description": "Default model: sonnet." },
+        "coder": {
+          "allOf": [{ "$ref": "#/definitions/role" }, { "properties": { "tool": { "const": "claude" } } }],
+          "description": "Default model: sonnet. Always runs on claude."
+        },
+        "reviewer": { "$ref": "#/definitions/role", "description": "Default model: opus." }
       }
     },
     "convert": {
@@ -241,6 +254,19 @@
             }
           }
         }
+      }
+    }
+  },
+  "definitions": {
+    "role": {
+      "type": "object",
+      "properties": {
+        "tool": { "enum": ["claude", "codex", "antigravity"], "description": "Left out: the session's tool. Another tool needs its own model name." },
+        "model": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "session: the session's model." },
+        "effort": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" },
+        "for": { "type": "string", "maxLength": 80, "description": "What the role is for; one line." },
+        "web": { "type": "boolean", "default": false },
+        "fallback": { "type": "boolean", "default": true, "description": "false: the session's model cannot do this role's work." }
       }
     }
   }

@@ -7,7 +7,7 @@ load helpers
 }
 @test "schema lists exactly the known keys" {
   run jq -r '.properties | keys | join(",")' "$MK_REPO/schema/memokit.schema.json"
-  [ "$output" = '$schema,background,careful,contextBudget,convert,disk,graph,guardedDirs,hints,language,notify,parallel,project,review,scratch,sessionStart,stateStale,version' ]
+  [ "$output" = '$schema,background,careful,contextBudget,convert,disk,graph,guardedDirs,hints,language,notify,parallel,project,review,roles,scratch,sessionStart,stateStale,version' ]
 }
 @test "example enables the code graph" {
   jq -e '.graph.root == "src"' "$MK_REPO/examples/memokit.json"
@@ -66,4 +66,14 @@ cfg_err() {
   jq -e '.properties.convert | .additionalProperties == false
     and (.properties.markitdown | .type == "boolean" and .default == false)' "$MK_REPO/schema/memokit.schema.json"
   jq -e '.convert.markitdown == false' "$MK_REPO/examples/memokit.json"
+}
+
+@test "the schema describes the three code roles and keeps unknown fields of a role" {
+  [ "$(jq -r '.properties.roles.properties | keys | join(",")' "$MK_REPO/schema/memokit.schema.json")" = analyst,coder,reviewer ]
+  jq -e '.definitions.role.additionalProperties != false' "$MK_REPO/schema/memokit.schema.json"
+}
+@test "0.15.0: parallel.auto and review.model are described as ignored; the example sets no review.model" {
+  jq -e '.properties.parallel.properties.auto.description | test("ignored")' "$MK_REPO/schema/memokit.schema.json"
+  jq -e '.properties.review.properties.model.description | test("Ignored") and test("roles.reviewer")' "$MK_REPO/schema/memokit.schema.json"
+  jq -e '.review | has("model") | not' "$MK_REPO/examples/memokit.json"
 }

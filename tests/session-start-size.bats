@@ -65,3 +65,18 @@ wm_hook() {
   wm_hook 1 '{}' "$d/hooks/session-start-wm.sh"
   [ "$status" -eq 0 ]; [ -z "$output" ]
 }
+
+@test "worst case with long roles and the roles warning stays under 10000 characters" {
+  m="$(printf '%064d' 0)"
+  r="\"tool\":\"antigravity\",\"model\":\"$m\",\"effort\":\"$m\",\"web\":true,\"fallback\":false"
+  long="$(printf '%0400d' 0)"
+  mk_project "{\"version\":1,\"project\":{\"name\":\"Demo\",\"tag\":\"DMO\"},\"language\":\"tr\",\"guardedDirs\":[\"src\",\"tests\"],\"sessionStart\":{\"healthScript\":\"scripts/missing.sh\",\"docs\":[\"docs/A.md — notı\",\"docs/B.md\"]},\"roles\":{\"analyst\":{$r},\"reviewer\":{$r},\"coder\":5,\"x$long\":{},\"y$long\":{}}}"
+  : > "$PROJ/docs/HISTORY.md"
+  { printf '# STATE\n'; i=1; while [ "$i" -lt 150 ]; do printf 'Adım %03d: şğüöçı İĞÜ ab\n' "$i"; i=$((i + 1)); done; } > "$PROJ/docs/STATE.md"
+  run_hook session-start.sh '{}'
+  ctx | grep -qF 'memokit.json içindeki'
+  ctx | grep -qF -- "- reviewer: antigravity $m"
+  n="$(ctx | chars)"
+  echo "session-start.sh chars: $n"
+  [ "$n" -le 10000 ]
+}

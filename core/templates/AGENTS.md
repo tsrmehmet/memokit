@@ -10,3 +10,4 @@
 - `docs/DECISIONS.md`: durable decisions and why.
 - `docs/LESSONS.md`: lessons of this project.
 - `docs/HISTORY.md`: older state; not read at the start.
+- `.memokit/work/`: job folders of subagents; not in git.

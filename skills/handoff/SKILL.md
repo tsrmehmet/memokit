@@ -71,6 +71,12 @@ Goal: the next session reads `docs/STATE.md` and, when the user only says "devam
    ```
    Without an argument it reads this session's transcript, `~/.claude/projects/<slug>/$CLAUDE_CODE_SESSION_ID.jsonl` (the Bash tool environment carries `CLAUDE_CODE_SESSION_ID`; the script looks the id up in every project folder), and falls back to the newest `.jsonl` in the project's own folder (`<slug>` = the project path with every character outside `A-Za-z0-9` turned into `-`). If that picks the wrong file, pass the path: `memokit-stats.sh <transcript>`. Show the line as printed; STATE.md gets none of it (nor HISTORY or the commit). A stats failure does not fail the handoff: show its message and go on — it is not one of the measurements above.
 
+   **Saving line.** For the final text, before the closing sentence (`<lang>`: `tr` for Turkish, else `en`; `<n>`: the external model runs this session started):
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/core/bin/memokit-saving.sh" --tool claude --session "$CLAUDE_CODE_SESSION_ID" --lang <lang> --external <n>
+   ```
+   The line is context kept out of the session, never tokens saved. Show it as printed; STATE.md gets none of it. When it prints nothing, say nothing about it; it is not one of the measurements above.
+
    **Order of the final turn.** When the measurements and the stats line are done, do step 11 first (the push, or the no-tool line), then write the final text: the summary of the outputs, the closing summary, and the closing sentence below as the very last line of the reply. Nothing follows it.
 
    **Only if every measurement passes**, say exactly (project language): tr — *"Handoff güncel, sonraki oturumda 'devam et' demen yeterli."*; en — *"Handoff is up to date — just say 'continue' in the next session."* It is the last line of the reply, after the closing summary. No hedging ("probably", "I think"). If anything fails, do **not** say it is up to date: state what is missing, fix it, re-measure; a handoff that stays incomplete ends the final text with `Handoff TAMAMLANAMADI: <what failed>` (tr) / `Handoff NOT complete: <what failed>` (en) instead of the sentence.

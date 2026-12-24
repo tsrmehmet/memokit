@@ -87,3 +87,7 @@ keys() { grep -o '^MK_T_[A-Z0-9_]*' "$HOOKS/messages/$1.sh" | sort; }
   grep -q '^MK_T_CF_STATE=.*Read' "$HOOKS/messages/tr.sh"
   grep -q '^MK_T_CF_STATE=.*git commit -F' "$HOOKS/messages/tr.sh"
 }
+@test "0.15.0: no message ties a role to a model or expects a session model" {
+  run grep -rE 'SS_NOT_OPUS|\(Sonnet\)|SESSION_MODEL' "$HOOKS"
+  [ "$status" -eq 1 ]
+}

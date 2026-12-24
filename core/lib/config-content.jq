@@ -1,7 +1,7 @@
 # Validates .memokit/config.json and emits shell assignments (quoted with @sh).
 # The tag rule is the one of code projects.
 def err($m): "MKC_CONFIG_ERR=\($m | @sh)";
-def known: ["$schema","version","kind","project","language","sharedRules","contextBudget"];
+def known: ["$schema","version","kind","project","language","sharedRules","contextBudget","roles"];
 def limit_ok: type == "number" and . >= 1000 and . <= 10000000;
 if type != "object" then err("not-object")
 elif .version != 1 then err("version")

@@ -1,6 +1,6 @@
 {
   "name": "memokit",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Session rituals (handoff/resume) and a context warning for content projects, shared with Claude Code and Antigravity.",
   "author": { "name": "Mehmet Taşar" },
   "license": "MIT",

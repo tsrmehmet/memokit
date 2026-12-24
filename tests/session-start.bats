@@ -530,8 +530,10 @@ mk_review_cfg() {
 @test "review.model sonnet: valid config, one warning" {
   mk_review_cfg ',"review":{"model":"sonnet"}'
   run_hook session-start.sh '{}'
-  [ "$(ctx | grep -c 'every review runs on Opus')" -eq 1 ]
+  [ "$(ctx | grep -c 'ignored since 0.9.0')" -eq 1 ]
   ctx | grep -q 'review.model is "sonnet"'
+  ctx | grep -qF 'roles.reviewer'
+  lacks "$(ctx)" 'every review runs on Opus'
   [ "$(ctx | grep -ci 'invalid')" -eq 0 ]
 }
 # assert_no_warn PATTERN -- the hook ran (status 0, STATE injected), PATTERN absent.
@@ -548,30 +550,19 @@ assert_no_warn() {
 @test "review.model opus or absent: no review warning" {
   mk_review_cfg ',"review":{"model":"opus"}'
   run_hook session-start.sh '{}'
-  assert_no_warn 'every review runs on Opus'
+  assert_no_warn 'ignored since 0.9.0'
   mk_review_cfg ''
   run_hook session-start.sh '{}'
-  assert_no_warn 'every review runs on Opus'
+  assert_no_warn 'ignored since 0.9.0'
 }
-@test "non-Opus session model: one warning" {
+@test "0.15.0: no warning about the session's model, whatever it is" {
   mk_review_cfg ''
-  run_hook session-start.sh '{"model":"claude-sonnet-5-5"}'
-  [ "$(ctx | grep -c 'expects the orchestrator on Opus')" -eq 1 ]
-  ctx | grep -q 'This session runs on claude-sonnet-5-5'
-  run_hook session-start.sh '{"model":{"id":"claude-sonnet-5-5"}}'
-  ctx | grep -q 'This session runs on claude-sonnet-5-5'
-}
-@test "Opus session model: no warning" {
-  mk_review_cfg ''
-  run_hook session-start.sh '{"model":"claude-opus-5-5"}'
-  assert_no_warn 'expects the orchestrator on Opus'
-  run_hook session-start.sh '{"model":{"id":"Claude-Opus-5-5"}}'
-  assert_no_warn 'expects the orchestrator on Opus'
-}
-@test "no model field: no warning" {
-  mk_review_cfg ''
-  run_hook session-start.sh '{}'
-  assert_no_warn 'expects the orchestrator on Opus'
+  for p in '{"model":"claude-sonnet-5-5"}' '{"model":{"id":"claude-sonnet-5-5"}}' '{"model":"claude-opus-5-5"}' '{}'; do
+    run_hook session-start.sh "$p"
+    assert_no_warn 'claude-sonnet-5-5'
+    assert_no_warn 'orchestrator on Opus'
+    assert_no_warn '/model'
+  done
 }
 
 # A project from someone else could point docs/STATE.md (or docs/) at a
@@ -622,4 +613,133 @@ assert_link_refused() {
     ctx | grep -q 'memokit.json'
     assert_link_refused "docs/STATE.md ${pair#*:}"
   done
+}
+
+mk_roles_cfg() {
+  mk_project "{\"version\":1,\"project\":{\"name\":\"D\",\"tag\":\"DMO\"},\"language\":\"${2:-en}\"$1}"
+}
+@test "the three role rows are printed, both languages" {
+  for pair in 'en:Roles' 'tr:Roller'; do
+    mk_roles_cfg '' "${pair%%:*}"
+    run_hook session-start.sh '{}'
+    ctx | grep -qF "[DMO] ${pair#*:}"
+    ctx | grep -qx -- '- analyst: claude sonnet'
+    ctx | grep -qx -- '- coder: claude sonnet'
+    ctx | grep -qx -- '- reviewer: claude opus'
+    lacks "$(ctx)" 'Unknown field'
+    lacks "$(ctx)" 'bilinmeyen alan'
+  done
+}
+@test "a chosen role shows in the rows" {
+  mk_roles_cfg ',"roles":{"reviewer":{"tool":"codex","model":"gpt-x","effort":"high","fallback":false}}'
+  run_hook session-start.sh '{}'
+  ctx | grep -qx -- '- reviewer: codex gpt-x, effort high, no fallback'
+  lacks "$(ctx)" 'Unknown field'
+}
+# run_copy NAME -- session-start.sh of a plugin copy in a folder called NAME.
+run_copy() {
+  d="$(mktemp -d "${MK_FIXTMP}/plug.XXXXXX")/$1"
+  mkdir -p "$d"
+  cp -R "$HOOKS" "$d/hooks"
+  cp -R "$MK_REPO/core" "$d/core"
+  cp -R "$MK_REPO/skills" "$d/skills"
+  run "$MK_BASH" -c 'printf "{}" | "$0" "$1"' "$MK_BASH" "$d/hooks/session-start.sh"
+}
+@test "an external role adds one line naming external.md by its absolute path (en, tr)" {
+  name='plug %s 100% & @TAG@ dir'
+  for pair in 'en:codex:A role of another tool runs only as:says:If the file is missing, use the fallback, if the role has one, and say so.' \
+              'tr:antigravity:Başka bir aracın rolü yalnız:dosyasının:Dosya yoksa, rolün yedeği varsa yedeğe geç ve bunu söyle.'; do
+    IFS=: read -r lang tool head tail missing <<<"$pair"
+    mk_roles_cfg ",\"roles\":{\"reviewer\":{\"tool\":\"$tool\",\"model\":\"m-x\"}}" "$lang"
+    run_copy "$name"
+    [ "$status" -eq 0 ]
+    [ "$(ctx | grep -cF 'external.md')" -eq 1 ]
+    line="$(ctx | grep -F 'external.md')"
+    case "$line" in "$head "*) ;; *) echo "$line"; false ;; esac
+    path="${line#"$head "}"; path="${path%%" $tail"*}"
+    case "$path" in /*"/$name/skills/parallel/external.md") ;; *) echo "$path"; false ;; esac
+    lacks "$path" '/../'
+    [ -f "$path" ]
+    case "$line" in *" $missing") ;; *) echo "$line"; false ;; esac
+    # the line stands right after the last row
+    ctx | grep -B1 -F 'external.md' | head -n 1 | grep -q '^- reviewer: '
+  done
+}
+@test "without an external role no line about external.md" {
+  for r in '' ',"roles":{"reviewer":{"tool":"claude","model":"session"}}'; do
+    mk_roles_cfg "$r"
+    run_hook session-start.sh '{}'
+    ctx | grep -q -- '- reviewer: claude'
+    lacks "$(ctx)" 'external.md'
+    lacks "$(ctx)" 'another tool'
+  done
+}
+@test "a damaged roles value: defaults and exactly one warning" {
+  for pair in 'en:in memokit.json' 'tr:memokit.json içindeki'; do
+    for v in '"x"' '{"coder":5}' '{"coder":5,"nobody":{},"reviewer":{"model":"a b"}}'; do
+      mk_roles_cfg ",\"roles\":$v" "${pair%%:*}"
+      run_hook session-start.sh '{}'
+      [ "$status" -eq 0 ]
+      [ "$(ctx | grep -cF "${pair#*:}")" -eq 1 ]
+      ctx | grep -qx -- '- coder: claude sonnet'
+      ctx | grep -qx -- '- reviewer: claude opus'
+      ctx | grep -q 'Sıradaki adım: demo'
+    done
+  done
+}
+@test "the roles warning is one capped line without control characters" {
+  long="$(printf '%0400d' 0)"
+  names="$(jq -nc --arg l "$long" --arg e $'\x1b' '[range(10) | {key: "\(.)\($e)\($l)", value: {}}] | from_entries')"
+  mk_roles_cfg ",\"roles\":$names"
+  run_hook session-start.sh '{}'
+  w="$(ctx | grep -F 'in memokit.json')"
+  [ "${#w}" -le 450 ]
+  [ "$(printf '%s' "$w" | LC_ALL=C tr -d '[:cntrl:]')" = "$w" ]
+}
+@test "a failing roles script never blocks or empties the session start" {
+  mk_roles_cfg ''
+  d="$(mktemp -d "${MK_FIXTMP}/plug.XXXXXX")"
+  cp -R "$HOOKS" "$d/hooks"
+  cp -R "$MK_REPO/core" "$d/core"
+  printf '#!/usr/bin/env bash\nexit 9\n' > "$d/core/bin/memokit-roles.sh"
+  run "$MK_BASH" -c 'printf "{}" | "$0" "$1"' "$MK_BASH" "$d/hooks/session-start.sh"
+  [ "$status" -eq 0 ]
+  ctx | grep -q 'Sıradaki adım: demo'
+  lacks "$(ctx)" '- coder:'
+}
+
+# sm -- the systemMessage of the hook's JSON; "none" without the key.
+sm() { printf '%s' "$output" | jq -r 'if has("systemMessage") then .systemMessage else "none" end'; }
+EXT=',"roles":{"reviewer":{"tool":"codex","model":"gpt-x"}}'
+@test "an external role: systemMessage names role and company (en, tr)" {
+  mk_roles_cfg "$EXT"
+  run_hook session-start.sh '{}'
+  [ "$(sm)" = 'memokit: in this session project content can go to another company: reviewer to OpenAI (codex).' ]
+  ctx | grep -qx -- '- reviewer: codex gpt-x'
+  mk_roles_cfg "$EXT" tr
+  run_hook session-start.sh '{}'
+  [ "$(sm)" = 'memokit: bu oturumda proje içeriği başka bir şirkete gidebilir: reviewer → OpenAI (codex).' ]
+}
+@test "without an external role there is no systemMessage key" {
+  for r in '' ',"roles":{"reviewer":{"model":"opus"}}'; do
+    mk_roles_cfg "$r"
+    run_hook session-start.sh '{}'
+    ctx | grep -q -- '- reviewer: claude'
+    [ "$(sm)" = none ]
+  done
+}
+@test "a failing notice changes neither the opening nor the exit code" {
+  mk_roles_cfg "$EXT"
+  d="$(mktemp -d "${MK_FIXTMP}/plug.XXXXXX")"
+  cp -R "$HOOKS" "$d/hooks"
+  cp -R "$MK_REPO/core" "$d/core"
+  cp -R "$MK_REPO/skills" "$d/skills"
+  mv "$d/core/bin/memokit-roles.sh" "$d/core/bin/real-roles.sh"
+  printf '#!/usr/bin/env bash\nif [ "$1" = notice ]; then echo junk; echo boom >&2; exit 9; fi\nexec bash "${0%%/*}/real-roles.sh" "$@"\n' > "$d/core/bin/memokit-roles.sh"
+  run "$MK_BASH" -c 'printf "{}" | "$0" "$1" 2>&1' "$MK_BASH" "$d/hooks/session-start.sh"
+  [ "$status" -eq 0 ]
+  [ "$(sm)" = none ]
+  ctx | grep -qx -- '- reviewer: codex gpt-x'
+  lacks "$output" junk
+  lacks "$output" boom
 }

@@ -346,6 +346,103 @@ unreadable_state() {
   grep -qF 'full list: .memokit/config.json' "$BATS_TEST_TMPDIR/out"
 }
 
+@test "the opening names delegate.md by its absolute path, one line, in every tool" {
+  mk_content_project
+  local tool want core
+  core="$(cd -P "$MK_REPO/core" && pwd -P)"
+  want="Before you hand out work, read $core/procedures/delegate.md"
+  [ -f "$core/procedures/delegate.md" ]
+  for tool in claude codex antigravity; do
+    mk_open "$tool"
+    [ "$(printf '%s\n' "$output" | grep -cxF -- "$want")" -eq 1 ] || { echo "$tool: $output"; false; }
+  done
+}
+
 @test "working model file is at most 3072 bytes" {
   [ "$(wc -c < "$MK_REPO/core/WORKING-MODEL-CONTENT.md")" -le 3072 ]
+}
+
+# roles_cfg ROLES_JSON -- a content project with that roles value.
+roles_cfg() { mk_content_project "{\"version\":1,\"kind\":\"content\",\"project\":{\"name\":\"Demo\",\"tag\":\"DMO\"},\"roles\":$1}"; }
+# role_block -- the role part of the opening: the header, the rows and the note.
+role_block() { printf '%s\n' "$output" | awk '/^Roles for this tool:/ { on = 1; print; next } on && /^(- |\()/ { print; next } { on = 0 }'; }
+# eight_roles NAME_PAD MODEL -- eight roles with 80 character "for" texts of two-byte letters.
+eight_roles() {
+  jq -nc --arg pad "$1" --arg m "$2" '{claude: ([range(8) | {key: "r\(.)\($pad)", value: {tool: "antigravity", model: $m, effort: "high", web: true, fallback: false, for: ([range(80) | "ş"] | join(""))}}] | from_entries)}'
+}
+
+@test "roles: the rows of this tool only" {
+  roles_cfg '{"claude":{"researcher":{"tool":"antigravity","model":"gemini-4-neon-high","for":"web research with sources","web":true},"watcher":{"model":"opus","effort":"high","fallback":false}},"codex":{"other":{}}}'
+  mk_open claude
+  [ "$status" -eq 0 ]
+  says 'Roles for this tool:'
+  says '- researcher: antigravity gemini-4-neon-high, web (web research with sources)'
+  says '- watcher: claude opus, effort high, no fallback'
+  lacks "$output" '- other:'
+  lacks "$output" 'Roles are not chosen'
+  lacks "$output" 'unknown keys'
+}
+
+@test "roles: no table yet is one line, an empty table says nothing" {
+  mk_content_project
+  mk_open claude
+  says 'Roles are not chosen for this tool yet: offer the role step of init.'
+  roles_cfg '{"claude":{}}'
+  mk_open claude
+  [ "$status" -eq 0 ]
+  lacks "$output" 'Roles'
+  mk_open codex
+  says 'Roles are not chosen for this tool yet: offer the role step of init.'
+}
+
+@test "roles: a bad entry gives one warning line" {
+  roles_cfg '{"claude":{"a":{"tool":"codex"},"b":5}}'
+  mk_open claude
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | grep -c 'memokit: bad role table')" -eq 1 ]
+  says '- a: claude session'
+  roles_cfg '"x"'
+  mk_open claude
+  [ "$(printf '%s\n' "$output" | grep -c 'memokit: bad role table')" -eq 1 ]
+  says 'Next step: demo'
+}
+
+@test "roles: 8 long roles fit in 900 bytes, every name with tool and model, cut on characters" {
+  roles_cfg "$(eight_roles '' gemini-4-neon-high)"
+  mk_open claude
+  [ "$status" -eq 0 ]
+  b="$(role_block)"
+  [ "$(printf '%s\n' "$b" | wc -c)" -le 900 ] || { printf '%s\n' "$b" | wc -c; false; }
+  [ "$(printf '%s\n' "$b" | grep -c '^- r[0-7]: antigravity gemini-4-neon-high, effort high, web, no fallback')" -eq 8 ]
+  printf '%s\n' "$b" | grep -qF 'list shortened'
+  printf '%s\n' "$b" | grep -qF 'ş...)'
+  printf '%s' "$b" | iconv -f UTF-8 -t UTF-8 >/dev/null
+}
+
+@test "roles: the warning line counts in the 900 bytes" {
+  roles_cfg "$(eight_roles '' gemini-4-neon-high | jq -c '.claude.r7.fallback = "no"')"
+  mk_open claude
+  [ "$status" -eq 0 ]
+  b="$(role_block)"
+  w="$(printf '%s\n' "$output" | grep 'memokit: bad role table')"
+  [ "$(printf '%s\n%s\n' "$b" "$w" | wc -c)" -le 900 ] || { printf '%s\n%s\n' "$b" "$w" | wc -c; false; }
+}
+
+@test "roles: names too long for 900 bytes end with the command for the full list" {
+  roles_cfg "$(eight_roles -abcdefghijklmnopqrstuvwxyz "$(printf '%064d' 0)")"
+  mk_open claude
+  b="$(role_block)"
+  [ "$(printf '%s\n' "$b" | wc -c)" -le 900 ]
+  printf '%s\n' "$b" | tail -n1 | grep -qF "memokit-roles.sh' list --dir '$PROJ' --tool claude"
+  printf '%s\n' "$b" | grep -q '^- r0-'
+}
+
+@test "roles: a 5120-byte STATE and a full role table stay within 10000 bytes, STATE whole" {
+  roles_cfg "$(eight_roles '' gemini-4-neon-high)"
+  { printf '# STATE\n'; awk 'BEGIN { l = "çğıöşü ÇĞİÖŞÜ satır"; for (s = 0; s < 5050; s += 33) print l }'; echo END-OF-STATE; } > "$PROJ/docs/STATE.md"
+  [ "$(wc -c < "$PROJ/docs/STATE.md")" -ge 5100 ]; [ "$(wc -c < "$PROJ/docs/STATE.md")" -le 5200 ]
+  "$MK_BASH" "$STATE_SH" open --tool claude --dir "$PROJ" --session "$ID" > "$BATS_TEST_TMPDIR/out"
+  [ "$(wc -c < "$BATS_TEST_TMPDIR/out")" -le 10000 ]
+  grep -qx END-OF-STATE "$BATS_TEST_TMPDIR/out"
+  grep -q '^Roles for this tool:' "$BATS_TEST_TMPDIR/out"
 }

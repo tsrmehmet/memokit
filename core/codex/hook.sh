@@ -33,22 +33,29 @@ eval "$fields"
 [ -n "$session" ] || exit 0
 case "$cwd" in /*) ;; *) exit 0 ;; esac
 
-# say TEXT -- TEXT as the additional context of this event.
+# say TEXT [MESSAGE] -- TEXT as the additional context of this event; MESSAGE,
+# when not empty, is shown to the user as systemMessage.
 say() {
   [ -n "$1" ] || return 0
-  printf '%s' "$1" | jq -Rsc --arg event "$event" \
-    '{hookSpecificOutput: {hookEventName: $event, additionalContext: .}}'
+  printf '%s' "$1" | jq -Rsc --arg event "$event" --arg msg "${2:-}" \
+    '{hookSpecificOutput: {hookEventName: $event, additionalContext: .}}
+    + if $msg == "" then {} else {systemMessage: $msg} end'
 }
 
 run_open() {
-  local text status
+  local text status notice=""
   [ "$event" = "SessionStart" ] || return 0
   text="$(bash "$CORE_DIR/bin/memokit-state.sh" open --tool codex --dir "$cwd" --session "$session")"
   status=$?
   # 4: the config is invalid and the text is the line that says why.
   # 3: no content project; a code project above a content root does not hide it.
   case "$status" in
-    0|4) say "$text" ;;
+    0|4)
+      if [ "$status" -eq 0 ]; then
+        notice="$(bash "$CORE_DIR/bin/memokit-roles.sh" notice --dir "$cwd" --tool codex)" || notice=""
+      fi
+      say "$text" "$notice"
+      ;;
     3)
       # shellcheck source-path=SCRIPTDIR source=../lib/content.sh
       . "$CORE_DIR/lib/content.sh" || return 0

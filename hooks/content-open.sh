@@ -20,7 +20,14 @@ if [ -z "$dir" ] || [ -z "$session" ]; then exit 0; fi
 
 out="$("$BASH" "$MK_HOOKS_DIR/../core/bin/memokit-state.sh" open --tool claude --dir "$dir" --session "$session" 2>/dev/null)"
 # 0: the opening; 4: invalid config, one line that says why
-case $? in 0|4) ;; *) exit 0 ;; esac
+status=$?
+case $status in 0|4) ;; *) exit 0 ;; esac
 [ -n "$out" ] || exit 0
-jq -n --arg ctx "$out" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}}' 2>/dev/null
+# For the user, not the model: which role goes to which company.
+notice=""
+if [ "$status" -eq 0 ]; then
+  notice="$("$BASH" "$MK_HOOKS_DIR/../core/bin/memokit-roles.sh" notice --dir "$dir" --tool claude 2>/dev/null)" || notice=""
+fi
+jq -n --arg ctx "$out" --arg msg "$notice" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}}
+  + if $msg == "" then {} else {systemMessage: $msg} end' 2>/dev/null
 exit 0

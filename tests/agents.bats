@@ -225,3 +225,8 @@ GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
   printf '%s' "$l" | grep -qiF 'not a conflict' || { echo conflict; false; }
   printf '%s' "$l" | grep -qiF 'no cancel-adopt' || { echo cancel; false; }
 }
+@test "0.15.0: reviewer names no model of its own; escalation replaces APPROVE whoever reviews" {
+  f="$MK_REPO/agents/reviewer.md"
+  run grep -F 'You run on' "$f"; [ "$status" -eq 1 ]
+  grep -F 'ESCALATE: fable' "$f" | grep -qF 'instead of `APPROVE`'
+}

@@ -1,0 +1,19 @@
+#!/bin/bash
+# Fake claude for tests/worker.bats: records how it was started in $FAKE_DIR.
+# $FAKE_DIR/claude.sh, when present, replaces the default answer. The script
+# passes only a few variables on, so FAKE_DIR comes from a file next to the fake.
+FAKE_DIR="$(cat "${0%/*}/fake-dir")"
+env >> "$FAKE_DIR/claude.allenv"
+case "$1 ${2:-}" in
+  "--version "*) [ -e "$FAKE_DIR/claude.hang" ] && sleep 60; echo "9.9.9 (Claude Code)"; exit 0 ;;
+  "auth status") [ -e "$FAKE_DIR/claude.loggedout" ] && exit 1; exit 0 ;;
+esac
+rec="$(mktemp -d "$FAKE_DIR/claude.run.XXXXXX")" || exit 1
+printf '%s\n' "$0" > "$rec/exe"
+printf '%s\0' "$@" > "$rec/argv"
+pwd -P > "$rec/cwd"
+env > "$rec/env"
+cat > "$rec/stdin"
+# shellcheck disable=SC1091
+if [ -f "$FAKE_DIR/claude.sh" ]; then . "$FAKE_DIR/claude.sh"; exit; fi
+printf '%s\n' '{"type":"result","is_error":false,"result":"answer from claude\n\n  ş \"x\"","usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3,"output_tokens":4}}'

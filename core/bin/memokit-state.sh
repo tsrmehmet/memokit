@@ -15,6 +15,8 @@ CORE_DIR="${BIN_DIR%/*}"
 # characters); SHARED_MAX is the part the rules list may use.
 OPEN_MAX=10000
 SHARED_MAX=2048
+# Byte limit of the role table.
+ROLES_MAX=900
 # Byte limit of STATE.md and the number of its backups that are kept.
 STATE_MAX=5120
 BACKUP_KEEP=20
@@ -33,6 +35,47 @@ bytes() { LC_ALL=C wc -c | tr -d ' '; }
 # head_lines MAX -- the leading whole lines of stdin that fit in MAX bytes.
 # Reads to the end: an early exit would break the writer's pipe.
 head_lines() { LC_ALL=C awk -v max="$1" '{ n += length($0) + 1; if (n <= max) print }'; }
+
+# open_roles -- the role table of this tool, at most ROLES_MAX bytes: long
+# "for" texts are cut first, then whole rows. Uses the variables of cmd_open.
+open_roles() {
+  local out rc=0 rows reason="" warn="" full
+  out="$("$BASH" "$BIN_DIR/memokit-roles.sh" list --dir "$root" --tool "$tool" 2>/dev/null)" || rc=$?
+  case $rc in 0|1) ;; *) return 0 ;; esac
+  reason="$("$BASH" "$BIN_DIR/memokit-roles.sh" list --dir "$root" --tool "$tool" 2>&1 >/dev/null)"
+  if [ -n "$reason" ]; then
+    reason="${reason%%$'\n'*}"
+    warn="memokit: bad role table, defaults apply (${reason#memokit: })"
+  fi
+  if [ "$rc" -eq 1 ]; then
+    printf 'Roles are not chosen for this tool yet: offer the role step of init.\n'
+    return 0
+  fi
+  rows="$out"
+  full="bash $(quoted "$BIN_DIR/memokit-roles.sh") list --dir $(quoted "$root") --tool $tool"
+  if [ -n "$rows" ]; then
+    printf '%s\n' "$rows" | jq -R -s -r --arg cmd "$full" \
+      --argjson max "$((ROLES_MAX - $(printf '%s' "$warn" | bytes) - 1))" '
+      def row($n): "- \(.[0]): \(.[1]) \(.[2])"
+        + (if .[3] != "-" then ", effort \(.[3])" else "" end)
+        + (if .[4] == "1" then ", web" else "" end)
+        + (if .[5] == "0" then ", no fallback" else "" end)
+        + (if .[6] == "-" or $n == 0 then ""
+           elif (.[6] | length) <= $n then " (\(.[6]))"
+           else " (\(.[6][:$n])...)" end);
+      def block($n; $tail): ["Roles for this tool:"] + map(row($n)) + $tail | join("\n");
+      # $max leaves room for the warning line; the last line break counts too
+      def fits: utf8bytelength < $max;
+      [split("\n")[] | select(. != "") | split("\t")] as $r
+      | ($r | block(80; [])) as $all
+      | if $all | fits then $all
+        else first((range(79; -1; -1) as $n | $r | block($n; ["(list shortened)"]) | select(fits)),
+                 (range($r | length; -1; -1) as $k
+                  | $r[:$k] | block(0; ["(list shortened; full list: \($cmd))"]) | select(fits)))
+        end' 2>/dev/null
+  fi
+  if [ -n "$warn" ]; then printf '%s\n' "$warn"; fi
+}
 
 # open_head -- everything before the state. Uses the variables of cmd_open.
 open_head() {
@@ -62,6 +105,9 @@ open_head() {
     brain="$HOME/Beyin"
   fi
   if [ -n "$brain" ]; then printf 'Brain folder: %s (its rules: AGENTS.md there).\n' "$brain"; fi
+  # no tool can find this file by itself
+  printf 'Before you hand out work, read %s/procedures/delegate.md\n' "$CORE_DIR"
+  open_roles
 }
 
 open_model() {

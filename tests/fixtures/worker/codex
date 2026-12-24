@@ -1,0 +1,26 @@
+#!/bin/bash
+# Fake codex for tests/worker.bats: records how it was started in $FAKE_DIR.
+# $FAKE_DIR/codex.sh, when present, replaces the default answer. The script
+# passes only a few variables on, so FAKE_DIR comes from a file next to the fake.
+FAKE_DIR="$(cat "${0%/*}/fake-dir")"
+env >> "$FAKE_DIR/codex.allenv"
+case "$1 ${2:-}" in
+  "--version "*) [ -e "$FAKE_DIR/codex.hang" ] && sleep 60; echo "codex-cli 9.9.9"; exit 0 ;;
+  "login status") [ -e "$FAKE_DIR/codex.loggedout" ] && exit 1; exit 0 ;;
+  "debug models") printf '%s\n' '{"models":[{"slug":"gpt-a","visibility":"list"},{"slug":"gpt-h","visibility":"hide"}]}'; exit 0 ;;
+esac
+rec="$(mktemp -d "$FAKE_DIR/codex.run.XXXXXX")" || exit 1
+printf '%s\n' "$0" > "$rec/exe"
+printf '%s\0' "$@" > "$rec/argv"
+pwd -P > "$rec/cwd"
+env > "$rec/env"
+cat > "$rec/stdin"
+# say TEXT -- TEXT (as inside a JSON string) as the agent's message.
+say() { printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n' "$1"; }
+# turn_done -- the event that ends a turn which worked.
+turn_done() { printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":20}}'; }
+# shellcheck disable=SC1091
+if [ -f "$FAKE_DIR/codex.sh" ]; then . "$FAKE_DIR/codex.sh"; exit; fi
+say 'working on it'
+say 'answer from codex\n\n  ş \"x\"'
+turn_done

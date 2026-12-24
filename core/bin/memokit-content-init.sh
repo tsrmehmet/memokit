@@ -223,6 +223,19 @@ create() {
   printf 'created %s\n' "$2"
 }
 
+# orchestrator_block -- the rules block in AGENTS.md, once there is a config.
+orchestrator_block() {
+  local said
+  [ -f "$DIR/.memokit/config.json" ] || return 0
+  if [ -L "$DIR/AGENTS.md" ]; then
+    printf 'AGENTS.md is a link: the orchestrator block was not added\n'
+    return 0
+  fi
+  said="$("$BASH" "$BIN_DIR/memokit-roles.sh" block --dir "$DIR")" ||
+    die 6 'the orchestrator block could not be put into AGENTS.md'
+  printf '%s the orchestrator block in AGENTS.md\n' "$said"
+}
+
 cmd_scaffold() {
   local f line added=0 ignore="$DIR/.memokit/.gitignore"
   if code_project "$DIR"; then die 2 "this is a code project (.claude/memokit.json)"; fi
@@ -233,12 +246,12 @@ cmd_scaffold() {
   for f in STATE.md HISTORY.md DECISIONS.md LESSONS.md; do create "$CORE_DIR/templates/$f" "docs/$f"; done
 
   if [ ! -e "$ignore" ] && [ ! -L "$ignore" ]; then
-    printf 'backup/\nsession/\n' | write_new - "$ignore" || die 6 "cannot write .memokit/.gitignore"
+    printf 'backup/\nsession/\nwork/\n' | write_new - "$ignore" || die 6 "cannot write .memokit/.gitignore"
     printf 'created .memokit/.gitignore\n'
     return
   fi
   if [ -f "$ignore" ] && [ ! -L "$ignore" ]; then
-    for line in backup/ session/; do
+    for line in backup/ session/ work/; do
       if grep -qxF -- "$line" "$ignore"; then continue; fi
       # the last line may lack its newline
       if [ -n "$(tail -c 1 "$ignore")" ]; then
@@ -327,7 +340,7 @@ case "$sub" in
   inventory) [ $# -eq 0 ] || usage; cmd_inventory ;;
   backup) cmd_backup "$@" ;;
   write-config) [ $# -eq 1 ] || usage; cmd_write_config "$1" ;;
-  scaffold) [ $# -eq 0 ] || usage; cmd_scaffold ;;
+  scaffold) [ $# -eq 0 ] || usage; cmd_scaffold && orchestrator_block ;;
   check-lines) [ $# -eq 1 ] || [ $# -eq 2 ] || usage; cmd_check_lines "$@" ;;
   *) usage ;;
 esac

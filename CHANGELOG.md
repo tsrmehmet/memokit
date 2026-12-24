@@ -2,6 +2,39 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.15.0 — 2026-12-24
+
+### Orchestrator
+- In every memokit project the session model is the orchestrator: it plans, hands the work to subagents, checks the results and talks to you. It does a job itself only when describing it would take longer than doing it, when it depends on the conversation, or when it is state, handoff or a question to you. Jobs that do not touch each other run in parallel, and it says so in one line.
+- The question "parallel, or one at a time?" is gone: with two or more tasks left, `/memokit:parallel` starts by itself. You still approve the lane table.
+- The warning about a session model that is not Opus is gone: the orchestrator is whatever you picked.
+- At a handoff one saving line shows how much context the subagents kept out of the session. It saves context, not tokens in total, and there is no line when the numbers cannot be read.
+
+### Roles and external models
+- Which model fills each role is your choice. A new role step in init (Claude Code, Codex, Antigravity) looks at what is installed and logged in, proposes a table and writes what you confirm; "change the roles" leads back to it.
+- A role may be filled by another company's model: analyst and reviewer in a code project (read-only), any role in a content project (writes only to its job folder). The coder always runs in Claude Code.
+- An external model reads the whole project folder except `.env*` files and, at the top, `.git` and the `secrets/` folder (for Antigravity, `.env*` files inside `node_modules` are not closed), and its content goes to that tool's company; with `"web": true` it can also reach the web sites the model opens. It has no connected services and no temp folders of yours.
+- In a session with an external role, Claude Code (at the opening) and Codex (with the first message) show one line that names the role and the company. `codex exec` does not show it; in Antigravity the model is told to say it before the first external run.
+- When an external model cannot run, the job goes to your own model with one line saying why; a role with `"fallback": false` stays open. Fable is never started by a default, a fallback or an escalation.
+- The session opens with the role table; with an external role it also names the file with the rules for it. An existing code project without `roles` keeps its models of 0.14.0.
+
+### Content projects
+- A new procedure, `delegate.md`, says how the session hands out work, checks it and moves it from the job folder `.memokit/work/` to its place.
+- `AGENTS.md` gets a marked orchestrator block (a short text that tells the session to hand work to subagents, and a pointer to the roles in the opening text). The opening text and the content working model say the same. Codex starts its own subagents because of the block. An existing content project gets the block when you go through the role step, which the opening offers until roles are chosen for that tool.
+
+### Code projects
+- `review.model` and `parallel.auto` are accepted and ignored; the reviewer's model is `roles.reviewer` (default `opus`). The second reviewer, the re-run after a declined Fable review and the whole-batch review stay on Opus.
+- Init takes a folder with git as a code project and says so; without git it asks which kind it is.
+
+### Codex
+- `core/` changed, so Codex asks for a new approval of the hooks after this update.
+- Starting another company's tool from a Codex session needs your approval each time, because its sandbox blocks it.
+
+### Limits
+- The limits of external models were measured with the real tools on macOS only; Linux with the real tools is not measured. Antigravity as an external model runs on macOS only.
+- As an external model, Antigravity opens a file with its file tool only by its plain absolute path, without links; memokit checks each call. Its shell can still read a linked text file inside the project.
+- Starting another tool from an Antigravity session is not measured.
+
 ## 0.14.0 — 2026-12-23
 
 ### Antigravity

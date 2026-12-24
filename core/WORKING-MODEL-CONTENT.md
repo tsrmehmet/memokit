@@ -16,3 +16,5 @@ This project has no code guards. These rules hold in every tool that opens it.
 7. **Secrets.** Never open, move or list the contents of `secrets/`, `.env*` or key files.
 8. **Where things go.** Durable decisions: `docs/DECISIONS.md`. Lessons of this project: `docs/LESSONS.md`. Older or
    overflow state: `docs/HISTORY.md` (not read at the start).
+9. **Orchestrate.** This session plans, hands out, checks and talks to the user; subagents do the work, as the
+   delegate procedure named above says.

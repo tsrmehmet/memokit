@@ -280,3 +280,56 @@ filler() {
   done
   lacks "$(sed -n 3p "$CORE/codex/skills/init/SKILL.md")" 'Only in projects that have'
 }
+
+# sm -- the systemMessage of the hook's JSON; "none" without the key.
+sm() { printf '%s' "$output" | jq -r 'if has("systemMessage") then .systemMessage else "none" end'; }
+EXT='"roles":{"codex":{"checker":{"tool":"claude","model":"opus"}}}'
+# ext_config TAG -- a content config with an external role.
+ext_config() {
+  printf '{"version":1,"kind":"content","project":{"name":"D","tag":"%s"},"language":"en",%s}' "$1" "$EXT" > "$PROJ/.memokit/config.json"
+}
+
+@test "SessionStart with an external role: systemMessage, the context is that of open" {
+  ext_config DMO
+  hook open "$(payload session-start)"
+  ctx="$(context_of SessionStart)"
+  [ "$(sm)" = 'memokit: in this session project content can go to another company: checker to Anthropic (claude).' ]
+  want="$("$MK_BASH" "$CORE/bin/memokit-state.sh" open --tool codex --dir "$PROJ" --session "$(payload session-start | jq -r .session_id)")"
+  [ "$ctx" = "$want" ] || { printf 'got:\n%s\nwant:\n%s\n' "$ctx" "$want"; false; }
+}
+
+@test "SessionStart without an external role: no systemMessage key" {
+  hook open "$(payload session-start)"
+  context_of SessionStart | grep -qF 'Session key:'
+  [ "$(sm)" = none ]
+}
+
+@test "an invalid config with an external role has no systemMessage" {
+  ext_config 'bad tag'
+  hook open "$(payload session-start)"
+  context_of SessionStart | grep -qF 'memokit is off in this session'
+  [ "$(sm)" = none ]
+}
+
+@test "context events have no systemMessage, also with an external role" {
+  ext_config DMO
+  usage_record 210000 > "$TR"
+  hook context "$(payload user-prompt-submit)"
+  context_of UserPromptSubmit | grep -qF '210k'
+  [ "$(sm)" = none ]
+}
+
+@test "SessionStart: a failing notice changes neither the opening nor the exit code" {
+  ext_config DMO
+  d="$(mktemp -d "${MK_FIXTMP}/plug.XXXXXX")"
+  cp -R "$CORE" "$d/core"
+  mv "$d/core/bin/memokit-roles.sh" "$d/core/bin/real-roles.sh"
+  printf '#!/usr/bin/env bash\nif [ "$1" = notice ]; then echo junk; echo boom >&2; exit 9; fi\nexec bash "${0%%/*}/real-roles.sh" "$@"\n' > "$d/core/bin/memokit-roles.sh"
+  run "$MK_BASH" "$d/core/codex/hook.sh" open <<< "$(payload session-start)"
+  [ "$status" -eq 0 ]
+  [ "$(sm)" = none ]
+  want="$("$MK_BASH" "$d/core/bin/memokit-state.sh" open --tool codex --dir "$PROJ" --session "$(payload session-start | jq -r .session_id)")"
+  [ "$(context_of SessionStart)" = "$want" ]
+  lacks "$output" junk
+  lacks "$output" boom
+}

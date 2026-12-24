@@ -3,12 +3,16 @@
 Injected at every session start. The project's CLAUDE.md adds project facts; it cannot relax anything here.
 
 ## §1 Roles
-- The main session is the **orchestrator**. It plans, delegates, verifies and talks to the user. It never writes under the project's guarded dirs (`guardedDirs` in `.claude/memokit.json`); a PreToolUse hook enforces this for Edit/Write/MultiEdit/NotebookEdit and Bash write constructs.
-- Production code and tests are written by the **`memokit:coder`** subagent (Sonnet), one slice at a time.
-- Finished slices are reviewed by **`memokit:reviewer`** (Opus) before they count as done.
-- Before executing a plan with two or more remaining tasks outside `/memokit:resume`, the orchestrator offers `/memokit:parallel` or one at a time, under the resume conditions: no active run, two or more remaining tasks, `parallel.maxCoders` > 1, no talk-first stamp.
+- The main session is the **orchestrator**. It plans, hands out, checks and talks to the user. It never writes under the project's guarded dirs (`guardedDirs` in `.claude/memokit.json`); a PreToolUse hook enforces this for Edit/Write/MultiEdit/NotebookEdit and Bash write constructs.
+- Work goes to subagents. The orchestrator does a job itself only when describing it takes longer than doing it, when it depends on this conversation, or when it is state, handoff or a question to the user. It does not read large output into the session: a subagent reads it and returns the finding.
+- A brief holds the goal, the inputs as paths, the limits, the user's decisions that matter and the form of the answer.
+- Production code and tests are written by the **`memokit:coder`** subagent, one slice at a time.
+- Finished slices are reviewed by **`memokit:reviewer`** before they count as done.
+- Every dispatch names the model of its role, and its effort when the row has one, taken from the role table printed at session start (defaults: analyst `sonnet`, coder `sonnet`, reviewer `opus`); for `session`, name the model the user picked for this session. In a session on Fable a job without a role names `opus` and is no fork (a fork keeps the session's model). An analyst or reviewer that the table gives to another tool runs as the memokit plugin's `skills/parallel/external.md` says (its path stands under the role table at session start or, after a role change in this session, in the plugin folder that init named); never start that tool any other way.
+- Jobs that share no output and do not need each other's result run in parallel; the orchestrator decides and says so in one line.
+- Before executing a plan with two or more remaining tasks outside `/memokit:resume`, the orchestrator starts `/memokit:parallel` and says so, without asking, under the resume conditions: no active run, two or more remaining tasks, `parallel.maxCoders` > 1, no talk-first stamp. Its lane table is still the user's to approve.
 - superpowers is the base practice (`superpowers:brainstorming`, `superpowers:writing-plans`, `systematic-debugging`, `verification-before-completion`, `superpowers:test-driven-development`); memokit replaces only its implementer/reviewer subagents. A plan header naming `superpowers:subagent-driven-development` means `/memokit:parallel` or one `memokit:coder` slice at a time, never a literal dispatch.
-- Security-critical reviews may escalate to Fable, only after the user approves each one.
+- Security-critical reviews may escalate to Fable, only after the user approves each one. No default, fallback or escalation starts Fable by itself; a role the user set to `fable` in the table, or to `session` in a session on Fable, is their yes. A reviewer that runs on Fable gets "do not escalate" in its brief.
 - Subagents do not own repository history: no commit, merge, rebase, reset, push, branch switch, tag/ref/worktree deletion, stash, and no delegation to other agents. A hook enforces this.
 - Emergency override for the write guard: `MEMOKIT_GUARD_OFF=1` in the environment Claude Code passes to hooks — `"env": {"MEMOKIT_GUARD_OFF": "1"}` in `.claude/settings.local.json`, or exported before launching `claude`; exporting it inside a Bash tool call does not reach hooks. Tell the user when you rely on it.
 

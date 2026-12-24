@@ -284,3 +284,17 @@ sid_payload() { printf '%s' "$1" | jq -c --arg s "$2" '. + {session_id:$s}'; }
   run_hook guard-edit.sh "$(sid_payload "$(write_payload "$PROJ/src/a.txt")" s1)"
   [ "$status" -eq 0 ]; [ -z "$output" ]
 }
+
+@test "a damaged roles value changes no guard verdict" {
+  local v
+  for v in '"x"' '{"coder":5}'; do
+    mk_project "{\"version\":1,\"project\":{\"name\":\"D\",\"tag\":\"DMO\"},\"roles\":$v}"
+    run_hook guard-edit.sh "$(write_payload "$PROJ/src/A.cs")"
+    [ "$(decision)" = "deny" ]
+    reason | grep -q 'memokit:coder'
+    run_hook guard-edit.sh "$(write_payload "$PROJ/docs/x.md")"
+    [ "$status" -eq 0 ]; [ "$(decision)" = "allow" ]
+    run_hook guard-edit.sh "$(write_payload "$PROJ/src/A.cs" agent-1)"
+    [ "$(decision)" = "allow" ]
+  done
+}

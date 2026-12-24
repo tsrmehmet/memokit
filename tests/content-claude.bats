@@ -192,13 +192,22 @@ open_cli() {
   ctx | grep -qF 'handoff'
 }
 
-@test "code project: session-start.sh and session-start-wm.sh output is byte-identical to 0.12.0" {
+@test "code project: session-start.sh and session-start-wm.sh output is byte-identical to 0.12.0 but for the role section and §1" {
   git -C "$MK_REPO" cat-file -e '79f46fb^{commit}' 2>/dev/null || skip "the 0.12.0 commit is not in this clone"
   old="$BATS_TEST_TMPDIR/v0.12.0"
   mkdir -p "$old"
   git -C "$MK_REPO" archive 79f46fb hooks skills WORKING-MODEL.md | tar -x -C "$old"
+  # §1 was rewritten in 0.15.0 (working-model.bats checks it): the old hooks get
+  # today's §1, so every other line of the working model must still be the same.
+  { sed '/^## §1 /,$d' "$old/WORKING-MODEL.md"
+    sed -n '/^## §1 /,/^## §2 /p' "$MK_REPO/WORKING-MODEL.md" | sed '$d'
+    sed -n '/^## §2 /,$p' "$old/WORKING-MODEL.md"; } > "$old/wm.new"
+  mv "$old/wm.new" "$old/WORKING-MODEL.md"
   export MEMOKIT_SCRATCH_OFF=1 MEMOKIT_DISK_OFF=1 CLAUDE_CODE_CHILD_SESSION=1
 
+  # The one change since then: the role section of a valid code config (0.15.0).
+  # With ADDED set, new.out must hold it, and the rest stays byte for byte.
+  roles='\n\n[DMO] Roller (her dağıtımda rolün modelini yaz):\n- analyst: claude sonnet\n- coder: claude sonnet\n- reviewer: claude opus'
   # same PAYLOAD ARGS... -- old and new give the same bytes, and some.
   same() {
     local payload="$1" script="$2"
@@ -206,19 +215,24 @@ open_cli() {
     printf '%s' "$payload" | "$MK_BASH" "$old/hooks/$script" "$@" > "$BATS_TEST_TMPDIR/old.out" 2>&1
     printf '%s' "$payload" | "$MK_BASH" "$HOOKS/$script" "$@" > "$BATS_TEST_TMPDIR/new.out" 2>&1
     [ -s "$BATS_TEST_TMPDIR/old.out" ] || { echo "no output: $script $*"; return 1; }
+    if [ -n "${ADDED:-}" ]; then
+      ADDED="$ADDED" LC_ALL=C awk '{ i = index($0, ENVIRON["ADDED"]); if (i) { $0 = substr($0, 1, i - 1) substr($0, i + length(ENVIRON["ADDED"])); n++ } print }
+        END { exit n != 1 }' "$BATS_TEST_TMPDIR/new.out" > "$BATS_TEST_TMPDIR/rest.out" || { echo 'no role section'; cat "$BATS_TEST_TMPDIR/new.out"; return 1; }
+      mv -f "$BATS_TEST_TMPDIR/rest.out" "$BATS_TEST_TMPDIR/new.out"
+    fi
     cmp "$BATS_TEST_TMPDIR/old.out" "$BATS_TEST_TMPDIR/new.out" || { cat "$BATS_TEST_TMPDIR/new.out"; return 1; }
   }
 
   mk_project '{"version":1,"project":{"name":"Demo","tag":"DMO"},"language":"tr","guardedDirs":["src"],"sessionStart":{"docs":["docs/A.md — not","docs/B.md"]}}'
   : > "$PROJ/docs/HISTORY.md"
   p="$(start_payload "$PROJ")"
-  same "$p" session-start.sh
+  ADDED="$roles" same "$p" session-start.sh
   same "$p" session-start-wm.sh 1
   same "$p" session-start-wm.sh 2
   # with a content config beside it, and with a broken config
   mkdir -p "$PROJ/.memokit"
   printf '%s' "$DEFAULT_CONTENT_CONFIG" > "$PROJ/.memokit/config.json"
-  same "$p" session-start.sh
+  ADDED="$roles" same "$p" session-start.sh
   printf '{' > "$PROJ/.claude/memokit.json"
   same "$p" session-start.sh
   # the init hint of a repository without any config
@@ -257,4 +271,46 @@ open_cli() {
   printf '%s' "$line" | grep -qF 'AGENTS.md` or a `docs/` file of step 6 is missing'
   printf '%s' "$line" | grep -qF 'Without one, run step 4 first when the table changes or removes an existing file'
   printf '%s' "$line" | grep -qF 'otherwise there is no `<backup folder>` and step 9 is skipped'
+}
+
+# sm -- the systemMessage of the hook's JSON; "none" without the key.
+sm() { printf '%s' "$output" | jq -r 'if has("systemMessage") then .systemMessage else "none" end'; }
+EXT='"roles":{"claude":{"watcher":{"tool":"antigravity","model":"gem"}}}'
+
+@test "content project: an external role adds systemMessage, the context is that of open" {
+  mk_content_project "{\"version\":1,\"kind\":\"content\",\"project\":{\"name\":\"Demo\",\"tag\":\"DMO\"},\"language\":\"tr\",$EXT}"
+  run_hook content-open.sh "$(start_payload "$PROJ")"
+  [ "$status" -eq 0 ]
+  [ "$(sm)" = 'memokit: bu oturumda proje içeriği başka bir şirkete gidebilir: watcher → Google (antigravity).' ]
+  [ "$(ctx)" = "$(open_cli "$PROJ")" ]
+}
+
+@test "content project: no external role, no systemMessage key" {
+  mk_content_project
+  run_hook content-open.sh "$(start_payload "$PROJ")"
+  ctx | grep -qF 'Next step: demo'
+  [ "$(sm)" = none ]
+}
+
+@test "content project: an invalid config with an external role has no systemMessage" {
+  mk_content_project "{\"version\":1,\"kind\":\"content\",\"project\":{\"name\":\"D\",\"tag\":\"bad tag\"},$EXT}"
+  run_hook content-open.sh "$(start_payload "$PROJ")"
+  [ "$status" -eq 0 ]
+  ctx | grep -qF 'memokit is off in this session'
+  [ "$(sm)" = none ]
+}
+
+@test "content project: a failing notice changes neither the opening nor the exit code" {
+  mk_content_project "{\"version\":1,\"kind\":\"content\",\"project\":{\"name\":\"Demo\",\"tag\":\"DMO\"},\"language\":\"en\",$EXT}"
+  d="$(mktemp -d "${MK_FIXTMP}/plug.XXXXXX")"
+  cp -R "$HOOKS" "$d/hooks"
+  cp -R "$MK_REPO/core" "$d/core"
+  mv "$d/core/bin/memokit-roles.sh" "$d/core/bin/real-roles.sh"
+  printf '#!/usr/bin/env bash\nif [ "$1" = notice ]; then echo junk; echo boom >&2; exit 9; fi\nexec bash "${0%%/*}/real-roles.sh" "$@"\n' > "$d/core/bin/memokit-roles.sh"
+  run "$MK_BASH" -c 'printf "%s" "$2" | "$0" "$1" 2>&1' "$MK_BASH" "$d/hooks/content-open.sh" "$(start_payload "$PROJ")"
+  [ "$status" -eq 0 ]
+  [ "$(sm)" = none ]
+  [ "$(ctx)" = "$("$MK_BASH" "$d/core/bin/memokit-state.sh" open --tool claude --dir "$PROJ" --session "$SID")" ]
+  lacks "$output" junk
+  lacks "$output" boom
 }

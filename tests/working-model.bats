@@ -77,11 +77,24 @@ load helpers
   # one plain literal rm per call stays
   grep -qF 'rm -rf <scratchpad>/<role>-<slice>' "$MK_REPO/WORKING-MODEL.md"
 }
-@test "0.8.1: §1 offers /memokit:parallel for two or more remaining tasks outside resume" {
+@test "0.15.0: §1 starts /memokit:parallel for two or more remaining tasks outside resume, without asking" {
   sec="$(sed -n '/^## §1/,/^## §2/p' "$MK_REPO/WORKING-MODEL.md")"
-  for w in 'two or more remaining tasks' '/memokit:resume' '/memokit:parallel' 'offer'; do
+  for w in 'two or more remaining tasks' '/memokit:resume' '/memokit:parallel' 'starts' 'says so' 'without asking' 'lane table'; do
     printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
   done
+  run grep -F 'or one at a time' "$MK_REPO/WORKING-MODEL.md"; [ "$status" -ne 0 ]
+}
+@test "0.15.0: §1 hands work out by default and takes each role's model from the role table" {
+  sec="$(sed -n '/^## §1/,/^## §2/p' "$MK_REPO/WORKING-MODEL.md")"
+  for w in 'describing it takes longer than doing it' 'depends on this conversation' 'does not read large output' \
+           'role table' 'analyst `sonnet`, coder `sonnet`, reviewer `opus`' '`session`' 'skills/parallel/external.md' \
+           'its path stands under the role table at session start' \
+           'its path stands under the role table at session start or, after a role change in this session, in the plugin folder that init named' 'never start that tool any other way' \
+           'No default, fallback or escalation starts Fable by itself' 'set to `fable` in the table' 'in parallel'; do
+    printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
+  done
+  # no model is tied to a role outside the table
+  run grep -E 'subagent \((Sonnet|Opus)\)|\*\* \((Sonnet|Opus)\)' "$MK_REPO/WORKING-MODEL.md"; [ "$status" -eq 1 ]
 }
 @test "0.8.1 karpathy: §8 forbids speculative options and impossible-case handling" {
   sec="$(sed -n '/^## §8/,/^## §9/p' "$MK_REPO/WORKING-MODEL.md")"

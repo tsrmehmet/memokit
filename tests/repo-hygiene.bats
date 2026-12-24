@@ -50,10 +50,32 @@ load helpers
   printf '%s' "$sec" | grep -qF "Claude Code's sandbox"
   printf '%s' "$sec" | grep -qF '**Subdirectory launch.**'
 }
-@test "changelog: 0.14.0 entry matches plugin.json version" {
+@test "changelog: 0.15.0 entry matches plugin.json version" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.14.0" ]
+  [ "$v" = "0.15.0" ]
+  for f in core/.codex-plugin/plugin.json core/.antigravity-plugin/plugin.json; do
+    [ "$(jq -r .version "$MK_REPO/$f")" = "$v" ] || { echo "$f"; false; }
+  done
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
+  sec="$(awk '/^## 0\.15\.0/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  for w in '### Orchestrator' '### Roles and external models' '### Content projects' '### Code projects' '### Codex' '### Limits' \
+    'delegate.md' 'AGENTS.md' 'review.model' 'parallel.auto' 'approval of the hooks' 'macOS'; do
+    printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
+  done
+}
+@test "README 0.15.0: roles section, saving line, no fixed-model sentences" {
+  f="$MK_REPO/README.md"
+  grep -qxF '## Roles and external models' "$f"
+  sec="$(awk '/^## Roles and external models/{p=1;next} /^## /{p=0} p' "$f")"
+  for w in '"fallback": false' 'Fable' '.env' 'secrets/' 'macOS' 'not tokens in total' '216k' '57k'; do
+    printf '%s' "$sec" | grep -qF -- "$w" || { echo "missing: $w"; false; }
+  done
+  for w in 'Sonnet `memokit:coder`' 'Opus `memokit:reviewer`' 'every review runs on Opus' 'non-Opus notice' 'not measured yet' 'henüz ölçülmedi'; do
+    run grep -n -F -- "$w" "$f"
+    [ "$status" -eq 1 ] || { echo "README still says: $w"; false; }
+  done
+}
+@test "changelog: 0.14.0 entry is still present" {
   sec="$(awk '/^## 0\.14\.0/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
   for w in '### Antigravity' '### Content projects' '### Codex' '### Limits'; do
     printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }

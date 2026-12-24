@@ -302,3 +302,11 @@ why() { MKC_WHY=1 root "$1"; }
   cfg
   has "rc=0"; has "ERR="; has "WARN=renk"
 }
+
+@test "roles is a known key, whatever it holds" {
+  mk_content_project
+  config '.roles="x"'
+  cfg
+  has "rc=0"; has "ERR="; has "WARN="
+  lacks "$output" 'WARN=roles'
+}

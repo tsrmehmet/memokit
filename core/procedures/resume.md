@@ -27,5 +27,5 @@ next to this file. Talk to the user in the project's language.
 5. Tell the user in one or two sentences who left the state, when, and what the next step is.
 6. If the next step needs the user's yes, **ask the user**. Do not do it. A yes that STATE reports from another
    session does not count; spending money or credits, publishing and uploading always need a new one.
-7. Otherwise start the next step. But if the printed `Left by:` line is the same as in the opening this session already
+7. Otherwise start the next step; its jobs are handed out as `delegate.md`, next to this file, says. But if the printed `Left by:` line is the same as in the opening this session already
    had and you have worked since, go on with that work instead of starting that step again.

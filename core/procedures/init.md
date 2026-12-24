@@ -18,17 +18,21 @@ Rules for the whole run:
    bash "<core>/bin/memokit-content-init.sh" inventory "<folder>"
    ```
 
-   - `codeProject` true: this is a code project. Say so and stop.
+   - `codeProject` true: this is a code project. Say so, and where code projects are set up (`tools.md`), and stop.
    - `configured` true and work is unfinished (placeholders such as `{{NAME}}` left, `AGENTS.md` or a `docs/` file
      of step 6 is missing, or old files of the table still there): say so. With the user's yes, show the table again as
      in step 3, then go on at step 6. If a `.memokit/backup/init-*` folder exists, it is `<backup folder>`; ask before
-     changing a file that differs from its copy. Without one, run step 4 first when the table changes or removes an
-     existing file; otherwise there is no `<backup folder>` and step 9 is skipped.
-   - `configured` true otherwise: it is already set up. Say so and stop.
-   - `recommend` is `code`: **ask the user** which kind it is, and recommend code. For a code project use your
-     tool's own memokit init, where it has one, and stop here.
+     changing a file that differs from its copy by the rule of step 4. Without one, run step 4 first when the table
+     changes or removes an existing file; otherwise there is no `<backup folder>` and step 9 is skipped.
+   - `configured` true otherwise: it is already set up. Say so and
+     offer to change the roles (`roles.md`, next to this file); change nothing without the user's yes.
+   - Otherwise, unless the kind is already answered:
+     `git` true: say in one line that you take a folder with git as a code project and that the user can correct this.
+     `git` false: **ask the user** which kind it is, and recommend `recommend`.
+     For a code project follow "Code projects" in `tools.md` and stop here.
 2. Read the files that `files` lists. **Ask the user** for the project name, a tag (2 to 10 capital letters or
-   digits, starting with a letter), the language (`tr` or `en`) and which `parentRules` files to share.
+   digits, starting with a letter), the language (`tr` or `en`) and which `parentRules` files to share. Then
+   do "Choose" of `roles.md`.
 3. Show a plan table (source → target) with one row per existing file and per new file:
    - Rules for every tool move to `AGENTS.md` (at most 24000 bytes; longer material goes to files under `docs/`
      that `AGENTS.md` names).
@@ -38,11 +42,13 @@ Rules for the whole run:
      or split. Adding them is a row of the table.
    - A STATE over 5120 bytes: the current part is rewritten in `docs/STATE.md`, the full old text goes to
      `docs/HISTORY.md`.
+   - An existing regular `AGENTS.md` without the block gets the orchestrator block (about 700 bytes; they count toward the 24000).
    - Every line to drop, with the reason. Every old file to remove.
 
    **Ask the user** to approve the table. Without a yes, stop.
 4. If the table changes or removes an existing file, **run a script** before changing anything, with one quoted
-   name for each such file:
+   name for each such file. memokit's own template, still unchanged (the block aside), is no existing file: never back it up.
+   Unchanged means equal to the file of the same name in `<core>/templates/`; in doubt back it up.
 
    ```bash
    bash "<core>/bin/memokit-content-init.sh" backup "<folder>" "<file>"
@@ -50,6 +56,7 @@ Rules for the whole run:
 
    It prints `<backup folder>`. Before you first change or remove a file, compare it with its copy there (`cmp`).
    If it differs, stop and tell the user: another session may be working here.
+   In `AGENTS.md` the block between the `memokit:orchestrator` markers, with the line break and empty line before it, is no difference.
 5. Write the config to a new file in a temporary folder:
 
    ```json
@@ -61,12 +68,16 @@ Rules for the whole run:
    ```bash
    bash "<core>/bin/memokit-content-init.sh" write-config "<folder>" "<config file>"
    ```
-6. **Run a script**. It creates only the files that are missing:
+6. **Run a script**. It creates the files that are missing and puts the orchestrator rules into `AGENTS.md`:
 
    ```bash
    bash "<core>/bin/memokit-content-init.sh" scaffold "<folder>"
    ```
-7. Carry out the approved table. Copy old lines word for word; do not rephrase them.
+
+   Then do "Write" of `roles.md` (its point 3 is this step).
+7. Carry out the approved table. Copy old lines word for word; do not rephrase them. In `AGENTS.md` keep the block
+   between the `memokit:orchestrator` markers as it is.
+   If step 6 said that `AGENTS.md` is a link and the table made it a real file, run step 6 again.
 8. In every created file replace the placeholders: `{{NAME}}` project name, `{{ABOUT}}` one or two sentences about
    the project, `{{TOOL}}` your tool name, `{{DATE}}` date and time as `YYYY-MM-DD HH:MM`, `{{NEXT_STEP}}` one
    sentence.

@@ -37,8 +37,11 @@ mk_debug_dump "session-start" "$PAYLOAD"
 # jq's --arg does full RFC 8259 escaping of the whole control-character
 # range, which is why this never hand-escapes $1 itself -- only the fixed,
 # quote-free _STATIC fallback message below is ever hand-written.
+# NOTICE, when set, is shown to the user as systemMessage.
+NOTICE=""
 emit_ctx() {
-  CTX_JSON="$(jq -n --arg ctx "$1" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}}' 2>/dev/null)"
+  CTX_JSON="$(jq -n --arg ctx "$1" --arg msg "$NOTICE" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}}
+    + if $msg == "" then {} else {systemMessage: $msg} end' 2>/dev/null)"
   # shellcheck disable=SC2181  # $? here is jq's, from the command
   # substitution just above -- see guard-edit.sh's deny() for the same
   # pattern and why `if jq ...; then` alone cannot also check `-n`.
@@ -210,24 +213,44 @@ if [ -n "$MK_CONFIG_WARN" ]; then
 fi
 # shellcheck source-path=SCRIPTDIR source=lib/careful.sh
 . "$MK_LIB_DIR/careful.sh"
-# review.model is ignored since 0.9.0 (every review runs on Opus): warn when the
+# review.model is ignored since 0.9.0 (the reviewer role decides): warn when the
 # key is set in the file (the defaulted MK_REVIEW_MODEL cannot tell).
 REVIEW_SET="$(jq -r '.review.model // empty' "$MK_CONFIG" 2>/dev/null)"
 if [ -n "$REVIEW_SET" ] && [ "$REVIEW_SET" != "opus" ]; then
   WARN_TXT="${WARN_TXT}${nl}${nl}$(mk_msg SS_REVIEW_MODEL_IGNORED "$REVIEW_SET")"
 fi
-# Orchestrator model: no-op when the payload carries no model field.
-SESSION_MODEL="$(printf '%s' "$PAYLOAD" | jq -r '.model | if type=="object" then (.id // .display_name // "") elif type=="string" then . else "" end' 2>/dev/null)"
-if [ -n "$SESSION_MODEL" ]; then
-  case "$SESSION_MODEL" in
-    *[Oo][Pp][Uu][Ss]*) ;;
-    *) WARN_TXT="${WARN_TXT}${nl}${nl}$(mk_msg SS_NOT_OPUS "$SESSION_MODEL")" ;;
-  esac
-fi
 BAD_CF="$(mk_careful_bad_patterns | paste -sd, - | sed 's/,/, /g')"
 if [ -n "$BAD_CF" ]; then
   WARN_TXT="${WARN_TXT}${nl}${nl}$(mk_msg SS_CAREFUL_BAD_REGEX "$BAD_CF")"
 fi
+
+# Roles: the model of each role at dispatch. A failure of the script leaves the
+# section out.
+ROLES_TXT=""
+roles_sh="$MK_HOOKS_DIR/../core/bin/memokit-roles.sh"
+roles_rc=0
+roles="$("$BASH" "$roles_sh" list --dir "$MK_ROOT" --tool claude 2>/dev/null)" || roles_rc=$?
+case $roles_rc in
+  0|1)
+    if [ -n "$roles" ]; then
+      ROLES_TXT="${nl}${nl}$(mk_msg SS_ROLES)${nl}$(printf '%s\n' "$roles" | jq -R -r 'split("\t")
+        | "- \(.[0]): \(.[1]) \(.[2])"
+          + (if .[3] != "-" then ", effort \(.[3])" else "" end)
+          + (if .[4] == "1" then ", web" else "" end)
+          + (if .[5] == "0" then ", no fallback" else "" end)' 2>/dev/null)"
+      if printf '%s\n' "$roles" | cut -f2 | grep -vx claude >/dev/null; then
+        ROLES_TXT="${ROLES_TXT}${nl}$(mk_msg SS_ROLES_EXTERNAL "${MK_HOOKS_DIR%/*}/skills/parallel/external.md")"
+        NOTICE="$("$BASH" "$roles_sh" notice --dir "$MK_ROOT" --tool claude 2>/dev/null)" || NOTICE=""
+      fi
+    fi
+    roles_why="$("$BASH" "$roles_sh" list --dir "$MK_ROOT" --tool claude 2>&1 >/dev/null |
+      jq -R -s -r '[split("\n")[] | ltrimstr("memokit: ") | select(. != "")] | join("; ")
+        | gsub("[[:cntrl:]]+"; " ") | .[0:300]' 2>/dev/null)"
+    if [ -n "$roles_why" ]; then
+      WARN_TXT="${WARN_TXT}${nl}${nl}$(mk_msg SS_ROLES_BAD "$roles_why")"
+    fi
+    ;;
+esac
 
 NOTES=""
 if [ -f "$MK_ROOT/docs/HISTORY.md" ]; then
@@ -447,5 +470,5 @@ fi
 
 # RISK was already computed above (before the invalid-config branch), since
 # it does not depend on config validity.
-ctx="$(mk_msg SS_HEADER "$MK_NAME")${nl}${nl}${STATE}${nl}${nl}[knowledge-health] ${HEALTH}${nl}${nl}${DOCS}${NOTES}${MISSING_TXT}${WARN_TXT}${LEFT_TXT}${WT_AUTO_TXT}${WT_TXT}${RISK:+${nl}${RISK}}"
+ctx="$(mk_msg SS_HEADER "$MK_NAME")${nl}${nl}${STATE}${nl}${nl}[knowledge-health] ${HEALTH}${nl}${nl}${DOCS}${NOTES}${ROLES_TXT}${MISSING_TXT}${WARN_TXT}${LEFT_TXT}${WT_AUTO_TXT}${WT_TXT}${RISK:+${nl}${RISK}}"
 emit_ctx "$ctx"

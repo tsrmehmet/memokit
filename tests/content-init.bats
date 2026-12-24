@@ -307,7 +307,9 @@ source_config() { SRC="$BATS_TEST_TMPDIR/new config.json"; printf '%s' "$1" > "$
     [ -f "$DIR/$f" ] || { echo "no $f"; false; }
     printf '%s\n' "$output" | grep -qxF "created $f"
   done
-  [ "$(cat "$DIR/.memokit/.gitignore")" = "$(printf 'backup/\nsession/')" ]
+  [ "$(cat "$DIR/.memokit/.gitignore")" = "$(printf 'backup/\nsession/\nwork/')" ]
+  # no config yet: the block waits for one
+  lacks "$(cat "$DIR/AGENTS.md")" 'memokit:orchestrator'
   init scaffold "$DIR"
   [ "$status" -eq 0 ]
   lacks "$output" created
@@ -329,7 +331,92 @@ source_config() { SRC="$BATS_TEST_TMPDIR/new config.json"; printf '%s' "$1" > "$
   printf 'cache/\nbackup/' > "$DIR/.memokit/.gitignore"
   init scaffold "$DIR"
   [ "$status" -eq 0 ]
-  [ "$(cat "$DIR/.memokit/.gitignore")" = "$(printf 'cache/\nbackup/\nsession/')" ]
+  [ "$(cat "$DIR/.memokit/.gitignore")" = "$(printf 'cache/\nbackup/\nsession/\nwork/')" ]
+}
+
+# configured -- DIR holds a content config.
+configured() { mkdir -p "$DIR/.memokit"; printf '%s' "$DEFAULT_CONTENT_CONFIG" > "$DIR/.memokit/config.json"; }
+
+# block_of FILE -- the lines between the markers.
+block_of() { sed -n '/^<!-- memokit:orchestrator -->$/,/^<!-- \/memokit:orchestrator -->$/p' "$1" | sed '1d;$d'; }
+
+@test "scaffold puts the orchestrator block into AGENTS.md of a configured project, once" {
+  configured
+  init scaffold "$DIR"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s\n' "$output" | grep -qxF 'created the orchestrator block in AGENTS.md'
+  block_of "$DIR/AGENTS.md" | cmp - "$MK_REPO/core/templates/orchestrator-block.md"
+  cp "$DIR/AGENTS.md" "$BATS_TEST_TMPDIR/once"
+  init scaffold "$DIR"
+  [ "$status" -eq 0 ]
+  lacks "$output" created
+  printf '%s\n' "$output" | grep -qxF 'kept the orchestrator block in AGENTS.md'
+  cmp "$DIR/AGENTS.md" "$BATS_TEST_TMPDIR/once"
+}
+
+@test "after backup and scaffold, AGENTS.md differs from its copy by the block only" {
+  printf '# Rules\nkeep this rule\n' > "$DIR/AGENTS.md"
+  init backup "$DIR" AGENTS.md
+  [ "$status" -eq 0 ]
+  bk="$output"
+  printf '%s' "$DEFAULT_CONTENT_CONFIG" > "$BATS_TEST_TMPDIR/config.json"
+  init write-config "$DIR" "$BATS_TEST_TMPDIR/config.json"
+  [ "$status" -eq 0 ]
+  init scaffold "$DIR"
+  [ "$status" -eq 0 ]
+  run diff "$bk/AGENTS.md" "$DIR/AGENTS.md"
+  [ "$status" -eq 1 ]
+  # one hunk, lines added only, and they are the block
+  printf '%s\n' "${lines[0]}" | grep -qE '^2a3(,[0-9]+)?$'
+  got="$(printf '%s\n' "$output" | sed -e 1d -e 's/^> //')"
+  want="$(printf '\n<!-- memokit:orchestrator -->\n'; cat "$MK_REPO/core/templates/orchestrator-block.md"; printf '<!-- /memokit:orchestrator -->\n')"
+  [ "$got" = "$want" ]
+}
+
+@test "scaffold on a 0.14.0 project adds work/ and the block and changes no other line" {
+  configured
+  mkdir -p "$DIR/docs"
+  printf '# Kanal\n\neski kural ş\n' > "$DIR/AGENTS.md"
+  printf '@AGENTS.md\n' > "$DIR/CLAUDE.md"
+  for f in STATE HISTORY DECISIONS LESSONS; do printf '# %s\nmine\n' "$f" > "$DIR/docs/$f.md"; done
+  printf 'backup/\nsession/\n' > "$DIR/.memokit/.gitignore"
+  cp -R "$DIR" "$BATS_TEST_TMPDIR/before"
+  init scaffold "$DIR"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  run diff -r "$BATS_TEST_TMPDIR/before" "$DIR"
+  # only added lines: no removed or changed one
+  removed="$(printf '%s\n' "$output" | grep -E '^(<|[0-9,]+[cd][0-9,]+$|Only in)' || true)"
+  [ -z "$removed" ] || { echo "$output"; false; }
+  added="$(printf '%s\n' "$output" | sed -n 's/^> //p')"
+  want="$(printf 'work/\n\n<!-- memokit:orchestrator -->\n'; cat "$MK_REPO/core/templates/orchestrator-block.md"; printf '<!-- /memokit:orchestrator -->\n')"
+  [ "$(printf '%s\n' "$added" | LC_ALL=C sort)" = "$(printf '%s\n' "$want" | LC_ALL=C sort)" ] || { echo "$output"; false; }
+}
+
+@test "scaffold leaves a linked AGENTS.md alone with a message" {
+  configured
+  printf 'mine\n' > "$BATS_TEST_TMPDIR/hedef.md"
+  ln -s "$BATS_TEST_TMPDIR/hedef.md" "$DIR/AGENTS.md"
+  init scaffold "$DIR"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s\n' "$output" | grep -qF 'AGENTS.md is a link: the orchestrator block was not added'
+  [ -L "$DIR/AGENTS.md" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/hedef.md")" = mine ]
+  [ -f "$DIR/.memokit/.gitignore" ]
+}
+
+@test "scaffold fails on broken block markers and leaves AGENTS.md" {
+  configured
+  printf '<!-- memokit:orchestrator -->\nx\n' > "$DIR/AGENTS.md"
+  init scaffold "$DIR"
+  [ "$status" -eq 6 ] || { echo "$status $output"; false; }
+  printf '%s\n' "$output" | grep -qF 'markers are broken'
+  # the ignore file is written before the block is tried
+  grep -qxF 'work/' "$DIR/.memokit/.gitignore"
+  [ "$(wc -l < "$DIR/AGENTS.md" | tr -d ' ')" -eq 2 ]
+}
+
+@test "the AGENTS.md template names the job folders" {
+  grep -q '^- `\.memokit/work/`' "$MK_REPO/core/templates/AGENTS.md"
 }
 
 @test "scaffold does not write through a symlink" {

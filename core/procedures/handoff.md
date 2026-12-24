@@ -16,6 +16,9 @@ the draft into `docs/STATE.md`. Do not write the draft before step 3 has succeed
 
 1. **List running jobs** and show them to the user. Wait for the ones that end by themselves and keep their results.
    For one that does not end by itself, **ask the user** whether it keeps running.
+   List the job folders left in `<root>/.memokit/work/` to the user. Remove one only with the user's yes; what stays goes
+   into STATE with its path.
+   The brief, report and log files beside a job folder belong to it: list and remove them together, only with the user's yes.
 2. Go through the conversation and collect what is not written down yet: decisions, lessons, preferences, things put
    off, approvals, exact paths and ids.
 3. **Run a script**:
@@ -72,7 +75,16 @@ the draft into `docs/STATE.md`. Do not write the draft before step 3 has succeed
    - If you cannot fix it, the handoff is not complete.
 9. Commit `docs/` only if the project is a git repository and the user's rules allow it. Never create a repository.
 10. **Notify the phone** with one short line: handoff ready and the next step, or what failed.
-11. Tell the user what is done, what is left and the next step. Then end the reply with one sentence, in the
+11. **Run a script** for the saving line:
+
+    ```bash
+    bash "<core>/bin/memokit-saving.sh" --tool <tool> --session <session id> --lang <lang> --external <n>
+    ```
+
+    `<session id>`: `<key>` without its `<tool>-`. `<lang>`: `tr` for Turkish, else `en`. `<n>`: the external
+    model runs this session started. The line is context kept out of the session, never tokens saved. Show it as
+    printed before the closing sentence. When it prints nothing, say nothing about it.
+12. Tell the user what is done, what is left and the next step. Then end the reply with one sentence, in the
     project's language. Only when verify exited 0:
 
     - tr: `Handoff güncel, sonraki oturumda 'devam et' demen yeterli.`
