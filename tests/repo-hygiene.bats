@@ -50,13 +50,50 @@ load helpers
   printf '%s' "$sec" | grep -qF "Claude Code's sandbox"
   printf '%s' "$sec" | grep -qF '**Subdirectory launch.**'
 }
-@test "changelog: 0.15.0 entry matches plugin.json version" {
+@test "changelog: 0.16.0 entry matches plugin.json version" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.15.0" ]
+  [ "$v" = "0.16.0" ]
   for f in core/.codex-plugin/plugin.json core/.antigravity-plugin/plugin.json; do
     [ "$(jq -r .version "$MK_REPO/$f")" = "$v" ] || { echo "$f"; false; }
   done
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
+  sec="$(awk '/^## 0\.16\.0/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  for w in '### Changed' '### Copilot' '### Codex' '### Limits' 'asked for their roles once' 'stand-in' \
+    'approval of the hooks' 'adapter'; do
+    printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
+  done
+}
+@test "README 0.16.0: a section per tool, updates, roles per tool without built-in models" {
+  f="$MK_REPO/README.md"
+  for h in '## Copilot CLI' '## VS Code (Copilot)' '## Grok Build' '## Updates'; do
+    grep -qxF -- "$h" "$f" || { echo "missing: $h"; false; }
+  done
+  for h in 'Copilot CLI' 'VS Code (Copilot)' 'Grok Build'; do
+    sec="$(awk -v h="## $h" '$0==h{p=1;next} /^## /{p=0} p' "$f")"
+    for w in 'memokit init' 'Open a new session in your project' 'Measured with' 'Limits'; do
+      printf '%s' "$sec" | grep -qF -- "$w" || { echo "$h missing: $w"; false; }
+    done
+  done
+  sec="$(awk '/^## Copilot CLI$/{p=1;next} /^## /{p=0} p' "$f")"
+  for w in 'copilot plugin marketplace add tsrmehmet/memokit' 'copilot plugin install memokit@memokit' \
+    'copilot plugin update memokit@memokit' 'MEMOKIT_GUARD_OFF=1 copilot' '1.0.129' '1.0.15'; do
+    printf '%s' "$sec" | grep -qF -- "$w" || { echo "missing: $w"; false; }
+  done
+  sec="$(awk '/^## Roles and external models/{p=1;next} /^## /{p=0} p' "$f")"
+  for w in '"claude"' '"copilot"' 'stand-in' 'no built-in models'; do
+    printf '%s' "$sec" | grep -qF -- "$w" || { echo "missing: $w"; false; }
+  done
+  for w in 'keeps its default' 'default `opus`' 'default: `opus`' 'always run on Opus' 'Opus batch review' \
+    'varsayılan: `sonnet`' 'Opus ile tüm batch'; do
+    run grep -n -F -- "$w" "$f"
+    [ "$status" -eq 1 ] || { echo "README still says: $w"; false; }
+  done
+  tr="$(awk '/^## Türkçe/{p=1} p' "$f")"
+  for w in 'Copilot CLI' 'VS Code' 'Grok Build' 'copilot plugin update memokit@memokit' 'MEMOKIT_GUARD_OFF=1 copilot'; do
+    printf '%s' "$tr" | grep -qF -- "$w" || { echo "Turkish missing: $w"; false; }
+  done
+}
+@test "changelog: 0.15.0 entry is still present" {
   sec="$(awk '/^## 0\.15\.0/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
   for w in '### Orchestrator' '### Roles and external models' '### Content projects' '### Code projects' '### Codex' '### Limits' \
     'delegate.md' 'AGENTS.md' 'review.model' 'parallel.auto' 'approval of the hooks' 'macOS'; do

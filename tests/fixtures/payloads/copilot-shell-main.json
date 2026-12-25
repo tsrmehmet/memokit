@@ -1,0 +1,1 @@
+{"hook_event_name":"PreToolUse","session_id":"c53fc8e4-1026-4138-9aec-91f9c9ae379d","timestamp":"2026-12-24T23:18:45.385Z","cwd":"/work/p","tool_use_id":"call_dsm7RsulYL05Z0ceebGE99wU","tool_name":"Bash","tool_input":{"command":"echo x > src/viabash.txt","description":"Write viabash.txt from shell"}}

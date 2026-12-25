@@ -50,11 +50,11 @@ Answer from evidence already in the conversation or repo (test output shown earl
 
 9. **No fix without a root cause.** Use `superpowers:systematic-debugging` for the hypothesis discipline if it is available; otherwise: symptom → reproduce → one testable hypothesis → measurement.
 
-10. **You read and measure; you do not write code.** Temporary logging or assertions under the guarded dirs are an **instrumentation slice** for `memokit:coder` (name the coder role's model from the session start's role table; `session`: the model the user picked for this session); removing them later is another coder slice.
+10. **You read and measure; you do not write code.** Temporary logging or assertions under the guarded dirs are an **instrumentation slice** for `memokit:coder` (name the coder role's model from the session start's role table; `session`: the model the user picked for this session; outside Claude Code: leave the model out of the call); removing them later is another coder slice.
 
 11. **Three strikes.** After three hypotheses are refuted by measurement, stop and ask in the §2 format: new direction / instrumentation / quarantine. Quarantine is always the user's decision and counts as a one-way door.
 
-12. **Fix slice for `memokit:coder`, in this order:** regression test → its output on the current code, red for the right reason → fix → green. For a flaky test, "the right reason" is a test that triggers the root cause deterministically (timing, ordering, a fake clock), not "it passed N times". Then `memokit:reviewer` with the reviewer role's model (another tool: read `${CLAUDE_PLUGIN_ROOT}/skills/parallel/external.md`), then run the tests yourself (WORKING-MODEL.md §3).
+12. **Fix slice for `memokit:coder`, in this order:** regression test → its output on the current code, red for the right reason → fix → green. For a flaky test, "the right reason" is a test that triggers the root cause deterministically (timing, ordering, a fake clock), not "it passed N times". Then `memokit:reviewer` with the reviewer role's model (another tool: read `${CLAUDE_PLUGIN_ROOT}/skills/parallel/external.md`; `ESCALATE: fable`: ask the user first; no → the reviewer role's model again; outside Claude Code, ask which model shall look again instead; whatever the answer, the brief of the re-run says "do not escalate"), then run the tests yourself (WORKING-MODEL.md §3).
 
 13. **Close.** Append a report block to the triage file:
 

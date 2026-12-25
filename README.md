@@ -1,6 +1,6 @@
 # memokit
 
-memokit is a Claude Code plugin that makes your main session an orchestrator of AI agents: it plans, hands the work to subagents, checks the results and talks to you. This holds by default in code projects and in content projects (a folder of videos, writing or research), and content projects work in Claude Code, Codex and Antigravity. Which model fills each role is your choice (see "Roles and external models"). In a code project the orchestrator never writes production code: a `memokit:coder` subagent does, and a `memokit:reviewer` gates every slice before it counts as done. Session rituals keep `docs/STATE.md` current, and a context budget triggers a measured, autonomous handoff before a session grows too expensive.
+memokit is a Claude Code plugin, also usable from Copilot CLI, VS Code and Grok Build, that makes your main session an orchestrator of AI agents: it plans, hands the work to subagents, checks the results and talks to you. This holds by default in code projects and in content projects (a folder of videos, writing or research), and content projects work in Claude Code, Codex and Antigravity. Which model fills each role is your choice (see "Roles and external models"). In a code project the orchestrator never writes production code: a `memokit:coder` subagent does, and a `memokit:reviewer` gates every slice before it counts as done. Session rituals keep `docs/STATE.md` current, and a context budget triggers a measured, autonomous handoff before a session grows too expensive.
 
 This is personal infrastructure shared as-is. MIT licensed, no support guarantee.
 
@@ -8,6 +8,7 @@ This is personal infrastructure shared as-is. MIT licensed, no support guarantee
 
 | Kind | Name | What it does |
 |---|---|---|
+| Hook | `adapter.sh` | In front of every hook: in Copilot, VS Code and Grok Build it turns the tool's payload into the form the hooks know and the answer into the form the tool expects; in Claude Code both pass through unchanged. |
 | Hook | `guard-edit.sh` | PreToolUse: blocks the main session from writing under the guarded dirs (Edit/Write and Bash write constructs), in the main checkout and in every git worktree of the repo (including Claude Code worktrees). |
 | Hook | `guard-subagent-authority.sh` | PreToolUse: blocks subagents from committing, merging, rewriting history, touching the remote, or delegating. |
 | Hook | `guard-destructive.sh` | PreToolUse: denies destructive Bash commands (force push, reset --hard, recursive rm, destructive SQL, kubectl/helm delete, …, plus project patterns) until the user approves with a single-use code (a subagent is denied outright). It also denies writes (Bash write targets and Edit/Write/MultiEdit/NotebookEdit) to memokit's state files: approval grants, pending approvals, the session's config snapshot, the markitdown cache. |
@@ -65,6 +66,61 @@ Requirements: bash 3.2 or newer and jq; git for code projects (a content project
 3. It writes `.claude/memokit.json` and overlay skeletons, creates `CLAUDE.md`, `docs/STATE.md` and `docs/DECISIONS.md` from templates if they are missing (it never overwrites an existing file; if it detects a site generator that publishes `docs/` (mkdocs, Docusaurus, Sphinx with Markdown, VitePress, Jekyll with `docs/_config.yml`), it offers to exclude these files from the site), and, only if you want the team on memokit, registers the marketplace and plugin in `.claude/settings.json`.
 4. Start a new session. The code-project hooks are active only in projects that have `.claude/memokit.json`.
 
+## Copilot CLI
+
+Code projects only. Measured with Copilot CLI 1.0.129 (version 1.0.15 loads memokit and guards nothing). Install from a shell:
+
+```
+copilot plugin marketplace add tsrmehmet/memokit
+copilot plugin install memokit@memokit
+```
+
+Then the agent says: "Open a new session in your project and say 'memokit init'." The init there is the `memokit:init` skill; the project needs git (`git init`). Update with `copilot plugin update memokit@memokit` (an update from 0.15.0 to 0.16.0 was tried). Installing straight from `owner/repo` is deprecated in Copilot.
+
+**Limits**
+
+- These checks do not run: the context warning, the handoff check, the push check, and the background and temp-size checks of subagents. There is no phone notification, no session scratchpad and no `mk-clean`; agents use `mktemp -d` and name what is left.
+- `.claude/settings.local.json` does not reach the hooks. For the emergency override start the tool with the variable set: `MEMOKIT_GUARD_OFF=1 copilot`.
+- A model per role was measured with a local fake model provider; ids of several vendors were not tried with a paid plan. On an account that offers only Auto every named model is refused: `init` writes `session` for all three roles and says why.
+- An external Codex run from Copilot's shell was tried.
+- In code projects `/memokit:learn`, the session stats and the saving line are Claude Code only. Content projects are not supported.
+- A patch with more than 20 files, or one that cannot be judged in about 3 seconds, is denied: split it.
+
+## VS Code (Copilot)
+
+Code projects only. Measured with VS Code 1.151 (its chat engine is Copilot CLI 1.0.125). Install with the command "Chat: Install Plugin from Source" and `tsrmehmet/memokit`. The install lands in `~/.copilot/installed-plugins/_direct`, which Copilot CLI and all VS Code profiles share, so it is shared with Copilot CLI. Then the agent says: "Open a new session in your project and say 'memokit init'." (the `memokit:init` skill). `copilot plugin list`, `copilot plugin update memokit` and `copilot plugin uninstall memokit` work on this install; an update across a real version change was tried only in Copilot CLI (on an up-to-date install the answer is "already up to date"). `init`, two coders side by side, a follow-up, the reviews, the handoff and "continue" in a new chat were tried in the app.
+
+**Limits**
+
+- The checks that do not run are those of Copilot CLI (above).
+- `.claude/settings.local.json` does not reach the Copilot hooks. For the emergency override quit VS Code completely and start it from a terminal: `MEMOKIT_GUARD_OFF=1 code <folder>`. It then holds for every window until you quit. Measured in VS Code's chat engine, not in the app.
+- A model per role was measured in VS Code's chat engine with a local fake model provider, not with a paid plan. An account without a choice of models refuses a named one: it gets `session` for all three roles.
+- Running an external model from VS Code was not tried.
+- A patch with more than 20 files, or one that cannot be judged in about 3 seconds, is denied, as in Copilot CLI.
+- In code projects `/memokit:learn`, the session stats and the saving line are Claude Code only. Content projects are not supported.
+
+## Grok Build
+
+Code projects only. Measured with Grok Build 3.36.4 (the app that was Cursor). **Grok Build loads the plugins installed in Claude Code by itself**, so with memokit installed there, there is nothing to install. Do not install it a second time: every hook would run twice. Without Claude Code, a copy of this repository in `~/.cursor/plugins/local/memokit` should work (a folder there was loaded at once in a trial); installing it from a clone and updating it that way were not tried. Then the agent says: "Open a new session in your project and say 'memokit init'." (the `memokit:init` skill). Update: update memokit in Claude Code (see Updates); how Grok Build picks up a new version was not tried.
+
+**Limits**
+
+- The checks that do not run are those of Copilot CLI (above); there is no phone notification.
+- The first chat in a newly opened window got no opening: memokit then tells that chat, with its first message, to run `/memokit:resume` or to open a new chat. If that does not reach the model, open a new chat.
+- For the emergency override open the project in a new window from a terminal: `MEMOKIT_GUARD_OFF=1 "/Applications/Grok Build.app/Contents/Resources/app/bin/grok-build" --new-window <folder>` (macOS path). It holds for that window.
+- A named model per role was not tried. In a trial on a free plan, Grok Build refused a named Claude model and started the subagent on its own model.
+- `init`, two subagents side by side, a follow-up to a finished one, the handoff and "continue" were not tried in the app with this version: the free plan's usage limit ended the trial. The guards were measured in the app or with calls recorded there.
+- Running an external model from Grok Build was not tried.
+- The old Cursor CLI (`cursor-agent`) is not supported for code projects: its payload does not mark a subagent, so the coder cannot write, and it has no event for a message or the end of a turn. The write guard and the destructive-command guard should judge shell commands there (not tried in the CLI with this version); a subagent's commit is not stopped.
+- In code projects `/memokit:learn`, the session stats and the saving line are Claude Code only. Content projects are not supported.
+
+## Updates
+
+- **Claude Code:** auto-update is off by default for this marketplace; turn it on in `/plugin` → Marketplaces → memokit. By hand: `claude plugin marketplace update memokit`, then `claude plugin update memokit@memokit --scope user`, and start a new session.
+- **Codex:** by hand `codex plugin marketplace upgrade` (read from Codex's source, not tried with memokit), then approve the hooks again (see "Content projects").
+- **Antigravity:** `agy plugin` has no update command; run the install command again (see "Content projects").
+- **Copilot CLI, VS Code, Grok Build:** see their sections.
+
 ## Content projects (Claude Code, Codex and Antigravity)
 
 Use this for a folder of content (a video channel, writing, research) that you work on in Claude Code, Codex, Antigravity or several of them, and want to continue in any. It needs no git, and it has no guards, `memokit:coder`, `memokit:reviewer` or test tiers: the session hands the work to subagents, and to external models if you choose them, by the roles you set (see "Roles and external models"). A folder with `.claude/memokit.json` (there, or at the top of its git repository) is a code project and wins over `.memokit/config.json`.
@@ -117,23 +173,34 @@ The hooks and skills were measured with agy 1.6.3, in headless runs and in one i
 
 ## Roles and external models
 
-The session model is the orchestrator and is not a setting. The roles below it are filled per project. `/memokit:init` looks at which tools are installed and logged in, proposes a table with one reason per row, and writes what you confirm. Say "change the roles" (or run init again) to change it. The session opens with the table; a content project without one for that tool opens with an offer to choose the roles, and an older one gets its `AGENTS.md` block in that step.
+The session model is the orchestrator and is not a setting. The roles below it are filled per project and per tool: memokit has no built-in models. `init` looks at which tools are installed and logged in, proposes a table with one reason per row, and writes what you confirm. Say "change the roles" (or run init again) to change it. A code project whose tool has no table is asked once, before its first subagent; a missing role is asked on its own. A content project without one for that tool opens with an offer to choose the roles, and an older one gets its `AGENTS.md` block in that step.
 
 | Project | Roles | Who may fill them |
 |---|---|---|
-| Code | `coder` | A Claude Code model. It works as before, in its own worktree in a parallel run. |
-| Code | `analyst`, `reviewer` | Claude Code, or Codex or Antigravity, which only read. |
+| Code | `coder` | A model of the session's own tool, from any vendor that tool offers. It works in its own worktree in a parallel run. |
+| Code | `analyst`, `reviewer` | The session's tool, or Claude Code, Codex or Antigravity, which only read. |
 | Content | at most 8 roles that you name | The session's own tool or another one. An external model writes only in its job folder; for your own subagents that limit is an instruction, not a lock. |
 
-A code project keeps its roles in `.claude/memokit.json`. These are exactly the three roles; a missing role or model keeps its default (`sonnet` analyst, `sonnet` coder, `opus` reviewer):
+In Claude Code `init` proposes `sonnet` as analyst (mostly reading, cheaper), `sonnet` as coder (enough for a well-described slice) and `opus` as reviewer (a strong second look); you decide. In Copilot and Grok Build there is no proposal: you give the model ids that the model picker shows (an account that offers only Auto gets `session` for all three).
+
+A code project keeps its roles in `.claude/memokit.json`, one table per tool: `claude` (Claude Code), `copilot` (Copilot CLI and VS Code), `cursor` (Grok Build). Each has exactly the three roles:
 
 ```json
 "roles": {
-  "analyst":  {"model": "sonnet"},
-  "coder":    {"model": "sonnet"},
-  "reviewer": {"tool": "codex", "model": "gpt-6.3-astra", "effort": "high"}
+  "claude": {
+    "analyst":  {"model": "sonnet"},
+    "coder":    {"model": "sonnet"},
+    "reviewer": {"tool": "codex", "model": "gpt-6.3-astra", "effort": "high", "fallback": "opus"}
+  },
+  "copilot": {
+    "analyst":  {"model": "session"},
+    "coder":    {"model": "session"},
+    "reviewer": {"model": "session"}
+  }
 }
 ```
+
+Role names directly under `roles` (the form of 0.15.0 and older) still count as Claude Code's table; if `claude` exists too, it wins and the opening warns. Writing Claude Code's table moves the flat entries into `roles.claude`; writing another tool's table leaves them where they are. memokit 0.15.0 and older reads the new form as unknown roles, warns and uses its built-in models.
 
 A content project keeps them in `.memokit/config.json`, one table per tool, because each tool settles its own choice with you:
 
@@ -149,18 +216,22 @@ A content project keeps them in `.memokit/config.json`, one table per tool, beca
 
 | Field | Meaning | Example |
 |---|---|---|
-| `tool` | `claude`, `codex` or `antigravity`; left out, the session's own. Another tool needs a real model name. | `"tool": "codex"` |
-| `model` | The model; `session` is the session's model. | `"model": "sonnet"` |
+| `tool` | `claude`, `codex` or `antigravity` (in a Copilot or Grok Build table also `copilot` or `cursor`); left out, the session's own. Another tool needs a real model name. | `"tool": "codex"` |
+| `model` | The model; `session` is the session's model (outside Claude Code it is left out of the call). | `"model": "sonnet"` |
 | `effort` | Optional. | `"effort": "high"` |
 | `for` | One line, at most 80 characters, on what the role is for. | `"for": "scripts and descriptions"` |
 | `web` | An external model may search the web; Claude Code and Antigravity may also open any web address. | `"web": true` |
-| `fallback` | `false` marks work that no other model can do, such as watching a video. | `"fallback": false` |
+| `fallback` | `false` marks work that no other model can do, such as watching a video. In a code project, for an external role also the stand-in's model name. | `"fallback": false` |
 
-A bad entry never makes the config invalid: the default applies and the session warns once. Content role names are lower case (`a-z`, `0-9`, `-`, a letter first). Work that fits no role goes to a subagent with the session's model.
+A bad entry never makes the config invalid: the session warns, and in a code project that role is asked again (in a content project the default applies). Content role names are lower case (`a-z`, `0-9`, `-`, a letter first). Work that fits no role goes to a subagent with the coder's model in a code project, and with the session's model in a content project.
 
-**When an external model cannot run.** Not installed or not logged in, unknown model, usage limit, time limit (default 60 minutes), or a project the script refuses: the job goes to your own model (code: `opus` for a review, `sonnet` for an analysis; content: the session's model) and you get one line with the reason. A failed or empty answer is tried once more first. If you interrupt a run, memokit asks. With `"fallback": false` there is no stand-in: the job stays open and you are told.
+**Reviews.** Every review runs on the reviewer's row: each slice, a second reviewer that tries to refute findings, the re-run after a declined Fable review and the whole-batch review. An external reviewer does them too; when its tool cannot run, its stand-in does.
 
-**Fable.** No default, fallback or escalation starts Fable. It runs when you set a role to `fable` (or to `session` in a session on Fable), or when you say yes to that one move, such as a security-critical review. In a session on Fable, jobs without a role and fallbacks go to `opus`.
+**The stand-in for an external role.** In a code project `init` asks for it and writes it in `fallback`: a model name of your own tool, or `false` for none. A table of Copilot or Grok Build must name it; an older Claude Code entry with `true` or without `fallback` keeps `opus` for a review and `sonnet` for an analysis. A stand-in you write as `fable` (or as `session` in a session on Fable) is your yes for it.
+
+**When an external model cannot run.** Not installed or not logged in, unknown model, usage limit, time limit (default 60 minutes), or a project the script refuses: the job goes to the stand-in (in a content project: the session's model) and you get one line with the reason. A failed or empty answer is tried once more first. If you interrupt a run, memokit asks. With `"fallback": false` there is no stand-in: the job stays open and you are told.
+
+**Fable.** No default, fallback or escalation starts Fable by itself. It runs when you set a role to `fable` (or to `session` in a session on Fable), name it as a stand-in the same way, or say yes to that one move, such as a security-critical review. Outside Claude Code a security escalation asks which model shall look again; no answer or a no means the reviewer's model. In a content project session on Fable, jobs without a role and fallbacks go to `opus`.
 
 ### What an external model can read
 
@@ -221,12 +292,12 @@ At a handoff memokit prints the saving line, for example `2 subagents · about 0
 | `disk.minFreeGB` | no | `30` | Free-space floor (GB) that triggers the low-disk warning; `0` turns it off. |
 | `disk.dropWarnGB` | no | `10` | Free-space drop (GB) during one Bash command that triggers a warning. |
 | `background.neverExits` | no | `[]` | Extra single-line literal substrings (case-sensitive, no regex) that mark a command as never exiting, in addition to the built-in list, for the warning on `run_in_background: true` calls. |
-| `roles` | no | see "Roles and external models" | Model of each role: `analyst`, `coder`, `reviewer`. |
+| `roles` | no | none: asked | Model of each role (`analyst`, `coder`, `reviewer`), one table per tool; see "Roles and external models". |
 | `parallel.maxCoders` | no | `3` | Coder lanes `/memokit:parallel` runs at once (integer, minimum 1; `1` = sequential). |
 | `parallel.maxReviewers` | no | `3` | Reviewers `/memokit:parallel` runs at once (integer, minimum 1). |
 | `parallel.auto` | no | `false` | Accepted and ignored: with two or more independent tasks left, the orchestrator starts `/memokit:parallel` itself and says so. You still approve the lane table and the decision questions. |
 | `review.validate` | no | `high` | When a `REJECT` review is checked by a second reviewer that tries to refute each finding: `high` (high-risk tasks only), `always` or `never`. |
-| `review.model` | no | `auto` | Accepted and ignored: the reviewer's model is `roles.reviewer` (default `opus`). A value other than `opus` gives one session-start notice. |
+| `review.model` | no | `auto` | Accepted and ignored: the reviewer's model is `roles.reviewer`. A value other than `opus` gives one session-start notice. |
 | `convert.markitdown` | no | `false` | Read PDF, DOCX, PPTX and XLSX files as Markdown through the `markitdown` CLI (see "PDF and Office files"). |
 | `careful.patterns[]` | no | `[]` | `{ "match": "<ERE>", "label": "<name>" }` destructive-command patterns added to the builtin set (case-insensitive, whole command). |
 
@@ -298,12 +369,12 @@ The lifecycle:
 5. **Review by risk.** Each slice is reviewed on its lane's diff, up to `parallel.maxReviewers` at once. The orchestrator first marks the lane's new files intent-to-add (`git add -N`, nothing committed), so the diff includes them.
 6. **Merge queue.** Approved lanes merge into the integration branch one at a time, in completion order (`git merge --no-ff --no-edit`), and the orchestrator re-runs Tier 1 after each merge. A conflict or a red Tier 1 goes to a resolution slice; the orchestrator never edits code by hand.
 7. **Cleanup.** Right after a green merge: `git worktree remove` and `git branch -d`, verified with `git worktree list` and `git branch --list 'mk/*'`. Never forced: if git refuses, you are asked.
-8. **Opus batch review.** One Opus review of the whole batch diff, the safety net for anything a slice review missed; its findings go through one fix wave.
+8. **Batch review.** One review of the whole batch diff, on the reviewer's row, the safety net for anything a slice review missed; its findings go through one fix wave.
 9. **Tier-2 question.** "Tier-2 gates next, or more work first?" Only your go runs the heavy gates; reds are triaged in one pass.
 
 **Ledger.** The run's state lives in `.claude/memokit/runs/<run-id>/ledger.md`, next to the lane briefs and reports. It is git-ignored and stays local (`/memokit:init` and the skill add the ignore lines for it and for `.claude/worktrees/`). Each task moves through `planned` → `decided` → `running` ⇄ `needs-decision` → `in-review` → `approved` → `merging` → `merged` (gate-pending) → `done`; a failed step sends it back to `running` through a fix slice. `merging` marks the merge in progress (merge-start and merge-end are logged), so a resumed run can tell whether it landed. `/memokit:handoff` writes "Resume run <id> with /memokit:parallel" as STATE's next step, and `/memokit:resume` continues the run from its ledger. At the end the run reports each lane's token totals and wall time, with a recommendation on `parallel.maxCoders`.
 
-**Who reviews.** Each slice review runs on the reviewer role's model (default `opus`; see "Roles and external models"), in a parallel run and outside one. A second reviewer that tries to refute findings, the re-run after you decline a Fable review and the whole-batch review always run on Opus. A reviewer that meets authentication, authorization or tenant isolation, personal data, payments, secrets or cryptography answers `ESCALATE: fable — <reason>` instead of approving, and the orchestrator asks you before a Fable re-run. For a slice whose task names a design file under `docs/design/`, the reviewer checks the result against that mockup. The Opus batch review before the Tier-2 question always runs.
+**Who reviews.** Every review runs on the reviewer's row (see "Roles and external models"), in a parallel run and outside one: each slice, a second reviewer that tries to refute findings, the re-run after you decline a Fable review and the whole-batch review. A reviewer that meets authentication, authorization or tenant isolation, personal data, payments, secrets or cryptography answers `ESCALATE: fable — <reason>` instead of approving, and the orchestrator asks you before a Fable re-run. For a slice whose task names a design file under `docs/design/`, the reviewer checks the result against that mockup. The batch review before the Tier-2 question always runs.
 
 **Review verdicts.** Every finding in a review carries a verdict: `confirmed` (reproduced or proven from the code, with a severity by impact), `needs_validation` (plausible, with the measurement that would confirm it) or `rejected`. The reviewer ends its report with a findings JSON that `skills/parallel/scripts/memokit-findings.sh validate <report>` checks; a malformed report is re-run once. Only a `confirmed` finding rejects a slice. `needs_validation` items put the lane in `validating`: the orchestrator measures them before the lane joins the merge queue. After a `REJECT` (per `review.validate`) a second reviewer tries to refute each finding, and the coder fixes only what survives.
 
@@ -330,7 +401,7 @@ The reminder fires once when the budget is crossed and again every step of token
 
 ## Kill switches and troubleshooting
 
-Hooks read these from their environment, so set them in `.claude/settings.local.json` under `env` (one that should apply in every repository, such as `MEMOKIT_INIT_HINT`, under `env` in `~/.claude/settings.json`), or export them before launching `claude`. Exporting inside a Bash tool call does not reach the hooks.
+Hooks read these from their environment. In Claude Code set them in `.claude/settings.local.json` under `env` (one that should apply in every repository, such as `MEMOKIT_INIT_HINT`, under `env` in `~/.claude/settings.json`), or export them before launching `claude`. In Copilot that file does not reach the hooks: start the tool with the variable set (`MEMOKIT_GUARD_OFF=1 copilot`); for VS Code and Grok Build, which need a start from a terminal, see their sections. Exporting inside a Bash tool call does not reach the hooks.
 
 ```json
 { "env": { "MEMOKIT_GUARD_OFF": "1" } }
@@ -350,7 +421,7 @@ Hooks read these from their environment, so set them in `.claude/settings.local.
 | `MEMOKIT_HOOK_DEBUG=1` | Each hook dumps the payload it received to `$TMPDIR/memokit-<hash>-hook-<name>.json` (`/tmp` if `TMPDIR` is unset). |
 
 Troubleshooting:
-- **Guards deny everything:** `jq` is missing or `.claude/memokit.json` is invalid. The guards fail closed, so the session cannot repair the config itself. Install jq, or fix `.claude/memokit.json` by hand (or set `MEMOKIT_GUARD_OFF=1` in `.claude/settings.local.json` `env` and start a new session to fix it there); the denial message names the cause.
+- **Guards deny everything:** `jq` is missing or `.claude/memokit.json` is invalid. The guards fail closed, so the session cannot repair the config itself. Install jq, or fix `.claude/memokit.json` by hand (or, in Claude Code, set `MEMOKIT_GUARD_OFF=1` in `.claude/settings.local.json` `env` and start a new session to fix it there; Copilot CLI, VS Code and Grok Build have their own way, see their sections); the denial message names the cause.
 - **No hooks fire:** the project has neither `.claude/memokit.json` nor `.memokit/config.json`, or the plugin is disabled in `settings.json`. In Codex, the hooks also wait for your approval (`/hooks`). In Antigravity, use agy 1.5.22 or newer, start a new `agy` session after installing or updating the plugin, and look in `/plugin` for a `needs review` badge.
 
 ## Temp space
@@ -433,7 +504,7 @@ What is not judged:
 
 ## Türkçe
 
-memokit, Claude Code için bir plugin'dir: ana oturum bir ajan orkestratörü olur; planlar, işi alt ajanlara dağıtır, sonucu kontrol eder ve sizinle konuşur. Bu, kod projelerinde de içerik projelerinde de (Claude Code, Codex, Antigravity) varsayılandır; her rolü hangi modelin dolduracağını siz seçersiniz ("Roller ve dış modeller"). Kod projesinde orkestratör üretim kodu yazmaz: kodu `memokit:coder` alt ajanı yazar, her dilimi `memokit:reviewer` onaylar. Oturum ritüelleri `docs/STATE.md` dosyasını güncel tutar; bağlam bütçesi aşılınca yapay zekâ kendi kararıyla ölçülü bir handoff yapar.
+memokit, Claude Code için bir plugin'dir (kod projeleri Copilot CLI, VS Code ve Grok Build'den de kullanılır): ana oturum bir ajan orkestratörü olur; planlar, işi alt ajanlara dağıtır, sonucu kontrol eder ve sizinle konuşur. Bu, kod projelerinde de içerik projelerinde de (Claude Code, Codex, Antigravity) varsayılandır; her rolü hangi modelin dolduracağını siz seçersiniz ("Roller ve dış modeller"). Kod projesinde orkestratör üretim kodu yazmaz: kodu `memokit:coder` alt ajanı yazar, her dilimi `memokit:reviewer` onaylar. Oturum ritüelleri `docs/STATE.md` dosyasını güncel tutar; bağlam bütçesi aşılınca yapay zekâ kendi kararıyla ölçülü bir handoff yapar.
 
 memokit'i **bir kez, kullanıcı düzeyinde** kurun:
 
@@ -448,7 +519,15 @@ Gereksinimler: bash 3.2 veya üstü ve jq; kod projeleri için git (içerik proj
 
 **İçerik projeleri (Claude Code, Codex ve Antigravity).** Kod değil içerik üretilen bir klasörde (video kanalı, yazı, araştırma) git gerekmez; kod projesinin korumaları, `memokit:coder` / `memokit:reviewer` ajanları ve test katmanı yoktur; işi seçtiğiniz rollerle alt ajanlar ve dış modeller yapar. Git'li klasör kod projesi sayılır (init bunu söyler, düzeltebilirsiniz), git yoksa sorulur. Kurulum `/memokit:init` (Codex'te `$memokit:init`, Antigravity'de `/init`), devir `/memokit:handoff` / `$memokit:handoff` / `/handoff`, devam `/memokit:resume` / `$memokit:resume` ya da Codex ve Antigravity'de düz "devam et" (Antigravity'de `/resume` memokit'in değil, `agy`'nin kendi konuşma seçicisidir). Durum `docs/STATE.md` dosyasındadır; başka bir oturum yazdıysa handoff üzerine yazmaz, birleştirir. Codex eklenti becerilerini `/` menüsünde değil `$` ile listeler. Codex'te eklenti kurulduktan ve Codex eklentisini değiştiren her güncellemeden sonra hook'ları onaylamanız gerekir ("Hooks need review" ya da `/hooks`). Antigravity'de kurulum ya da güncelleme kabukta `agy plugin install https://github.com/tsrmehmet/memokit/tree/main/core` komutuyla yapılır, ardından yeni bir `agy` oturumu açılır; agy 1.5.22 ya da üstü gerekir (eskisinde hook'lar sessiz kalır). Ölçümlerimiz agy 1.6.3 ile, kullanıcısız (headless) denemelerde ve bir ekran oturumunda, yerel klasörden kurulumla yapıldı: hook onayı istenmedi; bu adresten kurulum ve güncelleme de agy 1.6.3 ile çalışıyor. `/plugin` ekranında memokit'in yanında `needs review` yazıyorsa orada inceleyip onaylayın. Kod projeleri Codex'te ve Antigravity'de henüz desteklenmez; ikisi de telefona bildirim göndermez. Ayrıntılar: "Content projects".
 
-**Roller ve dış modeller.** Orkestratör oturumun modelidir, ayar değildir. `/memokit:init` kurulu ve oturum açılmış araçlara bakar, gerekçeli bir rol tablosu önerir, onayladığınızı yazar; sonradan "rolleri değiştir" demeniz yeter. Kod projesinde üç rol vardır: `coder` her zaman Claude Code modelidir; `analyst` ve `reviewer` Codex ya da Antigravity de olabilir, yalnız okur (varsayılan: `sonnet`, `sonnet`, `opus`; `.claude/memokit.json` içinde `roles`). İçerik projesinde en çok 8 rol vardır, her araç için ayrı tablo (`.memokit/config.json`), dış model yalnız kendi iş klasörüne yazar. Oturum rol tablosuyla açılır; o araç için tablosu olmayan içerik projesi rolleri seçme teklifiyle açılır, eski bir proje `AGENTS.md` bloğunu o adımda alır. Alanlar: `tool`, `model`, `effort`, `for`, `web`, `fallback`. Dış model çalışamazsa iş tek satır açıklamayla kendi modelinize geçer (başarısız ya da boş cevapta önce bir kez daha denenir); `"fallback": false` olan rolün yedeği yoktur, iş açık kalır ve size söylenir. Fable hiçbir zaman varsayılan, yedek ya da yükseltme olarak kendiliğinden başlamaz: rolü siz `fable` yaparsınız ya da o işe evet dersiniz.
+**Copilot CLI (yalnız kod projeleri; Copilot CLI 1.0.129 ile ölçüldü, 1.0.15 memokit'i yükler ve hiçbir şeyi korumaz).** Kabukta `copilot plugin marketplace add tsrmehmet/memokit`, sonra `copilot plugin install memokit@memokit`. Ajan şunu söyler: "Projende yeni bir oturum aç ve 'memokit init' de." (`memokit:init` becerisi; proje git deposu olmalı). Copilot'ta doğrudan `owner/repo`'dan kurmak kullanımdan kaldırılıyor (deprecated). Güncelleme: `copilot plugin update memokit@memokit` (0.15.0'dan 0.16.0'a geçiş denendi). Sınırlar: bağlam uyarısı, handoff denetimi, bildirim (push) denetimi ve alt ajanların arka plan ve temp boyutu denetimleri çalışmaz; telefon bildirimi, scratchpad ve `mk-clean` yoktur; ajanlar `mktemp -d` kullanır ve geride kalanı adıyla bildirir. `.claude/settings.local.json` hook'lara ulaşmaz; acil durum için `MEMOKIT_GUARD_OFF=1 copilot` ile başlatın. Rol başına model yerel sahte bir model sağlayıcıyla ölçüldü; birkaç şirketin gerçek model adları ücretli planla denenmedi. Yalnız Auto sunan bir hesapta adı verilen her model reddedilir: `init` üç role de `session` yazar. Dış Codex koşusu Copilot'un kabuğundan denendi. Kod projelerinde `/memokit:learn`, oturum istatistikleri ve kazanç satırı yalnız Claude Code'dadır; içerik projeleri desteklenmez. 20'den fazla dosya değiştiren ya da yaklaşık 3 saniyede incelenemeyen yama reddedilir: bölün.
+
+**VS Code (Copilot) (yalnız kod projeleri; VS Code 1.151 ile ölçüldü; sohbet motoru Copilot CLI 1.0.125).** "Chat: Install Plugin from Source" komutuyla `tsrmehmet/memokit` kurulur. Kurulum `~/.copilot/installed-plugins/_direct` klasörüne gider; Copilot CLI ve tüm VS Code profilleriyle paylaşılır. Kurulum sonrası cümle aynıdır. Bu kurulumda `copilot plugin list`, `copilot plugin update memokit` (güncelken "already up to date") ve `copilot plugin uninstall memokit` çalışır; gerçek bir sürüm değişikliği yalnız Copilot CLI'da denendi. `init`, yan yana iki coder, devam mesajı, incelemeler, handoff ve yeni sohbette "continue" uygulamada denendi. Sınırlar: çalışmayan denetimler Copilot CLI ile aynıdır; `.claude/settings.local.json` Copilot hook'larına ulaşmaz; acil durum için VS Code'u tamamen kapatıp terminalden `MEMOKIT_GUARD_OFF=1 code <klasör>` ile başlatın (kapatana kadar her pencerede geçerlidir; uygulamada değil, VS Code'un sohbet motorunda ölçüldü); rol başına model aynı motorda yerel sahte bir sağlayıcıyla ölçüldü, ücretli planla denenmedi: model seçimi olmayan hesap adlı modeli reddeder ve üç role de `session` yazılır; dış model koşusu burada denenmedi; kod projelerinde `/memokit:learn`, oturum istatistikleri ve kazanç satırı yalnız Claude Code'dadır; içerik projeleri desteklenmez; 20'den fazla dosya değiştiren ya da yaklaşık 3 saniyede incelenemeyen yama, Copilot CLI'daki gibi reddedilir.
+
+**Grok Build (Cursor'un yeni adı; yalnız kod projeleri; 3.36.4 ile ölçüldü).** Grok Build, Claude Code'da kurulu eklentileri kendiliğinden yükler: ayrıca kurmayın (her hook iki kez çalışır). Claude Code yoksa `~/.cursor/plugins/local/memokit` içine deponun bir kopyası yeterli olmalı (bir denemede oradaki klasör hemen yüklendi); clone ile kurma ve güncelleme denenmedi. Güncelleme: memokit'i Claude Code'da güncelleyin; Grok Build'in yeni sürümü nasıl aldığı denenmedi. Kurulum sonrası cümle aynıdır. Sınırlar: çalışmayan denetimler Copilot CLI ile aynıdır ve telefon bildirimi yoktur; yeni açılan pencerenin ilk sohbeti açılış almadı; memokit ilk mesajda `/memokit:resume` ya da yeni sohbet önerir; bu modele ulaşmazsa yeni sohbet açın. Rol başına adlı model denenmedi; ücretsiz planda Grok Build reddettiği Claude modeli yerine alt ajanı kendi modeliyle başlattı. `init`, yan yana iki coder, bitmiş ajana devam mesajı, handoff ve "continue" bu sürümle uygulamada denenmedi (ücretsiz planın kullanım sınırı denemeyi bitirdi); guard'lar uygulamada ya da orada kaydedilmiş çağrılarla ölçüldü. Grok Build'den dış model koşusu denenmedi. Acil durum için projeyi terminalden yeni pencerede açın: `MEMOKIT_GUARD_OFF=1 "/Applications/Grok Build.app/Contents/Resources/app/bin/grok-build" --new-window <klasör>` (macOS yolu; o pencerede geçerlidir). Eski Cursor CLI (`cursor-agent`) kod projeleri için desteklenmez (alt ajanı işaretlemez, coder yazamaz, mesaj ve tur sonu olayı yoktur); yazma koruması ve yıkıcı komut koruması orada kabuk komutlarını yargılıyor olmalı (bu sürümle CLI'da denenmedi), alt ajanın commit'i engellenmez. Kod projelerinde `/memokit:learn`, oturum istatistikleri ve kazanç satırı yalnız Claude Code'dadır; içerik projeleri desteklenmez.
+
+**Güncellemeler.** Claude Code: bu marketplace için otomatik güncelleme varsayılan olarak kapalıdır; `/plugin` → Marketplaces → memokit'ten açın. Elle: `claude plugin marketplace update memokit`, sonra `claude plugin update memokit@memokit --scope user` ve yeni oturum. Codex: elle `codex plugin marketplace upgrade` (Codex'in kaynak kodundan; memokit ile denenmedi), ardından hook'ları yeniden onaylayın. Antigravity: güncelleme komutu yoktur, kurulum komutunu yeniden çalıştırın.
+
+**Roller ve dış modeller.** Orkestratör oturumun modelidir, ayar değildir. memokit'in yerleşik modeli yoktur: roller her araç için ayrı tablodadır (`roles.claude`, `roles.copilot`, `roles.cursor`; `.claude/memokit.json`). Tablosu olmayan araçta ilk alt ajandan önce bir kez sorulur, eksik rol tek başına sorulur. Doğrudan `roles` altındaki eski düz tablo Claude Code'unki sayılır (0.15.0 ve eskisi yeni biçimi okuyamaz). "Rolleri değiştir" demeniz (ya da init'i yeniden çalıştırmanız) yeter. Tablosu olmayan içerik projesi rolleri seçme teklifiyle açılır, eski bir proje `AGENTS.md` bloğunu o adımda alır. Claude Code'da `init` analyst `sonnet`, coder `sonnet`, reviewer `opus` önerir; karar sizindir. Copilot ve Grok Build'de öneri yoktur: model seçicisinin gösterdiği model adlarını siz verirsiniz (yalnız Auto sunan hesapta üç rol de `session`). `coder` her zaman oturumun aracındaki bir modeldir (o aracın sunduğu herhangi bir şirketin modeli); `analyst` ve `reviewer` Claude Code, Codex ya da Antigravity de olabilir, yalnız okur. İçerik projesinde en çok 8 rol vardır (`.memokit/config.json`), dış model yalnız kendi iş klasörüne yazar. Tüm incelemeler reviewer satırıyla yapılır (dilim, ikinci inceleyici, reddedilen Fable sonrası tekrar, batch incelemesi). Kod projesinde dış rol için `init` yedek modeli `fallback` alanına yazar (kendi aracınızın model adı ya da `false`; eski `true` ya da boş Claude Code kaydında inceleme `opus`, analiz `sonnet` olur). Dış model çalışamazsa iş yedeğe geçer ve tek satırla söylenir (başarısız ya da boş cevapta önce bir kez daha denenir); `"fallback": false` olan rolde iş açık kalır. Alanlar: `tool`, `model`, `effort`, `for`, `web`, `fallback`. Fable hiçbir zaman kendiliğinden başlamaz: rolü (ya da yedeği) siz `fable` yaparsınız ya da o işe evet dersiniz. Claude Code dışında güvenlik yükseltmesinde hangi modelin yeniden bakacağı size sorulur.
 
 **Dış model ne okur, içerik nereye gider.** İçerik aracın şirketine gider (Claude Code: Anthropic, Codex: OpenAI, Antigravity: Google). Bu, okuduğu dosyaları, ona yazılan görev metnini ve incelemede durum ile diff'i kapsar. `"web": true` olan rolde içerik web'e de çıkabilir: arama sözcükleri dışarı gider, Claude Code ve Antigravity her adresi açabilir ve adresin içinde proje içeriği taşınabilir. Yalnız iş gerektiriyorsa açın. Rol tablosu projenin ayar dosyasındadır: paylaşılan bir depoda, dış bir rolü kim commit ederse o araçta oturum açmış herkes için seçmiş olur. Dış rolü olan bir oturumda Claude Code (açılışta) ve Codex (ilk mesajla) rolü ve şirketi söyleyen tek satır gösterir; `codex exec` göstermez, Antigravity'de modele bunu ilk dış koşudan önce söylemesi yazılıdır. `.git`, `.env*` dosyaları ve proje kökündeki `secrets/` dışında tüm proje klasörünü okur. Alt klasördeki `secrets/` ve `.git` (projenin içindeki başka bir depo) kapalı değildir; Antigravity'de `node_modules` içindeki `.env*` de kapalı değildir. Aracın ihtiyaç duyduğu sistem dosyaları açıktır; Claude Code işçisinde yalnız sayılı yerler (ev klasörü, `/Users`, `/Volumes`, `/home`, `/mnt`, `/media`, `/srv`, `/root`, geçici ve giriş klasörleri) kapalıdır. Yalnız kendi iş klasörüne (kod projesinde boş bir geçici klasöre) ve kendi geçici klasörüne yazar. Sizin kurallarınız, eklentileriniz ve bağlı servisleriniz yüklenmez, oturum anahtarlarınız geçmez. Giriş klasörleri (`~/.codex`, `~/.claude`, `~/.gemini`) kopyalanmaz; bunlardan birini içeren proje, ev klasörü ve geçici klasördeki proje reddedilir. Antigravity'nin geçici ev klasöründe çalışma süresince giriş anahtarlığınıza bir bağlantı durur. Sınırlar her aracın kendi sandbox'ı ve izin kurallarıyla konur ve **yalnız macOS'ta ölçülmüştür**; Linux'ta gerçek araçlarla ölçülmedi, Antigravity dış model olarak Linux'ta kapalıdır. Antigravity'de her dosya okumasından önce memokit'in kendi denetimi de çalışır: dosya aracı bir dosyayı yalnız düz tam yoluyla, bağlantısız açar. Codex oturumundan başka şirketin aracını başlatmayı sandbox'ı engeller, her başlatmayı siz onaylarsınız.
 
@@ -456,7 +535,7 @@ Gereksinimler: bash 3.2 veya üstü ve jq; kod projeleri için git (içerik proj
 
 Ardından memokit'i kullanacağınız git deposunda `/memokit:init` çalıştırın. Yeni ya da boşa yakın bir depoda klasörü kod projesi sayar (bunu söyler), yalnız adı, etiketi, dili ve rollerin modellerini sorar, `.claude/memokit.json` dosyasını yazar ve `/memokit:discover`'u önerir (keşif → tasarım → teknoloji kararı; korunan klasörler, kod grafiği (graphify) gibi sorular teknoloji kararının sonunda, seçilen yığına göre önerilerle gelir). Kodu olan bir depoda keşfi atlamayı önerir ve hepsini hemen sorar. `graph` ayarlıysa her handoff kod grafiğini tazeler (yalnız kod, LLM yok); handoff'un son adımı telefonuna bildirim gönderir (Remote Control bağlıyken). Türkçe yanıt ve hook mesajları için `memokit.json` içinde `"language": "tr"` ayarlayın. Acil durumda korumaları kapatmak için `MEMOKIT_GUARD_OFF=1` değerini `.claude/settings.local.json` içindeki `env` bölümüne yazın ya da `claude`'u başlatmadan önce dışa aktarın. Kişisel bir altyapıdır, olduğu gibi paylaşılır; destek garantisi yoktur. Yıkıcı komutlar (force push, reset --hard, özyinelemeli rm, yıkıcı SQL, kubectl/helm delete ve projenin `careful.patterns` kalıpları) engellenir; onay için bir sonraki mesajınıza `onay <kod>` ile başlayın. Bu bir kaza önleme korkuluğudur, sandbox değildir: yalnızca komut metnine bakar. 64 KiB'tan uzun (ya da 1000'den fazla rm komutu içeren) bir komut denetlenmez, `too-large` olarak engellenir; uzun dosyaları Write aracıyla yazın ya da onay kodu verin. Kırmızı ve flaky testler için `/memokit:triage`. PDF, DOCX, PPTX ve XLSX dosyaları isteğe bağlı olarak markitdown ile Markdown okunur (`"convert": {"markitdown": true}`; markitdown'ı siz kurarsınız: `uv tool install 'markitdown[pdf,docx,pptx,xlsx]'`); taranmış PDF'ler, görseller ve sohbete yapıştırılan ekler eskisi gibi okunur ("PDF and Office files").
 
-İki ya da daha çok bağımsız görev kaldığında orkestratör `/memokit:parallel`'i sormadan başlatır ve bunu söyler (`parallel.auto` yok sayılır; `review.model` de, inceleyicinin modeli `roles.reviewer`'dan gelir). `/memokit:parallel`: her şerit (lane) kendi git worktree'sinde çalışır (aynı deponun, kendi dalı ve dosyaları olan ayrı bir çalışma klasörü; şeritler birbirinin dosyasının üzerine yazamaz). Akış: analiz → plan onayı → öngörülen tüm kararlar tek seferde sorulur → en fazla `parallel.maxCoders` şerit aynı anda → her dilimin inceleyici rolünün modeliyle gözden geçirilmesi (kimlik doğrulama, yetki, kişisel veri, ödeme, sırlar ya da kriptografi söz konusuysa onayınla Fable) → sırayla birleştirme → worktree ve dalın hemen temizlenmesi → Opus ile tüm batch'in gözden geçirilmesi → Tier 2 sorusu. Testler iki katmanlıdır (WORKING-MODEL.md §9): Tier 1 (build + birim testleri + dilimin yeni testleri) her dilimde; ağır kapılar (Tier 2) batch başına bir kez ve yalnız kullanıcı onaylarsa. Komutlar `.claude/memokit/gates.md` dosyasındadır. Koşunun durumu git'e girmeyen yerel bir ledger dosyasında tutulur, handoff ve resume onu sürdürür. Artakalan worktree ve `mk/*` dalları oturum başında raporlanır; 0.6.1'den beri birleşmiş, temiz ve `scratch.staleAfterHours` boyunca kullanılmamış olanlar ile önceki oturumların eski temp dosyaları arka planda otomatik silinir (`MEMOKIT_AUTOCLEAN_OFF=1` kapatır); geri kalanları `/memokit:sweep worktrees` onayınla siler, birleşmemiş ya da değişiklik içeren iş hiçbir zaman otomatik silinmez; etkin bir koşunun (ledger `status: active`) şeritleri artakalan sayılmaz, oturum başı o koşuyu adıyla anar. `git worktree remove --force` bir onay kodu ister (`git-worktree-force`).
+İki ya da daha çok bağımsız görev kaldığında orkestratör `/memokit:parallel`'i sormadan başlatır ve bunu söyler (`parallel.auto` yok sayılır; `review.model` de, inceleyicinin modeli `roles.reviewer`'dan gelir). `/memokit:parallel`: her şerit (lane) kendi git worktree'sinde çalışır (aynı deponun, kendi dalı ve dosyaları olan ayrı bir çalışma klasörü; şeritler birbirinin dosyasının üzerine yazamaz). Akış: analiz → plan onayı → öngörülen tüm kararlar tek seferde sorulur → en fazla `parallel.maxCoders` şerit aynı anda → her dilimin inceleyici rolünün modeliyle gözden geçirilmesi (kimlik doğrulama, yetki, kişisel veri, ödeme, sırlar ya da kriptografi söz konusuysa onayınla Fable) → sırayla birleştirme → worktree ve dalın hemen temizlenmesi → reviewer satırıyla tüm batch'in gözden geçirilmesi → Tier 2 sorusu. Testler iki katmanlıdır (WORKING-MODEL.md §9): Tier 1 (build + birim testleri + dilimin yeni testleri) her dilimde; ağır kapılar (Tier 2) batch başına bir kez ve yalnız kullanıcı onaylarsa. Komutlar `.claude/memokit/gates.md` dosyasındadır. Koşunun durumu git'e girmeyen yerel bir ledger dosyasında tutulur, handoff ve resume onu sürdürür. Artakalan worktree ve `mk/*` dalları oturum başında raporlanır; 0.6.1'den beri birleşmiş, temiz ve `scratch.staleAfterHours` boyunca kullanılmamış olanlar ile önceki oturumların eski temp dosyaları arka planda otomatik silinir (`MEMOKIT_AUTOCLEAN_OFF=1` kapatır); geri kalanları `/memokit:sweep worktrees` onayınla siler, birleşmemiş ya da değişiklik içeren iş hiçbir zaman otomatik silinmez; etkin bir koşunun (ledger `status: active`) şeritleri artakalan sayılmaz, oturum başı o koşuyu adıyla anar. `git worktree remove --force` bir onay kodu ister (`git-worktree-force`).
 
 0.5.x'ten yükseltirken: test komutlarını `coder.md` dosyasından `.claude/memokit/gates.md` dosyasına taşıyın (`## Tier 1`: build + birim testleri, zaten çalışan bir dev container'a exec dahil; `## Tier 2`: entegrasyon, container başlatma, Docker paketleri, E2E) ve `coder.md` içindeki dilim başı ağır kapıları kaldırın; ya da bunu bir sonraki oturuma bırakın, `/memokit:resume` bir kez sorar. Ayrıntılar: "Upgrading from 0.5.x".
 

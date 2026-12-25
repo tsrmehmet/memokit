@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
 # The role table of a project, code or content. bash 3.2-safe.
-#   memokit-roles.sh list --dir DIR --tool claude|codex|antigravity
-#   memokit-roles.sh set --dir DIR --tool claude|codex|antigravity FILE
+#   memokit-roles.sh list --dir DIR --tool TOOL
+#   memokit-roles.sh set --dir DIR --tool TOOL FILE
 #   memokit-roles.sh block --dir DIR
-#   memokit-roles.sh notice --dir DIR --tool claude|codex|antigravity
+#   memokit-roles.sh notice --dir DIR --tool TOOL
+# TOOL: claude|codex|antigravity|copilot|cursor; copilot and cursor have a table
+# of their own and only in a code project.
 # list prints one line per role, tab-separated: role tool model effort web
-# fallback for ("-": empty; web and fallback: 0 or 1). set takes one table
-# (role -> object) from FILE. block puts the orchestrator rules into AGENTS.md.
+# fallback for ("-": empty; web: 0 or 1; fallback: 0, 1 or, for a code role of
+# another tool, the stand-in's model). A code project prints only the complete
+# roles and, after the reasons, "missing: ..." on stderr for the others.
+# set takes one table (role -> object) from FILE; a code table needs all three.
+# block puts the orchestrator rules into AGENTS.md.
 # notice prints one line, in the project's language, that names the roles of
 # another company's tool and that company; nothing when there is none.
-# Exit: 0 ok, 1 roles never chosen, 2 usage, 3 no memokit project (block: no
-# content project), 4 the config cannot be parsed or the table is bad, 6 a file
+# Exit: 0 ok, 1 roles never chosen (list of a code project: a role is missing),
+# 2 usage, 3 no memokit project (block: no content project; copilot and cursor:
+# a content project), 4 the config cannot be parsed or the table is bad, 6 a file
 # to write is a link or cannot be written, or the block markers are broken.
 
 BIN_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -23,10 +29,11 @@ MARK_CLOSE='<!-- /memokit:orchestrator -->'
 
 usage() {
   {
-    printf 'usage: memokit-roles.sh list --dir DIR --tool claude|codex|antigravity\n'
-    printf '       memokit-roles.sh set --dir DIR --tool claude|codex|antigravity FILE\n'
+    printf 'usage: memokit-roles.sh list --dir DIR --tool TOOL\n'
+    printf '       memokit-roles.sh set --dir DIR --tool TOOL FILE\n'
     printf '       memokit-roles.sh block --dir DIR\n'
-    printf '       memokit-roles.sh notice --dir DIR --tool claude|codex|antigravity\n'
+    printf '       memokit-roles.sh notice --dir DIR --tool TOOL\n'
+    printf 'TOOL: claude|codex|antigravity|copilot|cursor\n'
   } >&2
   exit 2
 }
@@ -60,12 +67,15 @@ find_project() {
   else
     return 1
   fi
+  if [ "$kind" = content ]; then
+    case "$tool" in copilot|cursor) return 1 ;; esac
+  fi
 }
 
-# roles_jq MODE FILE -- sets chosen, rows and reasons from roles.jq.
+# roles_jq MODE FILE -- sets chosen, rows, missing and reasons from roles.jq.
 roles_jq() {
   local out tag rest nl=$'\n' tab=$'\t'
-  chosen=""; rows=""; reasons=""
+  chosen=""; rows=""; reasons=""; missing=""
   out="$(jq -r -s --arg mode "$1" --arg kind "$kind" --arg tool "$tool" -f "$CORE_DIR/lib/roles.jq" < "$2" 2>/dev/null)" || return 1
   case "$out" in "ok$tab"*) ;; *) return 1 ;; esac
   while IFS= read -r rest; do
@@ -73,6 +83,7 @@ roles_jq() {
     case "$tag" in
       ok) chosen="$rest" ;;
       R) rows="$rows$rest$nl" ;;
+      M) missing="$rest" ;;
       W) reasons="${reasons}memokit: $rest$nl" ;;
     esac
   done <<EOF
@@ -98,7 +109,11 @@ cmd_list() {
   roles_jq list "$cfg" || die 4 "$cfg cannot be parsed"
   printf '%s' "$rows"
   printf '%s' "$reasons" >&2
-  [ "$chosen" = 1 ] || exit 1
+  if [ "$kind" = code ]; then
+    [ -z "$missing" ] || { printf 'missing: %s\n' "$missing" >&2; exit 1; }
+  else
+    [ "$chosen" = 1 ] || exit 1
+  fi
 }
 
 cmd_notice() {
@@ -134,12 +149,16 @@ cmd_set() {
   [ ! -L "$cfg" ] || die 6 "$cfg is a link"
   roles_jq list "$cfg" || die 4 "$cfg cannot be parsed"
   roles_jq check "$file" || die 4 'the table must be one JSON object'
-  if [ -n "$reasons" ]; then
+  if [ -n "$reasons$missing" ]; then
     printf '%s' "$reasons" >&2
+    [ -z "$missing" ] || printf 'missing: %s\n' "$missing" >&2
     exit 4
   fi
+  # a code project: Claude Code's table (codex and antigravity read it too)
+  # replaces the flat entries; every other table stays as it is
   new="$(jq --arg kind "$kind" --arg tool "$tool" --slurpfile table "$file" '
-    if $kind == "code" then .roles = $table[0]
+    if $kind == "code" and ($tool | IN("copilot", "cursor") | not) then
+      .roles = (((.roles | objects) // {}) | del(.analyst, .coder, .reviewer) | .claude = $table[0])
     else .roles = ((.roles | objects) // {}) | .roles[$tool] = $table[0]
     end' < "$cfg" 2>/dev/null)" || die 4 "$cfg cannot be rewritten"
   [ -n "$new" ] || die 4 "$cfg cannot be rewritten"
@@ -251,7 +270,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$dir" ] || usage
 if [ "$sub" != block ]; then
-  case "$tool" in claude|codex|antigravity) ;; *) usage ;; esac
+  case "$tool" in claude|codex|antigravity|copilot|cursor) ;; *) usage ;; esac
 fi
 if [ "$sub" = set ] && [ ! -f "$file" ]; then usage; fi
 case "$sub" in

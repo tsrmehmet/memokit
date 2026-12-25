@@ -91,3 +91,15 @@ keys() { grep -o '^MK_T_[A-Z0-9_]*' "$HOOKS/messages/$1.sh" | sort; }
   run grep -rE 'SS_NOT_OPUS|\(Sonnet\)|SESSION_MODEL' "$HOOKS"
   [ "$status" -eq 1 ]
 }
+@test "0.16.0: the graph lines start the helper with bash, in both languages" {
+  # a copy of the plugin can lose the exec bit
+  for lang in en tr; do
+    for k in IR_HINT_GRAPHIFY GR_MISSING GR_NO_MARKER GR_BAD_MARKER GR_STALE; do
+      grep "^MK_T_$k=" "$HOOKS/messages/$lang.sh" | grep -qF 'bash %s refresh' || { echo "$lang $k"; false; }
+    done
+  done
+}
+@test "0.16.0: the roles warning ends right for reasons that are no bad role" {
+  grep '^MK_T_SS_ROLES_BAD=' "$HOOKS/messages/en.sh" | grep -qF 'what is missing or bad is asked again'
+  grep '^MK_T_SS_ROLES_BAD=' "$HOOKS/messages/tr.sh" | grep -qF 'eksik ya da hatalı olan yeniden sorulur'
+}

@@ -1,0 +1,1 @@
+{"hook_event_name":"UserPromptSubmit","session_id":"4a0ba381-51e0-46b2-926f-d6c7b27c0ed0","timestamp":"2026-12-24T23:18:24.079Z","cwd":"/work/p","prompt":"Use no tool. Quote the marker (an animal name and a number) you were given at session start, then list the '## §' headings of the memokit working model you were given. Answer NONE where you have nothing."}

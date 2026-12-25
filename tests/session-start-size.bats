@@ -80,3 +80,40 @@ wm_hook() {
   echo "session-start.sh chars: $n"
   [ "$n" -le 10000 ]
 }
+
+# Copilot and Grok Build: the tool block comes on top, and the plugin path
+# stands in three places (block, roles line, external line).
+@test "copilot and cursor, worst case, both languages: every part stays under 10000 characters" {
+  seg="$(printf '%0100d' 0)"
+  d="$(mktemp -d "${MK_FIXTMP}/plug.XXXXXX")/$seg/$seg/$seg"
+  mkdir -p "$d"
+  cp -R "$HOOKS" "$MK_REPO/core" "$MK_REPO/skills" "$MK_REPO/WORKING-MODEL.md" "$d/"
+  m="$(printf '%064d' 0)"
+  r="\"tool\":\"antigravity\",\"model\":\"$m\",\"effort\":\"$m\",\"web\":true,\"fallback\":\"$m\""
+  long="$(printf '%0400d' 0)"
+  table="{\"analyst\":{$r},\"reviewer\":{$r},\"coder\":5,\"x$long\":{},\"y$long\":{}}"
+  for lang in en tr; do
+    for t in copilot cursor; do
+      mk_project "{\"version\":1,\"project\":{\"name\":\"Demo\",\"tag\":\"DMO\"},\"language\":\"$lang\",\"guardedDirs\":[\"src\",\"tests\"],\"review\":{\"model\":\"sonnet\"},\"mystery\":1,\"careful\":{\"patterns\":[{\"label\":\"kalip\",\"match\":\"(\"}]},\"sessionStart\":{\"healthScript\":\"scripts/missing.sh\",\"docs\":[\"docs/A.md — notı\",\"docs/B.md\"]},\"roles\":{\"$t\":$table}}"
+      : > "$PROJ/docs/HISTORY.md"
+      { printf '# STATE\n'; i=1; while [ "$i" -lt 150 ]; do printf 'Adım %03d: şğüöçı İĞÜ ab\n' "$i"; i=$((i + 1)); done; } > "$PROJ/docs/STATE.md"
+      MK_TOOL="$t" run "$MK_BASH" -c 'printf "{}" | "$0" "$1"' "$MK_BASH" "$d/hooks/session-start.sh"
+      ctx | grep -qx "Tool: $t"
+      ctx | grep -qF -- "- reviewer: antigravity $m"
+      ctx | grep -qF 'skills/parallel/external.md'
+      ctx | grep -qF 'core/procedures/roles.md'
+      ctx | grep -qF 'mystery'
+      ctx | grep -qF 'kalip'
+      ctx | grep -qF 'roles.reviewer'
+      n="$(ctx | chars)"
+      echo "$lang $t: session-start.sh chars: $n"
+      [ "$n" -gt 5000 ]
+      [ "$n" -le 10000 ]
+      for part in 1 2; do
+        MK_TOOL="$t" wm_hook "$part" '{}' "$d/hooks/session-start-wm.sh"
+        n="$(ctx | chars)"
+        [ "$n" -gt 1000 ]; [ "$n" -le 10000 ]
+      done
+    done
+  done
+}

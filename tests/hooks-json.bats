@@ -8,12 +8,12 @@ load helpers
     'PostToolUse|Bash|check-disk.sh|5' \
     'PostToolUse|PushNotification|mark-push.sh|5' \
     'PostToolUseFailure|Bash|check-disk.sh|5' \
-    'PreToolUse|Bash|Edit|Write|MultiEdit|NotebookEdit|guard-destructive.sh|5' \
+    'PreToolUse|Bash|Edit|Write|MultiEdit|NotebookEdit|Delete|guard-destructive.sh|5' \
     'PreToolUse|Bash|Agent|Task|SendMessage|guard-subagent-authority.sh|5' \
     'PreToolUse|Bash|check-background-never-exits.sh|5' \
     'PreToolUse|Bash|check-disk.sh|5' \
     'PreToolUse|Read|convert-read.sh|60' \
-    'PreToolUse|Edit|Write|MultiEdit|NotebookEdit|Bash|guard-edit.sh|5' \
+    'PreToolUse|Edit|Write|MultiEdit|NotebookEdit|Bash|Delete|guard-edit.sh|5' \
     'SessionStart|startup|resume|clear|compact|session-start-wm.sh 1|15' \
     'SessionStart|startup|resume|clear|compact|session-start-wm.sh 2|15' \
     'SessionStart|startup|resume|clear|compact|session-start.sh|15' \
@@ -46,9 +46,16 @@ load helpers
 }
 
 @test "every wired script exists and is executable" {
+  [ -x "$HOOKS/adapter.sh" ]
   for s in $(jq -r '.. | .command? // empty' "$HOOKS/hooks.json" | sed 's#.*/hooks/##; s#"##g; s# .*##'); do
     [ -x "$HOOKS/$s" ] || { echo "not executable: $s"; false; }
   done
+}
+
+@test "no command goes around the adapter" {
+  run jq -r '.. | .command? // empty | select(test("^\"\\$\\{CLAUDE_PLUGIN_ROOT\\}/hooks/adapter\\.sh\" \"\\$\\{CLAUDE_PLUGIN_ROOT\\}/hooks/[a-z-]+\\.sh\"( [0-9]+)?$") | not)' "$HOOKS/hooks.json"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] || { echo "$output"; false; }
 }
 
 @test "all hooks silent without config (except session-start hint)" {

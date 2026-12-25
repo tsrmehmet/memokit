@@ -1,0 +1,1 @@
+{"hook_event_name":"PreToolUse","session_id":"f150faf9-84d8-4295-971d-1cf19057a929","timestamp":"2026-12-25T11:55:38.270Z","cwd":"/work/p","tool_use_id":"cMAIN1","tool_name":"Edit","tool_input":{"path":"/work/p/src/old.txt","old_str":"alpha","new_str":"MAIN"}}

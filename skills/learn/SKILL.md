@@ -7,6 +7,8 @@ description: Only in projects that have .claude/memokit.json — mine this sessi
 
 Goal: what went wrong more than once in this session (the user corrected you, a hook denied the same thing, a tool kept failing, a command was retyped) becomes a short rule the next session follows. Talk to the user in the project `language` (`.claude/memokit.json`). Nothing is written without the user's approval of that exact line.
 
+**Claude Code only:** the script reads Claude Code's transcript. When the opening's "Tool:" line names another tool, say so and stop here: in that tool it would take another session's. No such line: Claude Code.
+
 ## Steps
 
 0. **memokit gate.** If `.claude/memokit.json` does not exist in the project root, stop: say memokit is not configured here. Do nothing else from this skill.
@@ -15,9 +17,9 @@ Goal: what went wrong more than once in this session (the user corrected you, a 
 
 2. **Mine.**
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/memokit-learn.sh" mine; echo "learn-exit=$?"
+   bash "${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/memokit-learn.sh" mine; echo "learn-exit=$?"
    ```
-   Without an argument it reads this session's transcript, `~/.claude/projects/<slug>/$CLAUDE_CODE_SESSION_ID.jsonl` (the Bash tool environment carries `CLAUDE_CODE_SESSION_ID`; the script looks the id up in every project folder), and falls back to the newest `.jsonl` in the project's own folder (`<slug>` = the project path with every character outside `A-Za-z0-9` turned into `-`). If that picks the wrong file, pass the path: `memokit-learn.sh mine <transcript>`. A non-zero exit: show its message and stop.
+   Without an argument it reads this session's transcript, `~/.claude/projects/<slug>/$CLAUDE_CODE_SESSION_ID.jsonl` (the Bash tool environment carries `CLAUDE_CODE_SESSION_ID`; the script looks the id up in every project folder), and falls back to the newest `.jsonl` in the project's own folder (`<slug>` = the project path with every character outside `A-Za-z0-9` turned into `-`). If that picks the wrong file, pass the path after `mine` in the same command. A non-zero exit: show its message and stop.
 
    It prints one JSON object with four lists:
    - `denies` — PreToolUse hook denies: `label` (e.g. `[TAG-CAREFUL] rm-recursive`), `count`, `first` command or path;

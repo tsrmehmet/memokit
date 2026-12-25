@@ -1,0 +1,1 @@
+{"hook_event_name":"PreToolUse","session_id":"f150faf9-84d8-4295-971d-1cf19057a929","timestamp":"2026-12-25T11:55:37.973Z","cwd":"/work/p","tool_use_id":"cMAIN0","tool_name":"Write","tool_input":{"path":"/work/p/src/main-new.txt","file_text":"x"}}

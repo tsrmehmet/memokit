@@ -141,7 +141,7 @@ GRAPH_EN='{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en","graph
 @test "graph configured but not built: hint names the builtin refresh" {
   mk_project "$GRAPH_EN"
   run_hook inject-rules.sh "$(prompt_payload 'where is the parser')"
-  ctx | grep -qF 'skills/handoff/scripts/memokit-graph.sh refresh'
+  ctx | grep -qE 'bash [^ ]*skills/handoff/scripts/memokit-graph\.sh refresh'
 }
 @test "graph configured and fresh: hint says query directly" {
   mk_project "$GRAPH_EN"
@@ -437,4 +437,57 @@ _snap() { # write the session snapshot like session-start does
   cpu="$(printf '%s' "$cpu" | awk '{printf "%d", ($1+$2)*1000}')"
   echo "cpu ms: $cpu"
   [ "$cpu" -lt 2000 ]
+}
+
+# --- 0.16.0: Grok Build gives a chat opened after a reload no opening ---------
+no_opening() { ctx | grep -cx 'Tool: cursor' || true; }
+snap_of() { "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; mk_resolve_root '{}'; mk_config_snapshot_file \"\$1\"" _ "{\"session_id\":\"$1\"}"; }
+@test "cursor: a message in a session without a snapshot gets the no-opening line once, and the snapshot is written" {
+  folder="$(cd "$MK_REPO" && pwd)"
+  for lang in en tr; do
+    if [ "$lang" = en ]; then said='open a new chat'; else said='yeni bir sohbet aç'; fi
+    mk_project "{\"version\":1,\"project\":{\"name\":\"D\",\"tag\":\"DMO\"},\"language\":\"$lang\"}"
+    p="$(prompt_payload 'merhaba' "noopen-$lang")"
+    MK_TOOL=cursor run_hook inject-rules.sh "$p"
+    [ "$status" -eq 0 ]
+    [ "$(no_opening)" -eq 1 ]
+    ctx | grep -qxF "Plugin folder: $folder"
+    ctx | grep -qF '/memokit:resume'
+    ctx | grep -qF "$said"
+    cmp -s "$(snap_of "noopen-$lang")" "$PROJ/.claude/memokit.json"
+    MK_TOOL=cursor run_hook inject-rules.sh "$p"
+    [ "$(no_opening)" -eq 0 ]
+    lacks "$(ctx)" 'Plugin folder:'
+    ctx | grep -qF '[DMO-'
+  done
+}
+@test "cursor: no no-opening line after a session start" {
+  mk_project
+  MK_TOOL=cursor run_hook session-start.sh '{"session_id":"opened","source":"startup"}'
+  MK_TOOL=cursor run_hook inject-rules.sh "$(prompt_payload 'merhaba' opened)"
+  [ "$(no_opening)" -eq 0 ]
+  lacks "$(ctx)" 'Plugin folder:'
+}
+@test "claude and copilot never get the no-opening line and write no snapshot" {
+  mk_project
+  for t in '' claude copilot bogus; do
+    MK_TOOL="$t" run_hook inject-rules.sh "$(prompt_payload 'merhaba' "never-$t")"
+    [ "$status" -eq 0 ]
+    lacks "$(ctx)" 'Plugin folder:'
+    lacks "$(ctx)" 'Tool: '
+    [ ! -e "$(snap_of "never-$t")" ]
+  done
+}
+@test "cursor: a snapshot that cannot be written does not hold back the message" {
+  mk_project
+  mkdir -p "$(snap_of stuck)"
+  MK_TOOL=cursor run_hook inject-rules.sh "$(prompt_payload 'merhaba' stuck)"
+  [ "$status" -eq 0 ]
+  [ "$(no_opening)" -eq 1 ]
+  ctx | grep -qF '[DMO-KURAL]'
+}
+@test "cursor: nothing in a project without memokit" {
+  mk_project none
+  MK_TOOL=cursor run_hook inject-rules.sh "$(prompt_payload 'merhaba' none)"
+  [ -z "$output" ]
 }

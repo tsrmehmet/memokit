@@ -1,6 +1,6 @@
 ---
 name: sweep
-description: Only in projects that have .claude/memokit.json — clean the stale temp leftovers earlier sessions left in this project's Claude temp dir (/private/tmp/claude-<uid>/<project>/), and leftover worktrees under .claude/worktrees/ and mk/* branches: measure, ask in the decision format, delete only approved stale temp entries (one literal rm -rf at a time) and approved merged-clean worktrees/branches (one git worktree remove / git branch -d at a time), re-measure and report freed space. Use when the user says /sweep, "disk dolu", "disk full", "yer kalmadı", "temp temizle", "worktree temizle", or a session-start line reports earlier sessions' leftovers or leftover worktrees.
+description: 'Only in projects that have .claude/memokit.json — clean the stale temp leftovers earlier sessions left in this project''s Claude temp dir (/private/tmp/claude-<uid>/<project>/), and leftover worktrees under .claude/worktrees/ and mk/* branches: measure, ask in the decision format, delete only approved stale temp entries (one literal rm -rf at a time) and approved merged-clean worktrees/branches (one git worktree remove / git branch -d at a time), re-measure and report freed space. Use when the user says /sweep, "disk dolu", "disk full", "yer kalmadı", "temp temizle", "worktree temizle", or a session-start line reports earlier sessions'' leftovers or leftover worktrees.'
 ---
 
 # Sweep — stale temp leftovers and leftover worktrees
@@ -13,8 +13,8 @@ Goal: give back disk space that finished sessions left behind, without ever touc
 
 1. **Measure.**
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/skills/sweep/scripts/memokit-temp.sh" list
-   "${CLAUDE_PLUGIN_ROOT}/skills/sweep/scripts/memokit-temp.sh" free
+   bash "${CLAUDE_PLUGIN_ROOT}/skills/sweep/scripts/memokit-temp.sh" list
+   bash "${CLAUDE_PLUGIN_ROOT}/skills/sweep/scripts/memokit-temp.sh" free
    ```
    `list` prints TSV: `stale|active|manual`, KB, human size, last activity (UTC), absolute path; largest first. The current session is never in it. Show two tables:
    - **Stale** (offered): path, size, last activity, total.
@@ -46,7 +46,7 @@ Parallel lanes (`.claude/worktrees/mk-<run>-<lane>` on `mk/<run>/<lane>`) and Cl
 
 1. **Measure** (read-only, from the project root):
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/skills/sweep/scripts/memokit-temp.sh" worktrees
+   bash "${CLAUDE_PLUGIN_ROOT}/skills/sweep/scripts/memokit-temp.sh" worktrees
    ```
    TSV: status, kind (`worktree` | `branch`), KB, human size (`?` = not measured within about 2 s), last commit (UTC), worktree path or branch, branch, merged-into (`head` | `default` | `-`), note. "Merged" means every commit is in the current branch (`head`) or in the default branch (`default`: `origin/HEAD`'s target, else `main`, else `master`). Statuses:
    - `active-run`: a lane (worktree or branch) of a parallel run whose ledger (`.claude/memokit/runs/<run>/ledger.md`, in whichever checkout ran it) says `status: active`; the note names the run. The run still owns it: `/memokit:resume` continues the run and its own cleanup removes the lane. Never offered, not even when merged and clean. A run the user ended early has `status: stopped`, and its lanes then get their ordinary status.

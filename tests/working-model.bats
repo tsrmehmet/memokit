@@ -87,12 +87,15 @@ load helpers
 @test "0.15.0: §1 hands work out by default and takes each role's model from the role table" {
   sec="$(sed -n '/^## §1/,/^## §2/p' "$MK_REPO/WORKING-MODEL.md")"
   for w in 'describing it takes longer than doing it' 'depends on this conversation' 'does not read large output' \
-           'role table' 'analyst `sonnet`, coder `sonnet`, reviewer `opus`' '`session`' 'skills/parallel/external.md' \
+           'role table' '`session`' 'skills/parallel/external.md' \
+           'outside Claude Code, leave the model out of the call' "A job that fits no role names the coder's model" \
+           'Roles missing for this tool are asked before the first subagent' 'A model the tool refuses stops the job' 'never take a substitute' 'core/procedures/roles.md' \
            'its path stands under the role table at session start' \
            'its path stands under the role table at session start or, after a role change in this session, in the plugin folder that init named' 'never start that tool any other way' \
            'No default, fallback or escalation starts Fable by itself' 'set to `fable` in the table' 'in parallel'; do
     printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
   done
+  printf '%s' "$sec" | grep -F 'MEMOKIT_GUARD_OFF' | grep -qF 'in Copilot that file does not reach the hooks' || { echo override; false; }
   # no model is tied to a role outside the table
   run grep -E 'subagent \((Sonnet|Opus)\)|\*\* \((Sonnet|Opus)\)' "$MK_REPO/WORKING-MODEL.md"; [ "$status" -eq 1 ]
 }

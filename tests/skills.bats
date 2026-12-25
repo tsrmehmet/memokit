@@ -28,7 +28,7 @@ GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
   for s in handoff resume triage parallel learn discover; do
     f="$MK_REPO/skills/$s/SKILL.md"
     case "$s" in handoff|resume) d="$BOTH_DESC" ;; *) d="$GATE_DESC" ;; esac
-    sed -n '/^---$/,/^---$/p' "$f" | grep -qF "description: $d" || { echo "$s: description not gated"; false; }
+    sed -n '/^---$/,/^---$/p' "$f" | grep -qF -e "description: $d" -e "description: \"$d" -e "description: '$d" || { echo "$s: description not gated"; false; }
     g="$(grep -nF "$GATE_STEP" "$f" | head -n1 | cut -d: -f1)"
     n="$(grep -nE '^1\. ' "$f" | head -n1 | cut -d: -f1)"
     [ -n "$g" ] || { echo "$s: no step 0 gate"; false; }
@@ -150,7 +150,7 @@ line_of() { grep -nF -- "$2" "$1" | head -n1 | cut -d: -f1; }
 
 @test "sweep is gated: description prefix and step 0 first" {
   f="$MK_REPO/skills/sweep/SKILL.md"
-  sed -n '/^---$/,/^---$/p' "$f" | grep -qF "description: $GATE_DESC"
+  sed -n '/^---$/,/^---$/p' "$f" | grep -qF -e "description: $GATE_DESC" -e "description: \"$GATE_DESC" -e "description: '$GATE_DESC"
   g="$(grep -nF "$GATE_STEP" "$f" | head -n1 | cut -d: -f1)"
   n="$(grep -nE '^1\. ' "$f" | head -n1 | cut -d: -f1)"
   [ -n "$g" ] && [ "$g" -lt "$n" ]
@@ -323,9 +323,9 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   has_all "$PAR" 'memokit:analyst' 'touches:' 'depends_on:' 'risk:' 'questions:' 'memokit:reviewer' \
     '`model`' 'review.model' 'whole-batch review' 'batch base'
 }
-@test "parallel: the reviewer role's model; second reviewer and re-run on opus; Fable only after the user approves" {
-  has_all "$PAR" "the reviewer role's model" '(`model` `opus`, whoever reviewed' 're-run with `model: opus`' 'whoever reviews' \
-    'ESCALATE: fable' 'asks the user' 'do not escalate'
+@test "parallel: the reviewer role's model for second reviewer, re-run and batch; Fable only after the user approves" {
+  has_all "$PAR" "the reviewer role's model" "(the reviewer's row, whoever reviewed" "re-run with the reviewer role's model" 'whoever reviews' \
+    'ESCALATE: fable' 'asks the user' 'do not escalate' 'which model shall look again'
   run grep -F '`opus` for every review' "$PAR"; [ "$status" -ne 0 ]
   grep -qF 'with `model: fable` and "do not escalate" in the brief' "$PAR"
   grep -F 'Batch review' "$PAR" | grep -qF 'follows the Fable rule of step 5'
@@ -752,13 +752,54 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
 }
 @test "init: every write path talks about roles before and writes them after the config" {
   f="$MK_REPO/skills/init/SKILL.md"
-  has_all "$f" '${CLAUDE_PLUGIN_ROOT}/core/procedures/roles.md' '`<tool>` is `claude`'
+  has_all "$f" '${CLAUDE_PLUGIN_ROOT}/core/procedures/roles.md' '`<tool>` as in §0'
   grep -E '^Then the roles' "$f" | grep -qF '"Choose"'
   # start path, skip path, adopt (legacy goes through adopt 7.1)
   [ "$(grep -cF '$INIT write-config "$ROOT" <file>`, then "Write" of the role step' "$f")" -eq 1 ]
   [ "$(grep -cF '`$INIT write-config "$ROOT" <file>`; then "Write" of the role step' "$f")" -eq 2 ]
   grep -E '^2\. Ask once' "$f" | grep -qF '"Choose" of the role step'
 }
+@test "init takes <tool> from the opening, else claude" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  pin "$f" '**Tool.**' '`<tool>` is the opening'\''s "Tool:" line, else `claude`' \
+    'no opening' '`copilot`' '`cursor`' 'ask the user when unsure' \
+    'two levels above the "Base directory for this skill"'
+  pin "$f" 'Which model fills analyst' '`<tool>` as in §0'
+  ! grep -qF '`<tool>` is `claude`' "$f" || false
+}
+@test "init in a folder without git from copilot or cursor says that content projects are not supported there" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  pin "$f" 'content projects are not supported there' 'In `copilot` or `cursor`' '`git:false`' '`git init`' 'stop'
+}
+@test "init: the role step proposes a table, asks for ids and gives an Auto account session" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  pin "$f" 'Proposal in Claude Code' 'analyst `sonnet`' 'coder `sonnet`' 'reviewer `opus`' 'the user decides'
+  pin "$f" 'an account with only Auto' '"Code projects" list' 'model ids'
+  tr '\n' ' ' < "$MK_REPO/core/procedures/tools.md" | tr -s ' ' > "$BATS_TEST_TMPDIR/flat"
+  has_all "$BATS_TEST_TMPDIR/flat" 'ask the user for the ids the model picker shows' \
+    'offers only Auto refuses every named model: `session` for all three roles, and say why in one line'
+  has_all "$f" 'End with the next step in one sentence.'
+}
+@test "roles.md: stand-in is asked for an external role in a code project" {
+  f="$MK_REPO/core/procedures/roles.md"
+  tr '\n' ' ' < "$f" | tr -s ' ' > "$BATS_TEST_TMPDIR/flat"
+  has_all "$BATS_TEST_TMPDIR/flat" 'For each external role of a code project **ask the user** for its stand-in' \
+    'model name in `fallback` (`false`: none)' 'A `fable` stand-in, or `session` in a session on `fable`, is their yes for it.'
+}
+@test "roles.md: a missing table or role is asked, and the whole code table is written" {
+  f="$MK_REPO/core/procedures/roles.md"
+  tr '\n' ' ' < "$f" | tr -s ' ' > "$BATS_TEST_TMPDIR/flat"
+  has_all "$BATS_TEST_TMPDIR/flat" 'no table for its tool, or a role missing from it: before the first subagent' \
+    'for one missing role only that role' 'it needs all three' 'the proposal /memokit:init names' '`missing:`'
+}
+@test "roles.md: unchanged entries come from the table of the tool; an old external entry gets its row's stand-in" {
+  f="$MK_REPO/core/procedures/roles.md"
+  tr '\n' ' ' < "$f" | tr -s ' ' > "$BATS_TEST_TMPDIR/flat"
+  has_all "$BATS_TEST_TMPDIR/flat" 'without a list of models see `tools.md`' \
+    '`.roles.<tool>` in `.memokit/config.json` (content project) or `.claude/memokit.json` (code project; an old `claude` table is `.roles` itself)' \
+    "In a code project an external entry with \`fallback\` true or left out gets its row's stand-in."
+}
+
 @test "discover: phases, exit conditions, files" {
   f="$MK_REPO/skills/discover/SKILL.md"
   for s in '`discovery`' '`design`' '`tech-decision`' '`coding`' 'docs/PRODUCT.md' 'docs/DECISION-LIST.md' \
@@ -913,7 +954,7 @@ tracked() { mkdir -p "$(dirname "$R/$1")"; printf '%s\n' "$2" > "$R/$1"; }
   tracked 'untracked.txt' 'x'
   out="$BATS_TEST_TMPDIR/external brief"
   printf 'the brief\n' > "$out"
-  run_line "$line" '<wt>' "$W" '<external brief>' "$out"
+  run_line "$line" '<wt>' "$W" '<rev>' HEAD '<external brief>' "$out"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   body="$(cat "$out")"
   [ "$(head -n1 "$out")" = 'the brief' ]
@@ -933,7 +974,7 @@ tracked() { mkdir -p "$(dirname "$R/$1")"; printf '%s\n' "$2" > "$R/$1"; }
 
 @test "external: the diff line fails outside a repository, so nothing half is sent" {
   line="$(ext_line 'git -C "<wt>".* diff ')"
-  run_line "$line" '<wt>' "$BATS_TEST_TMPDIR/none" '<external brief>' "$BATS_TEST_TMPDIR/b"
+  run_line "$line" '<wt>' "$BATS_TEST_TMPDIR/none" '<rev>' HEAD '<external brief>' "$BATS_TEST_TMPDIR/b"
   [ "$status" -ne 0 ]
 }
 
@@ -989,7 +1030,7 @@ tracked() { mkdir -p "$(dirname "$R/$1")"; printf '%s\n' "$2" > "$R/$1"; }
   for c in 4 5; do grep -E "^\| $c \|" "$EXT" | grep -qF 'fallback'; done
   grep -E '^\| 6 \|' "$EXT" | grep -qF 'one new run with the same model'
   grep -E '^\| 7 \|' "$EXT" | grep -qF 'no fallback; ask'
-  has_all "$EXT" '`opus` for a review' '`sonnet` for an analysis' 'not tried again in this session' 'fallback column is 0' \
+  has_all "$EXT" 'own subagent on the stand-in' 'not tried again in this session' 'fallback column is 0' \
     'review of something no one looked at' 'never starts Fable' '--effort <effort>' '--web' 'new `--report` name' \
     'run_in_background: true' 'memokit-findings.sh" validate' 'You run the tests' 'No `--job`'
 }
@@ -1003,11 +1044,16 @@ tracked() { mkdir -p "$(dirname "$R/$1")"; printf '%s\n' "$2" > "$R/$1"; }
   done
   has_all "$EXT" '`<plugin>` is the memokit plugin folder, as the skill that sent you here names it, or the part of this file'\''s path before `/skills/`.'
   has_all "$PAR" 'No default, fallback or escalation starts Fable by itself' 'set to `fable` in the table'
-  line="$(grep -E '^ *"\$\{CLAUDE_PLUGIN_ROOT\}/core/bin/memokit-roles\.sh" list ' "$PAR")"
+  line="$(grep -E '^ *bash "\$\{CLAUDE_PLUGIN_ROOT\}/core/bin/memokit-roles\.sh" list ' "$PAR")"
   [ -n "$line" ]
   mk_project
-  run_line "$line" '${CLAUDE_PLUGIN_ROOT}' "$MK_REPO" '<main project root>' "$PROJ"
+  run_line "$line" '${CLAUDE_PLUGIN_ROOT}' "$MK_REPO" '<main project root>' "$PROJ" '<tool>' claude
+  # no table yet: no rows, the one line that names the three roles
   [ "$status" -eq 1 ]
+  [ "$output" = 'missing: analyst, coder, reviewer' ]
+  printf '%s' '{"version":1,"project":{"name":"Demo","tag":"DMO"},"roles":{"analyst":{"model":"a"},"coder":{"model":"c"},"reviewer":{"model":"r"}}}' > "$PROJ/.claude/memokit.json"
+  run_line "$line" '${CLAUDE_PLUGIN_ROOT}' "$MK_REPO" '<main project root>' "$PROJ" '<tool>' claude
+  [ "$status" -eq 0 ]
   [ "$(printf '%s\n' "$output" | grep -c .)" -eq 3 ]
 }
 
@@ -1031,7 +1077,7 @@ pin() {
   git -C "$R" config diff.submodule diff
   printf 'SUBSECRET\n' > "$R/mod/.env"
   out="$BATS_TEST_TMPDIR/b"
-  run_line "$line" '<wt>' "$R" '<external brief>' "$out"
+  run_line "$line" '<wt>' "$R" '<rev>' HEAD '<external brief>' "$out"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   lacks "$(cat "$out")" 'SUBSECRET'
   lacks "$(cat "$out")" 'OLD-SUB'
@@ -1042,7 +1088,7 @@ pin() {
   RES="$MK_REPO/skills/resume/SKILL.md"
   pin "$PAR" '**Analysis.**' "with the analyst role's model"
   pin "$PAR" '**Dispatch `memokit:coder`**' "with the coder role's model"
-  pin "$PAR" '**Batch review.**' '`model` `opus`, always'
+  pin "$PAR" '**Batch review.**' "on the reviewer's row, always"
   pin "$PAR" '**Reviewer brief**' 'if it runs on Fable, the brief says "do not escalate"'
   pin "$PAR" '**Plan approval.**' 'Nothing starts until the user approves the plan'
   pin "$RES" '**Parallel start.**' 'or a talk-first stamp: no parallel start'
@@ -1062,10 +1108,132 @@ pin() {
 @test "0.15.0: §1 and the roles step say what runs on Fable and pass a role's effort" {
   WM="$MK_REPO/WORKING-MODEL.md"
   pin "$WM" 'Every dispatch names' 'and its effort when the row has one' 'name the model the user picked for this session' \
-    'In a session on Fable a job without a role names `opus` and is no fork (a fork keeps the session'
+    "A job that fits no role names the coder's model and is no fork (a fork keeps the session"
   pin "$WM" 'may escalate to Fable' 'or to `session` in a session on Fable, is their yes' \
     'A reviewer that runs on Fable gets "do not escalate" in its brief.'
   pin "$PAR" '**Roles.**' 'Read the role table'
   pin "$PAR" 'Every dispatch of' 'and its `effort` when the row has one' 'name the model the user picked for this session' 'an effort it does not take: tell the user and leave it out' \
     'or to `session` in a session on Fable, is their yes'
+}
+
+# --- 0.16.0: models from the user's table, tools other than Claude Code -------
+@test "WORKING-MODEL and skills name no fixed role model" {
+  files=("$MK_REPO/WORKING-MODEL.md" "$MK_REPO"/skills/parallel/*.md "$MK_REPO"/skills/parallel/scripts/*.sh "$MK_REPO/skills/resume/SKILL.md" "$MK_REPO/skills/triage/SKILL.md")
+  run grep -niE 'sonnet|opus' "${files[@]}"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  # fable stands only where the escalation rule does
+  run bash -c 'grep -niH fable "$@" | grep -vE "ESCALATE|escalat|Fable rule|never starts Fable|to .fable. in the table"' _ "${files[@]}"
+  [ -z "$output" ] || { echo "$output"; false; }
+}
+@test "parallel, handoff and external take --tool from the opening" {
+  has_all "$PAR" '`<tool>` is the opening'\''s "Tool:" line, else `claude`'
+  grep -qF 'memokit-roles.sh" list --dir "<main project root>" --tool <tool>' "$PAR"
+  h="$MK_REPO/skills/handoff/SKILL.md"
+  # the saving line runs in Claude Code only: the tool is written out
+  grep -qF 'memokit-saving.sh" --tool claude ' "$h"
+  has_all "$h" 'Stats and saving line are Claude Code only'
+  ! grep -qF '<tool>' "$h" || false
+  has_all "$EXT" '`<session tool>` is the opening'\''s "Tool:" line, else `claude`'
+  grep -qF 'memokit-roles.sh" list --dir "<main project root>" --tool <session tool>' "$EXT"
+  # the old wording for another tool is gone
+  run grep -F 'is not `claude`' "$PAR" "$EXT" "$MK_REPO/skills/resume/SKILL.md"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+}
+@test "no skill starts a plugin script without bash" {
+  seen=0
+  for f in "$MK_REPO"/skills/*/SKILL.md "$EXT"; do
+    # a quoted script path that a shell starts; hooks/messages/*.sh is a file to read
+    all="$(grep -oE '.{0,5}"(\$\{CLAUDE_PLUGIN_ROOT\}|<plugin>)/[^"]*\.sh"' "$f" || true)"
+    bad="$(printf '%s\n' "$all" | grep -v '^$' | grep -v 'bash "' || true)"
+    [ -z "$bad" ] || { echo "$f: $bad"; false; }
+    seen=$((seen + $(printf '%s\n' "$all" | grep -c 'bash "' || true)))
+    run grep -E '`memokit-[a-z-]+\.sh [^`]*`' "$f"
+    [ "$status" -eq 1 ] || { echo "$f: $output"; false; }
+  done
+  [ "$seen" -ge 14 ] || { echo "$seen"; false; }
+}
+@test "parallel: missing roles are asked, a refused model stops, stand-in, one lane without side-by-side subagents, temp rule in briefs" {
+  pin "$PAR" '**Roles.**' 'Read the role table'
+  pin "$PAR" 'Every dispatch of' 'Only complete roles are listed' 'missing: ' 'before the first subagent' 'there are no defaults' \
+    'outside Claude Code `session`, as a role or a stand-in, means: leave the model out of the call' 'never take a substitute'
+  pin "$PAR" '**Scheduling.**' 'one lane at a time' 'a new coder per fix round' "report file's path"
+  pin "$PAR" '**Briefs and reports on disk.**' 'Outside Claude Code every brief also carries the temp-folder rule of the opening' 'mk-clean does not work'
+  run grep -F "role's default" "$PAR"; [ "$status" -eq 1 ]
+}
+@test "external: the stand-in comes from the role list, the brief names the full path" {
+  pin "$EXT" '**Fallback:**' 'fallback column' 'the opening does not name it' 'leave the model out of the call'
+  pin "$EXT" 'Write `<brief>` as for an own subagent' 'Name the full path of `<wt>` in it'
+  pin "$EXT" 'from an external reviewer' 'which model shall look again' 'do not escalate'
+}
+@test "resume and triage: a no to ESCALATE runs the review again on the reviewer's model; session outside Claude Code" {
+  for s in resume triage; do
+    f="$MK_REPO/skills/$s/SKILL.md"
+    pin "$f" 'ESCALATE: fable' "the reviewer role's model" 'do not escalate' 'which model shall look again'
+    grep -qF 'leave the model out of the call' "$f" || { echo "$s: session"; false; }
+  done
+}
+@test "learn: Claude Code only, said before the steps" {
+  f="$MK_REPO/skills/learn/SKILL.md"
+  pin "$f" 'Claude Code only' '"Tool:" line names another tool' 'stop' 'No such line: Claude Code'
+  [ "$(line_of "$f" 'Claude Code only')" -lt "$(line_of "$f" '## Steps')" ]
+}
+@test "handoff: no pointer to learn outside Claude Code" {
+  pin "$MK_REPO/skills/handoff/SKILL.md" '/memokit:learn' 'In Claude Code only'
+}
+@test "after an ESCALATE the re-run says do not escalate whatever the answer is" {
+  for f in "$PAR" "$EXT" "$MK_REPO/skills/resume/SKILL.md" "$MK_REPO/skills/triage/SKILL.md"; do
+    pin "$f" 'which model shall look again' 'hatever the answer, the brief of the re-run says "do not escalate"'
+  done
+  pin "$PAR" 'which model shall look again' "no answer or a no means the reviewer role's model"
+}
+@test "resume: without a role table in the context it reads the list, and asks only the missing roles" {
+  f="$MK_REPO/skills/resume/SKILL.md"
+  pin "$f" 'Delegate to `memokit:coder`' 'Without a role table in the context' '`<tool>` is the opening'\''s "Tool:" line, else `claude`' \
+    'only the roles it reports as missing are asked'
+  cmd="$(grep -oE 'bash "\$\{CLAUDE_PLUGIN_ROOT\}/core/bin/memokit-roles\.sh" list --dir "<project root>" --tool <tool>' "$f")"
+  mk_project
+  run_line "$cmd" '${CLAUDE_PLUGIN_ROOT}' "$MK_REPO" '<project root>' "$PROJ" '<tool>' cursor
+  [ "$status" -eq 1 ] || { echo "$status $output"; false; }
+  [ "$output" = 'missing: analyst, coder, reviewer' ]
+}
+@test "parallel: an external second reviewer gets no unfiltered diff and keeps the report name" {
+  pin "$PAR" '**`REJECT`.**' 'An external one runs as external.md says, with the same report name' \
+    'its brief holds the findings JSON, that instruction and the full path of `<wt>`' \
+    'status and diff come only from external.md step 3' 'never put a diff of your own into an external brief'
+}
+@test "parallel: the temp-folder rule is named without the English label of the opening" {
+  run grep -F 'Temp folders:' "$PAR"
+  [ "$status" -eq 1 ]
+}
+@test "external: a stand-in the user wrote as fable, or session on Fable, is their yes" {
+  pin "$EXT" '**Fallback:**' 'A fallback never starts Fable by itself: only a stand-in that the user wrote as `fable`, or as `session` in a session on Fable, is their yes.'
+}
+@test "external: the whole-batch review sees the merged changes through the same filter" {
+  line="$(ext_line 'git -C "<wt>".* diff ')"
+  R="$BATS_TEST_TMPDIR/a repo"
+  G="git -c user.email=t@t -c user.name=t -c commit.gpgsign=false"
+  git init -q "$R"
+  for f in app.txt gone.txt .env.shared secrets/k sub/secrets/k; do tracked "$f" "old $f"; done
+  (cd "$R" && git add -f -A && $G commit -qm base)
+  base="$(git -C "$R" rev-parse HEAD)"
+  for f in .env.shared secrets/k sub/secrets/k .env.new; do tracked "$f" 'HIDDEN'; done
+  tracked app.txt 'SEEN-app'; tracked new.txt 'SEEN-new'; rm "$R/gone.txt"
+  (cd "$R" && git add -f -A && $G commit -qm lane)
+  tracked app.txt 'NOT-IN-THE-BATCH'
+  out="$BATS_TEST_TMPDIR/external brief"
+  run_line "$line" '<wt>' "$R" '<rev>' "$base..HEAD" '<external brief>' "$out"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  for m in SEEN-app SEEN-new '-old gone.txt'; do grep -qF -- "$m" "$out" || { echo "missing: $m"; false; }; done
+  body="$(cat "$out")"
+  for m in HIDDEN 'old .env.shared' 'old secrets/k' 'old sub/secrets/k' NOT-IN-THE-BATCH; do lacks "$body" "$m"; done
+  # an empty diff exits 0 and has no "diff --git" line: the mark the text goes by
+  run_line "$line" '<wt>' "$R" '<rev>' "HEAD..HEAD" '<external brief>' "$BATS_TEST_TMPDIR/empty"
+  [ "$status" -eq 0 ]
+  lacks "$(cat "$BATS_TEST_TMPDIR/empty")" 'diff --git'
+}
+@test "external: the revision of the whole-batch review is named, an empty diff is not sent, parallel points to the filter" {
+  pin "$EXT" 'Placeholders: ' 'for the whole-batch review, without a run, and always for an analyst, the main project root' \
+    '`<rev>` is what the diff covers: `HEAD`' 'for the whole-batch review `<batch base>..HEAD`'
+  pin "$EXT" 'A failed command: build the brief again, do not send it.' 'no `diff --git` line after that heading' 'only left-out files changed'
+  pin "$PAR" '**Batch review.**' 'only from external.md step 3, with `<rev>` = `<batch base>..HEAD`' 'never put the output of this command into its brief'
 }

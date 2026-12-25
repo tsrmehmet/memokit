@@ -1,11 +1,11 @@
 ---
 name: discover
-description: Only in projects that have .claude/memokit.json — resumable new-project discovery: product (discovery), mockups (design), stack and conventions (tech-decision), then hand over to coding. Use when the user says /discover, /memokit:discover, or when resume finds a STATE phase `discovery`, `design` or `tech-decision`.
+description: 'Only in projects that have .claude/memokit.json — resumable new-project discovery: product (discovery), mockups (design), stack and conventions (tech-decision), then hand over to coding. Use when the user says /discover, /memokit:discover, or when resume finds a STATE phase `discovery`, `design` or `tech-decision`.'
 ---
 
 # /memokit:discover
 
-Talk to the user in their language. Script: `"${CLAUDE_PLUGIN_ROOT}/skills/init/scripts/memokit-init.sh"` (below: `$INIT`). This skill holds only the sequence, the exit conditions and the file locations; each phase uses existing skills. No code is written in any phase before `coding`.
+Talk to the user in their language. Script: `bash "${CLAUDE_PLUGIN_ROOT}/skills/init/scripts/memokit-init.sh"` (below: `$INIT`). This skill holds only the sequence, the exit conditions and the file locations; each phase uses existing skills. No code is written in any phase before `coding`.
 
 0. If `.claude/memokit.json` does not exist in the project root, stop: say memokit is not configured here (run `/memokit:init`). Change no file.
 1. Read the phase from `docs/STATE.md` ("Active phase/slice" / "Aktif faz/dilim"; already injected at session start): the phase is the backticked key on its own (`discovery`, `design`, `tech-decision` or `coding`), not free text that merely contains the word. No phase key (an adopted or pre-0.9.0 project): discover is for new projects started with `/memokit:init`'s start path; say so and stop, changing no file. Continue in that phase; if it is `coding`, say so and stop (discovery is over). The talk-first stamp in "Next step" means "do not code", not "stop": it stays until `coding`.

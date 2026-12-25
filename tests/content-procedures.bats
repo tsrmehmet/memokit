@@ -401,11 +401,11 @@ fake_clis() {
   export P_DIR="$PROJ" P_TOOL=claude P_TABLE="$BATS_TEST_TMPDIR/table.json"
   run_command roles.md list
   rc 1
-  [ "$(printf '%s\n' "$output" | grep -c .)" -eq 3 ]
-  printf '{"analyst":{"model":"session"},"coder":{"model":"session"},"reviewer":{"tool":"codex","model":"m-1"}}' > "$P_TABLE"
+  [ "$output" = 'missing: analyst, coder, reviewer' ]
+  printf '{"analyst":{"model":"session"},"coder":{"model":"session"},"reviewer":{"tool":"codex","model":"m-1","fallback":false}}' > "$P_TABLE"
   run_command roles.md set
   rc 0
-  jq -e '.roles | keys == ["analyst","coder","reviewer"]' "$PROJ/.claude/memokit.json" >/dev/null
+  jq -e '(.roles | keys == ["claude"]) and (.roles.claude | keys == ["analyst","coder","reviewer"])' "$PROJ/.claude/memokit.json" >/dev/null
 }
 
 @test "roles.md: the order is detect, proposal, consent, list, set" {
@@ -466,6 +466,15 @@ fake_clis() {
 
 @test "tools.md says where code projects are set up" {
   has tools.md 'say that code projects are set up in Claude Code, unless the user says that it is a content project'
+}
+
+@test "tools.md says under Code projects what Copilot and Grok Build do" {
+  local s part
+  part="$(sed -n '/^## Code projects/,$p' "$PROCS/tools.md")"
+  for s in 'Copilot and Grok Build' 'In Codex and Antigravity' 'ask the user: in plain text' 'PushNotification unavailable' \
+    'run a script' 'name the role'"'"'s model' 'leave the model out' '`copilot`' '`cursor`'; do
+    printf '%s\n' "$part" | grep -qF -- "$s" || { echo "missing: $s"; false; }
+  done
 }
 
 @test "every content init skill is reached by the words for a role change" {

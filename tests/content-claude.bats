@@ -205,15 +205,23 @@ open_cli() {
   mv "$old/wm.new" "$old/WORKING-MODEL.md"
   export MEMOKIT_SCRATCH_OFF=1 MEMOKIT_DISK_OFF=1 CLAUDE_CODE_CHILD_SESSION=1
 
-  # The one change since then: the role section of a valid code config (0.15.0).
-  # With ADDED set, new.out must hold it, and the rest stays byte for byte.
+  # The one change since then: the role section of a code config, the rows with
+  # a role table (0.15.0) and one line without (0.16.0). With ADDED set, new.out
+  # must hold it, and the rest stays byte for byte. With NEWCFG set, the old
+  # hooks run on the config without it and today's hooks on NEWCFG.
+  none='\n\n[DMO] Bu araç için rol seçilmedi. İlk alt ajandan önce kullanıcıya sor ve tabloyu '"$MK_REPO"'/core/procedures/roles.md dosyasının söylediği gibi yaz.\nBaşlangıç önerisi '"$MK_REPO"'/skills/init/SKILL.md dosyasında, \"The role step\" başlığının altında: yalnız o bölümü oku, init'\''i başlatma.'
   roles='\n\n[DMO] Roller (her dağıtımda rolün modelini yaz):\n- analyst: claude sonnet\n- coder: claude sonnet\n- reviewer: claude opus'
   # same PAYLOAD ARGS... -- old and new give the same bytes, and some.
   same() {
     local payload="$1" script="$2"
     shift 2
     printf '%s' "$payload" | "$MK_BASH" "$old/hooks/$script" "$@" > "$BATS_TEST_TMPDIR/old.out" 2>&1
+    if [ -n "${NEWCFG:-}" ]; then
+      cp "$PROJ/.claude/memokit.json" "$BATS_TEST_TMPDIR/oldcfg"
+      printf '%s' "$NEWCFG" > "$PROJ/.claude/memokit.json"
+    fi
     printf '%s' "$payload" | "$MK_BASH" "$HOOKS/$script" "$@" > "$BATS_TEST_TMPDIR/new.out" 2>&1
+    if [ -n "${NEWCFG:-}" ]; then cp "$BATS_TEST_TMPDIR/oldcfg" "$PROJ/.claude/memokit.json"; fi
     [ -s "$BATS_TEST_TMPDIR/old.out" ] || { echo "no output: $script $*"; return 1; }
     if [ -n "${ADDED:-}" ]; then
       ADDED="$ADDED" LC_ALL=C awk '{ i = index($0, ENVIRON["ADDED"]); if (i) { $0 = substr($0, 1, i - 1) substr($0, i + length(ENVIRON["ADDED"])); n++ } print }
@@ -226,13 +234,17 @@ open_cli() {
   mk_project '{"version":1,"project":{"name":"Demo","tag":"DMO"},"language":"tr","guardedDirs":["src"],"sessionStart":{"docs":["docs/A.md — not","docs/B.md"]}}'
   : > "$PROJ/docs/HISTORY.md"
   p="$(start_payload "$PROJ")"
-  ADDED="$roles" same "$p" session-start.sh
+  # without a role table: the one line that asks for the roles
+  ADDED="$none" same "$p" session-start.sh
+  table="$(jq -c '.roles = {analyst: {model: "sonnet"}, coder: {model: "sonnet"}, reviewer: {model: "opus"}}' "$PROJ/.claude/memokit.json")"
+  NEWCFG="$table" ADDED="$roles" same "$p" session-start.sh
   same "$p" session-start-wm.sh 1
   same "$p" session-start-wm.sh 2
   # with a content config beside it, and with a broken config
   mkdir -p "$PROJ/.memokit"
   printf '%s' "$DEFAULT_CONTENT_CONFIG" > "$PROJ/.memokit/config.json"
-  ADDED="$roles" same "$p" session-start.sh
+  ADDED="$none" same "$p" session-start.sh
+  NEWCFG="$table" ADDED="$roles" same "$p" session-start.sh
   printf '{' > "$PROJ/.claude/memokit.json"
   same "$p" session-start.sh
   # the init hint of a repository without any config

@@ -132,6 +132,16 @@ else
 fi
 nl=$'\n'
 
+# The tool of this session (the adapter sets MK_TOOL); any other value counts
+# as Claude Code, or a role section would be missing without a word. The other
+# tools' opening names the tool and the plugin folder for the skill texts.
+TOOL=claude
+TOOL_TXT=""
+case "${MK_TOOL:-}" in
+  copilot) TOOL=copilot; TOOL_TXT="$(mk_msg SS_TOOL_COPILOT "${MK_HOOKS_DIR%/*}")${nl}${nl}" ;;
+  cursor) TOOL=cursor; TOOL_TXT="$(mk_msg SS_TOOL_CURSOR "${MK_HOOKS_DIR%/*}")${nl}${nl}" ;;
+esac
+
 # Settings risk scan (Task 8): optional and sourced only if present, so this
 # file works standalone before hooks/lib/risk-scan.sh ships and afterwards
 # without any further change here. Computed before the invalid-config branch
@@ -155,7 +165,7 @@ if [ "$CONFIG_OK" -ne 0 ]; then
   # mk_load_config already reset to empty defaults before it started parsing,
   # so skipping those here loses nothing they would have shown anyway -- only
   # RISK and SS_RESUME_NOTE are config-independent enough to still run.
-  emit_ctx "$(mk_msg SS_CONFIG_INVALID "$MK_CONFIG_ERR")${nl}${nl}${STATE}${RISK:+${nl}${nl}${RISK}}${nl}${nl}$(mk_msg SS_RESUME_NOTE)"
+  emit_ctx "$(mk_msg SS_CONFIG_INVALID "$MK_CONFIG_ERR")${nl}${nl}${TOOL_TXT}${STATE}${RISK:+${nl}${nl}${RISK}}${nl}${nl}$(mk_msg SS_RESUME_NOTE)"
 fi
 
 # Health: MK_HEALTH_SCRIPT is a project-relative path from memokit.json
@@ -224,27 +234,45 @@ if [ -n "$BAD_CF" ]; then
   WARN_TXT="${WARN_TXT}${nl}${nl}$(mk_msg SS_CAREFUL_BAD_REGEX "$BAD_CF")"
 fi
 
-# Roles: the model of each role at dispatch. A failure of the script leaves the
-# section out.
+# Roles: the model of each role at dispatch, from the table of the session's
+# tool. A failure of the script leaves the section out.
 ROLES_TXT=""
 roles_sh="$MK_HOOKS_DIR/../core/bin/memokit-roles.sh"
 roles_rc=0
-roles="$("$BASH" "$roles_sh" list --dir "$MK_ROOT" --tool claude 2>/dev/null)" || roles_rc=$?
+roles="$("$BASH" "$roles_sh" list --dir "$MK_ROOT" --tool "$TOOL" 2>/dev/null)" || roles_rc=$?
 case $roles_rc in
   0|1)
     if [ -n "$roles" ]; then
-      ROLES_TXT="${nl}${nl}$(mk_msg SS_ROLES)${nl}$(printf '%s\n' "$roles" | jq -R -r 'split("\t")
-        | "- \(.[0]): \(.[1]) \(.[2])"
+      # Copilot and Grok Build take no "session" as a model name in a call.
+      no_model=""
+      [ "$TOOL" = claude ] || no_model="$(mk_msg SS_ROLES_NO_MODEL)"
+      ROLES_TXT="${nl}${nl}$(mk_msg SS_ROLES)${nl}$(printf '%s\n' "$roles" | jq -R -r --arg tool "$TOOL" --arg none "$no_model" 'split("\t")
+        | "- \(.[0]): \(.[1]) \(if $none != "" and .[1] == $tool and .[2] == "session" then $none else .[2] end)"
           + (if .[3] != "-" then ", effort \(.[3])" else "" end)
           + (if .[4] == "1" then ", web" else "" end)
           + (if .[5] == "0" then ", no fallback" else "" end)' 2>/dev/null)"
-      if printf '%s\n' "$roles" | cut -f2 | grep -vx claude >/dev/null; then
+      if printf '%s\n' "$roles" | cut -f2 | grep -vx "$TOOL" >/dev/null; then
         ROLES_TXT="${ROLES_TXT}${nl}$(mk_msg SS_ROLES_EXTERNAL "${MK_HOOKS_DIR%/*}/skills/parallel/external.md")"
-        NOTICE="$("$BASH" "$roles_sh" notice --dir "$MK_ROOT" --tool claude 2>/dev/null)" || NOTICE=""
+        NOTICE="$("$BASH" "$roles_sh" notice --dir "$MK_ROOT" --tool "$TOOL" 2>/dev/null)" || NOTICE=""
       fi
     fi
-    roles_why="$("$BASH" "$roles_sh" list --dir "$MK_ROOT" --tool claude 2>&1 >/dev/null |
-      jq -R -s -r '[split("\n")[] | ltrimstr("memokit: ") | select(. != "")] | join("; ")
+    roles_err="$("$BASH" "$roles_sh" list --dir "$MK_ROOT" --tool "$TOOL" 2>&1 >/dev/null)"
+    # Exit 1: a role is not chosen; asked before the first subagent.
+    if [ "$roles_rc" -eq 1 ]; then
+      roles_md="${MK_HOOKS_DIR%/*}/core/procedures/roles.md"
+      if [ -z "$roles" ]; then
+        ROLES_TXT="${nl}${nl}$(mk_msg SS_ROLES_NONE "$roles_md")"
+      else
+        ROLES_TXT="${ROLES_TXT}${nl}$(mk_msg SS_ROLES_MISSING "$(printf '%s\n' "$roles_err" | sed -n 's/^missing: //p')" "$roles_md")"
+      fi
+      # the proposal is Claude Code's; roles.md may not name a path outside core/
+      if [ "$TOOL" = claude ]; then
+        ROLES_TXT="${ROLES_TXT}${nl}$(mk_msg SS_ROLES_PROPOSAL "${MK_HOOKS_DIR%/*}/skills/init/SKILL.md")"
+      fi
+    fi
+    roles_why="$(printf '%s' "$roles_err" |
+      jq -R -s -r '[split("\n")[] | ltrimstr("memokit: ")
+          | select(. != "" and (startswith("missing: ") | not))] | join("; ")
         | gsub("[[:cntrl:]]+"; " ") | .[0:300]' 2>/dev/null)"
     if [ -n "$roles_why" ]; then
       WARN_TXT="${WARN_TXT}${nl}${nl}$(mk_msg SS_ROLES_BAD "$roles_why")"
@@ -470,5 +498,5 @@ fi
 
 # RISK was already computed above (before the invalid-config branch), since
 # it does not depend on config validity.
-ctx="$(mk_msg SS_HEADER "$MK_NAME")${nl}${nl}${STATE}${nl}${nl}[knowledge-health] ${HEALTH}${nl}${nl}${DOCS}${NOTES}${ROLES_TXT}${MISSING_TXT}${WARN_TXT}${LEFT_TXT}${WT_AUTO_TXT}${WT_TXT}${RISK:+${nl}${RISK}}"
+ctx="$(mk_msg SS_HEADER "$MK_NAME")${nl}${nl}${TOOL_TXT}${STATE}${nl}${nl}[knowledge-health] ${HEALTH}${nl}${nl}${DOCS}${NOTES}${ROLES_TXT}${MISSING_TXT}${WARN_TXT}${LEFT_TXT}${WT_AUTO_TXT}${WT_TXT}${RISK:+${nl}${RISK}}"
 emit_ctx "$ctx"

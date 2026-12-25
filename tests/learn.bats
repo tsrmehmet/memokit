@@ -296,7 +296,7 @@ res() { jq -nc --arg i "$1" --arg t "$2" '{type:"user",message:{role:"user",cont
 @test "handoff step 6 points to /memokit:learn" {
   f="$MK_REPO/skills/handoff/SKILL.md"
   s="$(sed -n '/^6\. \*\*Durable records/,/^7\. /p' "$f")"
-  printf '%s' "$s" | grep -qF 'Run `/memokit:learn` when the session had corrections or repeated denies.'
+  printf '%s' "$s" | grep -qF 'In Claude Code only (no "Tool:" line in the opening, or it says `claude`): run `/memokit:learn` when the session had corrections or repeated denies.'
 }
 @test "CI shellchecks the learn script" {
   grep -qF 'skills/learn/scripts/*.sh' "$MK_REPO/.github/workflows/ci.yml"

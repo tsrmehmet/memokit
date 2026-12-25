@@ -69,8 +69,55 @@ cfg_err() {
 }
 
 @test "the schema describes the three code roles and keeps unknown fields of a role" {
-  [ "$(jq -r '.properties.roles.properties | keys | join(",")' "$MK_REPO/schema/memokit.schema.json")" = analyst,coder,reviewer ]
-  jq -e '.definitions.role.additionalProperties != false' "$MK_REPO/schema/memokit.schema.json"
+  [ "$(jq -r '.properties.roles.properties | keys | join(",")' "$MK_REPO/schema/memokit.schema.json")" = analyst,claude,coder,copilot,cursor,reviewer ]
+  jq -e '.definitions.role.additionalProperties != false and .definitions.ideRole.additionalProperties != false' "$MK_REPO/schema/memokit.schema.json"
+}
+
+# roles_valid ROLES_JSON -- the part of the schema that rules a roles value,
+# read from the schema itself: known names, tool enums, coder's tool, patterns.
+roles_valid() {
+  jq -e --argjson v "$1" '
+    . as $s
+    | def deref: if has("$ref") then $s.definitions[."$ref" | ltrimstr("#/definitions/")] | deref else . end;
+    def ok($d; $x):
+      ($d | deref) as $d
+      | if $d.allOf then all($d.allOf[]; ok(.; $x))
+        elif $d.anyOf then any($d.anyOf[]; ok(.; $x))
+        else
+          (($d.type // null) as $t | $t == null or ($x | type) == $t)
+          and ($d.enum == null or ($x | IN($d.enum[])))
+          and (($d | has("const") | not) or $x == $d.const)
+          and ($d.pattern == null or ($x | type) != "string" or ($x | test($d.pattern)))
+          and (($x | type) != "object" or (
+            all($x | keys[]; . as $k | $d.properties[$k] != null or $d.additionalProperties != false)
+            and all($x | keys[]; . as $k | $d.properties[$k] == null or ok($d.properties[$k]; $x[$k]))))
+        end;
+    ok($s.properties.roles; $v)' "$MK_REPO/schema/memokit.schema.json" > /dev/null
+}
+
+not_valid() { ! roles_valid "$1"; }
+
+@test "0.16.0 roles: the spec's example is valid, an unknown table name is not" {
+  local t='{"analyst":{"model":"sonnet"},"coder":{"model":"sonnet"},"reviewer":{"model":"opus"}}'
+  roles_valid "{\"claude\":$t,\"copilot\":$t,\"cursor\":$t}"
+  roles_valid "$t"
+  not_valid "{\"copiot\":$t}"
+  not_valid '{"claude":{"planner":{}}}'
+}
+@test "0.16.0 roles: a slash only for copilot and cursor, fallback boolean or name, coder's tool" {
+  local tb
+  for tb in copilot cursor; do
+    roles_valid "{\"$tb\":{\"reviewer\":{\"tool\":\"claude\",\"model\":\"a/b\",\"fallback\":\"c/d\"},\"coder\":{\"tool\":\"$tb\",\"model\":\"m\"}}}"
+    not_valid "{\"$tb\":{\"reviewer\":{\"model\":\"a/b/c\"}}}"
+    not_valid "{\"$tb\":{\"reviewer\":{\"model\":\"a\",\"effort\":\"a/b\"}}}"
+    not_valid "{\"$tb\":{\"coder\":{\"tool\":\"claude\",\"model\":\"m\"}}}"
+  done
+  not_valid '{"claude":{"reviewer":{"model":"a/b"}}}'
+  not_valid '{"reviewer":{"model":"a","fallback":"a/b"}}'
+  not_valid '{"claude":{"reviewer":{"tool":"copilot","model":"a"}}}'
+  roles_valid '{"claude":{"reviewer":{"model":"a","fallback":"haiku"},"analyst":{"fallback":false}}}'
+  not_valid '{"claude":{"reviewer":{"fallback":5}}}'
+  jq -e '[.properties.roles, .definitions] | tostring | test("Default model|keeps its default") | not' "$MK_REPO/schema/memokit.schema.json"
 }
 @test "0.15.0: parallel.auto and review.model are described as ignored; the example sets no review.model" {
   jq -e '.properties.parallel.properties.auto.description | test("ignored")' "$MK_REPO/schema/memokit.schema.json"

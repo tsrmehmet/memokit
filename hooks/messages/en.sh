@@ -2,6 +2,11 @@
 # Contract: MK_T_<KEY>="template"; %s placeholders; @TAG@ = project tag; %% for a literal percent.
 MK_T_TEST_ECHO="[@TAG@] test %s"
 MK_T_CONFIG_INVALID="[@TAG@] .claude/memokit.json is invalid (field: %s). The guards deny every Edit/Write/Bash call until it is fixed, so fix .claude/memokit.json by hand in an editor, or set MEMOKIT_GUARD_OFF=1 under env in .claude/settings.local.json and start a new session to fix it there (remove the override afterwards)."
+# By tool (MK_TOOL, set by hooks/adapter.sh): settings.local.json does not reach the Copilot hooks; for Grok Build a start from a terminal was measured
+case "${MK_TOOL:-}" in
+  copilot) MK_T_CONFIG_INVALID="[@TAG@] .claude/memokit.json is invalid (field: %s). The guards deny every Edit/Write/Bash call until it is fixed, so fix .claude/memokit.json by hand in an editor. Emergency override: in Copilot CLI start the tool with MEMOKIT_GUARD_OFF=1 copilot, and without it again afterwards; in VS Code (Copilot) quit VS Code completely and start it from a terminal with MEMOKIT_GUARD_OFF=1 code <folder>; it holds for every window until you quit, so quit and start it normally again afterwards." ;;
+  cursor) MK_T_CONFIG_INVALID="[@TAG@] .claude/memokit.json is invalid (field: %s). The guards deny every Edit/Write/Bash call until it is fixed, so fix .claude/memokit.json by hand in an editor. Emergency override: in Grok Build open the project in a new window from a terminal with MEMOKIT_GUARD_OFF=1 \"/Applications/Grok Build.app/Contents/Resources/app/bin/grok-build\" --new-window <folder> (macOS path); it holds for that window, so close it afterwards." ;;
+esac
 MK_T_CONFIG_SNAPSHOT_INVALID="[@TAG@] This session's start-time copy of .claude/memokit.json (the config snapshot subagents are judged by) is unreadable (field: %s). Subagent Edit/Write/Bash calls are denied until /clear or a new session takes a fresh copy."
 MK_T_CONFIG_NO_JQ_STATIC="jq not found; memokit cannot read .claude/memokit.json. Install jq (e.g. brew install jq). Emergency override: MEMOKIT_GUARD_OFF=1."
 MK_T_GE_EMPTY_STDIN_STATIC="Empty stdin received; the PreToolUse payload could not be read, so the file path cannot be classified, denying to be safe. Verify that tools like jq/cat are on PATH, or in an emergency disable with MEMOKIT_GUARD_OFF=1."
@@ -26,6 +31,8 @@ MK_T_GE_INODE_LOOP="The inode identity comparison exceeded the iteration limit (
 MK_T_GE_SUBAGENT_CHECK_FAILED="Could not distinguish subagent from main session (jq failed); denying to be safe."
 MK_T_GE_PATH_EXTRACT_FAILED="Could not extract the file path from the payload (jq failed or produced no output); denying to be safe."
 MK_T_GE_CMD_EXTRACT_FAILED="Could not read the Bash command from the payload (jq failed); denying to be safe."
+MK_T_ADAPTER_UNREADABLE_STATIC="[@TAG@] memokit could not read this tool call (jq failed, or the payload is not valid JSON), so it is denied to be safe. Check that jq works. Emergency override: MEMOKIT_GUARD_OFF=1; for the destructive-command guard alone, MEMOKIT_CAREFUL_OFF=1 also works."
+MK_T_ADAPTER_SPLIT_PATCH="[@TAG@] This patch changes %s files; memokit can judge at most 20 files and about 3 seconds per patch. Split the patch into smaller ones and send them one by one."
 MK_T_GE_WRITE_DENIED="Writing under %s is blocked in the main session (WORKING-MODEL.md §1). Start a subagent with the Agent tool, subagent_type:\"memokit:coder\", let it do the work and review its output. Emergency override: MEMOKIT_GUARD_OFF=1. (Path: %s -> %s)"
 MK_T_GE_BASH_WRITE_DENIED="Writing under %s via Bash is blocked in the main session (WORKING-MODEL.md §1). This is a barrier against habitual violations, not a shell parser -- a determined bypass (base64, a separate script, python -c ...) is still possible. Start a subagent with subagent_type:\"memokit:coder\". Emergency override: MEMOKIT_GUARD_OFF=1. (Target: %s -> %s, command: %s)"
 MK_T_GS_EMPTY_STDIN_STATIC="Empty stdin received; the PreToolUse payload could not be read, so subagent authority cannot be checked, denying to be safe. Verify that tools like jq/cat are on PATH, or in an emergency disable with MEMOKIT_GUARD_OFF=1."
@@ -61,7 +68,7 @@ MK_T_IR_HINT_REVIEW=" [SKILL] Before delivery -> /code-review or superpowers:req
 MK_T_IR_HINT_HANDOFF=" [SKILL] Handoff -> /memokit:handoff: PRINT the handoff table, verify it by measuring; only if it passes, say, along with the measured output, \"Handoff is up to date — just say 'continue' in the next session.\""
 MK_T_IR_HINT_RESUME=" [SKILL] resume -> /memokit:resume: don't re-read STATE if it was already injected; if a THINK-FIRST stamp is present, don't start implementing, ask with your recommendation."
 MK_T_IR_HINT_CONTEXT7=" [SKILL] Library, framework or API version question -> look the current docs up with the context7 tools or skill if they are available, instead of answering from memory."
-MK_T_IR_HINT_GRAPHIFY=" [SKILL] Codebase question -> graphify. If graphify-out is missing, do NOT build it on your own: ask the user, with your recommendation (code only, no LLM tokens); if they agree, add graph.root to .claude/memokit.json and run %s refresh."
+MK_T_IR_HINT_GRAPHIFY=" [SKILL] Codebase question -> graphify. If graphify-out is missing, do NOT build it on your own: ask the user, with your recommendation (code only, no LLM tokens); if they agree, add graph.root to .claude/memokit.json and run bash %s refresh."
 MK_T_IR_HINT_GRAPHIFY_FRESH=" [SKILL] Codebase question -> graphify. %s"
 MK_T_SS_INIT_HINT="(memokit) memokit is not configured in this repo. The user can set it up with /memokit:init if they want -- don't run it on your own, no obligation to even suggest it."
 MK_T_SS_HEADER="[%s — session start]"
@@ -74,9 +81,20 @@ MK_T_SS_MISSING="[@TAG@] Missing files (referenced in config, not found in repo)
 MK_T_SS_UNKNOWN_KEYS="[@TAG@] Unknown field(s) in memokit.json: %s -- ignored."
 MK_T_SS_ROLES="[@TAG@] Roles (name the model of the role in every dispatch):"
 MK_T_SS_ROLES_EXTERNAL="A role of another tool runs only as %s says: read that file first. Never start that tool with a command of your own: only memokit's script keeps it out of .env files, secrets/, .git and your home folder. If the file is missing, use the fallback, if the role has one, and say so."
-MK_T_SS_ROLES_BAD="[@TAG@] Bad roles in memokit.json: %s -- defaults apply."
-MK_T_SS_REVIEW_MODEL_IGNORED="[@TAG@] review.model is \"%s\" in .claude/memokit.json: ignored since 0.9.0, the reviewer's model comes from roles.reviewer (default: opus). You can remove the key."
+MK_T_SS_ROLES_BAD="[@TAG@] Bad roles in memokit.json: %s -- what is missing or bad is asked again."
+MK_T_SS_ROLES_NONE="[@TAG@] No roles are chosen for this tool yet: before the first subagent, ask the user and write the table as %s says."
+MK_T_SS_ROLES_MISSING="No model is chosen for: %s. Before the first subagent, ask the user and write it as %s says."
+MK_T_SS_ROLES_PROPOSAL="The proposal to start from is in %s under \"The role step\": read that section only, do not start init."
+MK_T_SS_ROLES_NO_MODEL="leave the model out of the call"
+MK_T_SS_TOOL_COPILOT="Tool: copilot\nPlugin folder: %s\nUse this tool name for --tool, and this folder where a skill text says CLAUDE_PLUGIN_ROOT.\nSubagents: name the role's model in every call; a role or stand-in model called session means: leave the model out of the call. Follow up with write_agent, read with read_agent.\nAsk the user in plain text and wait. There is no phone notification: write the line PushNotification unavailable.\nNot checked in this tool: the context warning, the handoff check, the push check, the background and temp-size checks of subagents.\nTemp folders: there is no session scratchpad and mk-clean does not work. Use mktemp -d, copy as little as possible and name what is left in the report; the system's cleanup removes it."
+MK_T_SS_TOOL_CURSOR="Tool: cursor\nPlugin folder: %s\nUse this tool name for --tool, and this folder where a skill text says CLAUDE_PLUGIN_ROOT.\nSubagents: name the role's model in every call; a role or stand-in model called session means: leave the model out of the call. If two subagents side by side or a follow-up do not work: one lane at a time, and a new coder per fix round.\nAsk the user in plain text and wait. There is no phone notification: write the line PushNotification unavailable.\nNot checked in this tool: the context warning, the handoff check, the push check, the background and temp-size checks of subagents.\nTemp folders: there is no session scratchpad and mk-clean does not work. Use mktemp -d, copy as little as possible and name what is left in the report; the system's cleanup removes it."
+MK_T_SS_REVIEW_MODEL_IGNORED="[@TAG@] review.model is \"%s\" in .claude/memokit.json: ignored since 0.9.0, the reviewer's model comes from roles.reviewer. You can remove the key."
 MK_T_SS_CONFIG_INVALID="[@TAG@] .claude/memokit.json is invalid (field: %s). Fix it by hand (the guards deny edits until then; emergency override: MEMOKIT_GUARD_OFF=1 under env in .claude/settings.local.json, then a new session); STATE is still shown below."
+# By tool (MK_TOOL, set by hooks/adapter.sh): settings.local.json does not reach the Copilot hooks; for Grok Build a start from a terminal was measured
+case "${MK_TOOL:-}" in
+  copilot) MK_T_SS_CONFIG_INVALID="[@TAG@] .claude/memokit.json is invalid (field: %s). Fix it by hand (the guards deny edits until then); STATE is still shown below. Emergency override: in Copilot CLI start the tool with MEMOKIT_GUARD_OFF=1 copilot, and without it again afterwards; in VS Code (Copilot) quit VS Code completely and start it from a terminal with MEMOKIT_GUARD_OFF=1 code <folder>; it holds for every window until you quit, so quit and start it normally again afterwards." ;;
+  cursor) MK_T_SS_CONFIG_INVALID="[@TAG@] .claude/memokit.json is invalid (field: %s). Fix it by hand (the guards deny edits until then); STATE is still shown below. Emergency override: in Grok Build open the project in a new window from a terminal with MEMOKIT_GUARD_OFF=1 \"/Applications/Grok Build.app/Contents/Resources/app/bin/grok-build\" --new-window <folder> (macOS path); it holds for that window, so close it afterwards." ;;
+esac
 MK_T_SS_FALLBACK_STATIC="[memokit] WARNING: automatic STATE.md injection failed (jq did not run). Read docs/STATE.md by hand."
 MK_T_SS_STATE_UNREADABLE="[@TAG@] docs/STATE.md could not be read."
 MK_T_SS_STATE_LINK="[@TAG@] docs/STATE.md is a link (the file itself or docs/), so it is not read."
@@ -111,12 +129,12 @@ MK_T_GR_USAGE="usage: memokit-graph.sh status|refresh"
 MK_T_GR_NO_CONFIG="memokit is not configured here (.claude/memokit.json missing)."
 MK_T_GR_CONFIG_INVALID="[@TAG@] .claude/memokit.json is invalid (field: %s) - fix it first."
 MK_T_GR_OFF="[@TAG@] Code graph not configured (no graph in .claude/memokit.json) - skipped."
-MK_T_GR_MISSING="no code graph yet (graphify-out/graph.json) -> build it with %s refresh (code only, no LLM), then query it"
-MK_T_GR_NO_MARKER="graph age unknown (graphify-out/.graph_commit missing) -> %s refresh before answering"
-MK_T_GR_BAD_MARKER="graph marker invalid (graphify-out/.graph_commit) -> %s refresh before answering"
+MK_T_GR_MISSING="no code graph yet (graphify-out/graph.json) -> build it with bash %s refresh (code only, no LLM), then query it"
+MK_T_GR_NO_MARKER="graph age unknown (graphify-out/.graph_commit missing) -> bash %s refresh before answering"
+MK_T_GR_BAD_MARKER="graph marker invalid (graphify-out/.graph_commit) -> bash %s refresh before answering"
 MK_T_GR_NO_GIT="graph freshness could not be measured (git failed)"
 MK_T_GR_FRESH="graph fresh (%s commits behind under %s) -> query it directly"
-MK_T_GR_STALE="graph %s commits behind under %s (threshold %s) -> %s refresh before answering"
+MK_T_GR_STALE="graph %s commits behind under %s (threshold %s) -> bash %s refresh before answering"
 MK_T_GR_UP_TO_DATE="[@TAG@] Code graph already up to date (no commit under %s since the last refresh) - nothing to do."
 MK_T_GR_NO_GRAPHIFY="[@TAG@] graphify is not installed (not on PATH) - the code graph was not refreshed."
 MK_T_GR_ROOT_MISSING="[@TAG@] graph.root directory %s does not exist - fix graph.root in .claude/memokit.json."
@@ -143,6 +161,7 @@ MK_T_LN_FAILED="[@TAG@] Learn skipped: the transcript could not be parsed (%s)."
 MK_T_IR_CAREFUL_GRANTED=" [CAREFUL] Approval %s recorded (single use, 10 minutes): re-run the exact same command now."
 MK_T_IR_CAREFUL_NO_PENDING=" [CAREFUL] Nothing is pending approval (or it expired): request the plan again."
 MK_T_IR_CONFIG_CHANGED="memokit.json changed during this session: subagents keep the session-start version; /clear or a new session adopts it."
+MK_T_IR_NO_OPENING="[@TAG@] This chat got no memokit session opening, so it does not know the roles: run /memokit:resume, or open a new chat.\nTool: cursor\nPlugin folder: %s"
 MK_T_IR_CONFIG_DELETED="memokit.json was deleted during this session: subagents keep the session-start copy until /clear or a new session."
 MK_T_IR_CAREFUL_PENDING_AMBIGUOUS=" [CAREFUL] More than one plan was shown; a bare approval is not enough. Answer 'onay <code>' with the one you mean (latest: %s)."
 MK_T_CF_BLOCKED="[@TAG@-CAREFUL] %s: destructive command blocked. Tell the user in one or two sentences what this command does and why it is needed; if they agree, they start their next message with 'approve %s'. Then re-run the exact same command. Do not work around this block with a different command."

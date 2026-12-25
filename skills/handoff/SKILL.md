@@ -40,7 +40,7 @@ Goal: the next session reads `docs/STATE.md` and, when the user only says "devam
 
 5. **Enforce the ceiling.** `docs/STATE.md` ≤ 150 lines and ≤ 5 KB (`wc -l -c docs/STATE.md`). Move overflow to the end of `docs/HISTORY.md`; no handoff-table row may lose its trace. If `sessionStart.healthScript` is set in `.claude/memokit.json`, also run it with `--full`, unless the session start reported it outside the project root (then tell the user instead).
 
-6. **Durable records.** Hard-to-reverse decision → `docs/DECISIONS.md` row (date | decision | rationale | council folder). New code trap → `docs/PATTERNS.md`. Same correction from the user twice → `docs/LESSONS.md`; a third time → promote to a CLAUDE.md rule or hook. Only create these files if the project already uses them; `docs/BACKLOG.md` is the exception, created on first need. Progress never goes to Claude memory — that is STATE's job; memory is for durable, project-wide facts only. Run `/memokit:learn` when the session had corrections or repeated denies.
+6. **Durable records.** Hard-to-reverse decision → `docs/DECISIONS.md` row (date | decision | rationale | council folder). New code trap → `docs/PATTERNS.md`. Same correction from the user twice → `docs/LESSONS.md`; a third time → promote to a CLAUDE.md rule or hook. Only create these files if the project already uses them; `docs/BACKLOG.md` is the exception, created on first need. Progress never goes to Claude memory — that is STATE's job; memory is for durable, project-wide facts only. In Claude Code only (no "Tool:" line in the opening, or it says `claude`): run `/memokit:learn` when the session had corrections or repeated denies.
 
 7. **Project steps.** If `.claude/memokit/handoff.md` exists, read it and apply its steps now (e.g. ticket transitions, roadmap updates).
 
@@ -52,7 +52,7 @@ Goal: the next session reads `docs/STATE.md` and, when the user only says "devam
 
 9. **Refresh the code graph** — only if `.claude/memokit.json` has `graph`:
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/skills/handoff/scripts/memokit-graph.sh" refresh; echo "graph-exit=$?"
+   bash "${CLAUDE_PLUGIN_ROOT}/skills/handoff/scripts/memokit-graph.sh" refresh; echo "graph-exit=$?"
    ```
    It runs after the commit so the graph and its marker describe the committed code. When no commit touched `graph.root` since the last refresh it does nothing; otherwise it re-extracts code only (AST, no LLM). A non-zero exit does not fail the handoff — the graph is derived data and can be rebuilt — but show its output as a warning in step 10 and flag it in step 11. Never pass `--force` or edit `graphify-out/` by hand to make it pass.
 
@@ -65,11 +65,13 @@ Goal: the next session reads `docs/STATE.md` and, when the user only says "devam
    ```
    plus the health script with `--full` and `echo "exit=$?"` if configured, and the `graph-exit` line from step 9 if it ran (a warning, not a failed check). Then answer YES/NO for each: live background agents or shells left? (must be NO; only shells the user asked to keep, each with its `kept running at user's request` reply line, do not count). Table printed? every deferred item has a backlog row? (must be YES: every "deferred"/"ertelendi" in this session's decisions and every `deferred` decision-list row is in `docs/BACKLOG.md`; count them, do not recall); every NO row stamped and its options in HISTORY? every unwritten decision from step 2 now in a file? next step unambiguous when read with fresh eyes? test numbers from a real run, not an agent claim? any red test / half-done work / unexplained finding hidden? (must be NO).
 
+   **Stats and saving line are Claude Code only:** both read Claude Code's transcripts. When the opening's "Tool:" line names another tool, leave out both (the stats script would print another session's numbers).
+
    **Session stats.** Print one line for the user — context at the end, output tokens, tool calls (top 5), hook denies, subagent dispatches; no currency:
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/skills/handoff/scripts/memokit-stats.sh"; echo "stats-exit=$?"
+   bash "${CLAUDE_PLUGIN_ROOT}/skills/handoff/scripts/memokit-stats.sh"; echo "stats-exit=$?"
    ```
-   Without an argument it reads this session's transcript, `~/.claude/projects/<slug>/$CLAUDE_CODE_SESSION_ID.jsonl` (the Bash tool environment carries `CLAUDE_CODE_SESSION_ID`; the script looks the id up in every project folder), and falls back to the newest `.jsonl` in the project's own folder (`<slug>` = the project path with every character outside `A-Za-z0-9` turned into `-`). If that picks the wrong file, pass the path: `memokit-stats.sh <transcript>`. Show the line as printed; STATE.md gets none of it (nor HISTORY or the commit). A stats failure does not fail the handoff: show its message and go on — it is not one of the measurements above.
+   Without an argument it reads this session's transcript, `~/.claude/projects/<slug>/$CLAUDE_CODE_SESSION_ID.jsonl` (the Bash tool environment carries `CLAUDE_CODE_SESSION_ID`; the script looks the id up in every project folder), and falls back to the newest `.jsonl` in the project's own folder (`<slug>` = the project path with every character outside `A-Za-z0-9` turned into `-`). If that picks the wrong file, pass the path as the argument of the same command. Show the line as printed; STATE.md gets none of it (nor HISTORY or the commit). A stats failure does not fail the handoff: show its message and go on — it is not one of the measurements above.
 
    **Saving line.** For the final text, before the closing sentence (`<lang>`: `tr` for Turkish, else `en`; `<n>`: the external model runs this session started):
    ```bash

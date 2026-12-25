@@ -2,6 +2,34 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.16.0 — 2026-12-25
+
+### Changed
+- memokit has no built-in models. A code project whose tool has no role table is asked for their roles once, before the first subagent; a missing role is asked on its own. In Claude Code `init` proposes analyst `sonnet`, coder `sonnet`, reviewer `opus`.
+- The agent files name no model; every dispatch names the role's model.
+- Role tables are per tool: `roles.claude`, `roles.copilot`, `roles.cursor`. A flat table still counts as Claude Code's. memokit 0.15.0 and older reads the new form as unknown roles and uses its built-in models.
+- An external role in a code project needs a named stand-in or `false` (`fallback`). An older Claude Code entry with `true` or without it keeps `opus` for a review and `sonnet` for an analysis.
+- Every review, also the second reviewer, the re-run after a declined Fable review and the whole-batch review, runs on the reviewer's row. A job that fits no role runs on the coder's model.
+- In a code project `/memokit:learn`, the session stats and the saving line are Claude Code only.
+
+### Copilot CLI, VS Code and Grok Build
+- Code projects work from Copilot CLI, VS Code (Copilot) and Grok Build. The README has a section for each with the measured versions, install, update and limits.
+- A new adapter in front of every hook turns the tool's payload into the form the hooks know and the answer into the form the tool expects. In Claude Code payload and answer pass through unchanged. No guard file changed.
+- Copilot's `create` and `edit` tools and its patches are both judged by the guards.
+- With an invalid `memokit.json`, the opening, the guards' deny reason and `init` no longer name `.claude/settings.local.json` for the emergency override in Copilot and Grok Build.
+- `Delete` (Grok Build) reaches the write guard and the destructive-command guard.
+- A patch with more than 20 files, or one that cannot be judged in about 3 seconds, is denied.
+- The opening names the tool, the plugin folder and the checks that do not run there.
+- `discover` and `sweep` are no longer skipped by Copilot (quoted descriptions).
+
+### Codex
+- `core/` changed, so Codex asks for a new approval of the hooks after this update.
+
+### Limits
+- Context warning, handoff check, push check and the subagent background and temp-size checks do not run in Copilot CLI, VS Code and Grok Build; no phone notification there, no scratchpad, no `mk-clean`.
+- `.claude/settings.local.json` does not reach the hooks in Copilot. The emergency override needs a start from a terminal with `MEMOKIT_GUARD_OFF=1` in Copilot CLI, VS Code and Grok Build (README, their sections).
+- A model per role was measured in Copilot CLI and in VS Code's chat engine with a local fake provider, not in Grok Build, and ids of several vendors were not tried with a paid plan. In Grok Build `init`, a coder slice and the handoff were not tried in the app with this version (usage limit of the free plan). Content projects are not supported in these tools.
+
 ## 0.15.0 — 2026-12-24
 
 ### Orchestrator

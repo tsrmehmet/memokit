@@ -618,9 +618,31 @@ assert_link_refused() {
 mk_roles_cfg() {
   mk_project "{\"version\":1,\"project\":{\"name\":\"D\",\"tag\":\"DMO\"},\"language\":\"${2:-en}\"$1}"
 }
+ROLE_TABLE=',"roles":{"analyst":{"model":"sonnet"},"coder":{"model":"sonnet"},"reviewer":{"model":"opus"}}'
+@test "without a role table no rows and no warning, only the no-roles line, both languages" {
+  for lang in en tr; do
+    mk_roles_cfg '' "$lang"
+    run_hook session-start.sh '{}'
+    ctx | grep -q 'Sıradaki adım: demo'
+    lacks "$(ctx)" '- analyst:'
+    lacks "$(ctx)" '- coder:'
+    lacks "$(ctx)" '- reviewer:'
+    lacks "$(ctx)" 'in memokit.json'
+    lacks "$(ctx)" 'memokit.json içindeki'
+    lacks "$(ctx)" 'missing:'
+  done
+}
+@test "a partial table prints its roles and a line, no warning, for the missing ones" {
+  mk_roles_cfg ',"roles":{"reviewer":{"model":"opus"}}'
+  run_hook session-start.sh '{}'
+  ctx | grep -qx -- '- reviewer: claude opus'
+  lacks "$(ctx)" '- coder:'
+  lacks "$(ctx)" 'in memokit.json'
+  lacks "$(ctx)" 'missing:'
+}
 @test "the three role rows are printed, both languages" {
   for pair in 'en:Roles' 'tr:Roller'; do
-    mk_roles_cfg '' "${pair%%:*}"
+    mk_roles_cfg "$ROLE_TABLE" "${pair%%:*}"
     run_hook session-start.sh '{}'
     ctx | grep -qF "[DMO] ${pair#*:}"
     ctx | grep -qx -- '- analyst: claude sonnet'
@@ -666,7 +688,7 @@ run_copy() {
   done
 }
 @test "without an external role no line about external.md" {
-  for r in '' ',"roles":{"reviewer":{"tool":"claude","model":"session"}}'; do
+  for r in "$ROLE_TABLE" ',"roles":{"reviewer":{"tool":"claude","model":"session"}}'; do
     mk_roles_cfg "$r"
     run_hook session-start.sh '{}'
     ctx | grep -q -- '- reviewer: claude'
@@ -674,15 +696,16 @@ run_copy() {
     lacks "$(ctx)" 'another tool'
   done
 }
-@test "a damaged roles value: defaults and exactly one warning" {
+@test "a damaged roles value: no rows and exactly one warning" {
   for pair in 'en:in memokit.json' 'tr:memokit.json içindeki'; do
     for v in '"x"' '{"coder":5}' '{"coder":5,"nobody":{},"reviewer":{"model":"a b"}}'; do
       mk_roles_cfg ",\"roles\":$v" "${pair%%:*}"
       run_hook session-start.sh '{}'
       [ "$status" -eq 0 ]
       [ "$(ctx | grep -cF "${pair#*:}")" -eq 1 ]
-      ctx | grep -qx -- '- coder: claude sonnet'
-      ctx | grep -qx -- '- reviewer: claude opus'
+      lacks "$(ctx)" '- coder:'
+      lacks "$(ctx)" '- reviewer:'
+      lacks "$(ctx)" 'missing:'
       ctx | grep -q 'Sıradaki adım: demo'
     done
   done
@@ -697,7 +720,7 @@ run_copy() {
   [ "$(printf '%s' "$w" | LC_ALL=C tr -d '[:cntrl:]')" = "$w" ]
 }
 @test "a failing roles script never blocks or empties the session start" {
-  mk_roles_cfg ''
+  mk_roles_cfg "$ROLE_TABLE"
   d="$(mktemp -d "${MK_FIXTMP}/plug.XXXXXX")"
   cp -R "$HOOKS" "$d/hooks"
   cp -R "$MK_REPO/core" "$d/core"
@@ -706,6 +729,7 @@ run_copy() {
   [ "$status" -eq 0 ]
   ctx | grep -q 'Sıradaki adım: demo'
   lacks "$(ctx)" '- coder:'
+  lacks "$(ctx)" 'roles.md'
 }
 
 # sm -- the systemMessage of the hook's JSON; "none" without the key.
@@ -721,7 +745,7 @@ EXT=',"roles":{"reviewer":{"tool":"codex","model":"gpt-x"}}'
   [ "$(sm)" = 'memokit: bu oturumda proje içeriği başka bir şirkete gidebilir: reviewer → OpenAI (codex).' ]
 }
 @test "without an external role there is no systemMessage key" {
-  for r in '' ',"roles":{"reviewer":{"model":"opus"}}'; do
+  for r in "$ROLE_TABLE" ',"roles":{"reviewer":{"model":"opus"}}'; do
     mk_roles_cfg "$r"
     run_hook session-start.sh '{}'
     ctx | grep -q -- '- reviewer: claude'
@@ -742,4 +766,211 @@ EXT=',"roles":{"reviewer":{"tool":"codex","model":"gpt-x"}}'
   ctx | grep -qx -- '- reviewer: codex gpt-x'
   lacks "$output" junk
   lacks "$output" boom
+}
+
+# --- 0.16.0: the opening for the tool ----------------------------------------
+# ss_pinned [PAYLOAD] -- the opening without the lines that depend on the machine
+# (disk floor, temp leftovers; worktrees: the fixture repo has none).
+ss_pinned() { MEMOKIT_DISK_OFF=1 MEMOKIT_SCRATCH_OFF=1 run_hook session-start.sh "${1:-{\}}"; }
+
+# Recorded from the 0.15.0 code before anything was changed for 0.16.0.
+want_full_table() {
+  if [ "$1" = en ]; then
+    cat <<'EOF'
+[D — session start]
+
+# STATE
+Sıradaki adım: demo
+
+[knowledge-health] [DMO] Health script not configured or not found -- skipped.
+
+
+
+If the user says 'resume', use /memokit:resume.
+
+[DMO] Roles (name the model of the role in every dispatch):
+- analyst: claude sonnet
+- coder: claude sonnet
+- reviewer: claude opus
+EOF
+  else
+    cat <<'EOF'
+[D — oturum açılışı]
+
+# STATE
+Sıradaki adım: demo
+
+[knowledge-health] [DMO] Health script yapılandırılmamış ya da bulunamadı — atlandı.
+
+
+
+Kullanıcı 'devam et' derse /memokit:resume.
+
+[DMO] Roller (her dağıtımda rolün modelini yaz):
+- analyst: claude sonnet
+- coder: claude sonnet
+- reviewer: claude opus
+EOF
+  fi
+}
+@test "claude with a full table: the opening is what 0.15.0 printed" {
+  for lang in en tr; do
+    mk_roles_cfg "$ROLE_TABLE" "$lang"
+    # empty, claude and a value no tool has all count as claude
+    for t in "" claude bogus; do
+      MK_TOOL="$t" ss_pinned
+      [ "$status" -eq 0 ]
+      [ "$(ctx)" = "$(want_full_table "$lang")" ] || { diff <(ctx) <(want_full_table "$lang"); false; }
+      [ "$(sm)" = none ]
+    done
+  done
+}
+
+# roles_md -- the lines of the opening that name the role step's file.
+roles_md() { ctx | grep -F 'core/procedures/roles.md'; }
+# assert_path LINE -- LINE names the file by an absolute path that exists.
+assert_path() {
+  local p="/${1#* /}"
+  p="${p%%roles.md*}roles.md"
+  [ -f "$p" ] || { echo "no file: $p"; return 1; }
+  lacks "$p" '/../'
+}
+@test "no table: one line says that no roles are chosen for this tool, names the role step and says before the first subagent" {
+  for pair in 'en:No roles are chosen for this tool:before the first subagent' 'tr:Bu araç için rol seçilmedi:İlk alt ajandan önce'; do
+    IFS=: read -r lang said first <<<"$pair"
+    mk_roles_cfg '' "$lang"
+    for t in claude copilot cursor; do
+      MK_TOOL="$t" run_hook session-start.sh '{}'
+      [ "$(roles_md | wc -l | tr -d ' ')" -eq 1 ] || { echo "$lang $t"; ctx; false; }
+      line="$(roles_md)"
+      case "$line" in *"$said"*) ;; *) echo "$line"; false ;; esac
+      case "$line" in *"$first"*) ;; *) echo "$line"; false ;; esac
+      assert_path "$line"
+      for m in sonnet opus haiku fable; do lacks "$line" "$m"; done
+    done
+  done
+}
+@test "one role missing: the two rows and one line for the third" {
+  for pair in 'en:No model is chosen for' 'tr:Şu roller için model seçilmedi'; do
+    mk_roles_cfg ',"roles":{"analyst":{"model":"sonnet"},"coder":{"model":"sonnet"}}' "${pair%%:*}"
+    run_hook session-start.sh '{}'
+    ctx | grep -qx -- '- analyst: claude sonnet'
+    ctx | grep -qx -- '- coder: claude sonnet'
+    lacks "$(ctx)" '- reviewer:'
+    [ "$(roles_md | wc -l | tr -d ' ')" -eq 1 ]
+    line="$(roles_md)"
+    case "$line" in *"${pair#*:}: reviewer. "*) ;; *) echo "$line"; false ;; esac
+    assert_path "$line"
+    lacks "$(ctx)" 'missing:'
+  done
+}
+@test "claude without a full table: one line names the file and section of the proposal; the other tools get none" {
+  for lang in en tr; do
+    for table in '' ',"roles":{"analyst":{"model":"sonnet"},"coder":{"model":"sonnet"}}'; do
+      mk_roles_cfg "$table" "$lang"
+      for t in claude copilot cursor; do
+        MK_TOOL="$t" run_hook session-start.sh '{}'
+        line="$(ctx | grep -F 'skills/init/SKILL.md' || true)"
+        if [ "$t" != claude ]; then [ -z "$line" ]; continue; fi
+        [ "$(printf '%s\n' "$line" | wc -l | tr -d ' ')" -eq 1 ]
+        p="/${line#* /}"; p="${p%%SKILL.md*}SKILL.md"
+        case "$line" in *'"The role step"'*) ;; *) echo "$line"; false ;; esac
+        grep -qx '## The role step' "$p"
+        grep -q '^Proposal in Claude Code' "$p"
+      done
+    done
+  done
+}
+@test "a full table: no line about choosing roles" {
+  mk_roles_cfg "$ROLE_TABLE"
+  run_hook session-start.sh '{}'
+  lacks "$(ctx)" 'roles.md'
+}
+
+@test "copilot, cursor: tool block with tool, plugin folder, actions, checks that do not run, temp folders" {
+  folder="$(cd "$MK_REPO" && pwd)"
+  for lang in en tr; do
+    if [ "$lang" = en ]; then checks='handoff check'; temp='session scratchpad'; session='a role or stand-in model called session means: leave the model out of the call.'
+    else checks='handoff denetimi'; temp='scratchpad'; session='modeli session olan rol ya da yedek: çağrıda model verme.'; fi
+    mk_roles_cfg "$ROLE_TABLE" "$lang"
+    for t in copilot cursor; do
+      MK_TOOL="$t" run_hook session-start.sh '{}'
+      [ "$status" -eq 0 ]
+      ctx | grep -qx "Tool: $t"
+      ctx | grep -qxF "Plugin folder: $folder"
+      for w in --tool 'mktemp -d' 'mk-clean' 'PushNotification unavailable' "$session" "$checks" "$temp"; do
+        ctx | grep -qF -- "$w" || { echo "$lang $t: no $w"; false; }
+      done
+      # before STATE
+      [ "$(ctx | grep -n "^Tool: $t" | cut -d: -f1)" -lt "$(ctx | grep -n '^# STATE' | cut -d: -f1)" ]
+      if [ "$t" = copilot ]; then
+        ctx | grep -qF 'write_agent'
+        ctx | grep -qF 'read_agent'
+      else
+        lacks "$(ctx)" 'write_agent'
+      fi
+    done
+    for t in '' claude; do
+      MK_TOOL="$t" run_hook session-start.sh '{}'
+      lacks "$(ctx)" 'Tool: '
+      lacks "$(ctx)" 'Plugin folder:'
+      lacks "$(ctx)" 'mk-clean'
+    done
+  done
+}
+@test "invalid config: copilot and cursor get the tool and the plugin folder too" {
+  folder="$(cd "$MK_REPO" && pwd)"
+  mk_project '{"version":1,"project":{"name":"D","tag":"bad tag"},"language":"en"}'
+  for t in copilot cursor; do
+    MK_TOOL="$t" run_hook session-start.sh '{}'
+    ctx | grep -qF 'is invalid'
+    ctx | grep -qx "Tool: $t"
+    ctx | grep -qxF "Plugin folder: $folder"
+    ctx | grep -q 'Sıradaki adım: demo'
+  done
+  MK_TOOL=claude run_hook session-start.sh '{}'
+  lacks "$(ctx)" 'Plugin folder:'
+}
+@test "copilot: the role table of copilot is shown, not claude's" {
+  mk_roles_cfg ',"roles":{"claude":{"analyst":{"model":"sonnet"},"coder":{"model":"sonnet"},"reviewer":{"model":"opus"}},"copilot":{"analyst":{"model":"gpt-a"},"coder":{"model":"session"},"reviewer":{"model":"gpt-r","effort":"high"}}}'
+  MK_TOOL=copilot run_hook session-start.sh '{}'
+  ctx | grep -qx -- '- analyst: copilot gpt-a'
+  ctx | grep -qx -- '- coder: copilot leave the model out of the call'
+  ctx | grep -qx -- '- reviewer: copilot gpt-r, effort high'
+  lacks "$(ctx)" '- analyst: claude'
+  # its own rows are no external ones
+  lacks "$(ctx)" 'external.md'
+  [ "$(sm)" = none ]
+  lacks "$(ctx)" 'roles.md'
+  # cursor has no table of its own here
+  MK_TOOL=cursor run_hook session-start.sh '{}'
+  lacks "$(ctx)" '- coder:'
+  [ "$(roles_md | wc -l | tr -d ' ')" -eq 1 ]
+}
+@test "a session row: left out in copilot and cursor (tr), unchanged in claude" {
+  s='{"analyst":{"model":"session"},"coder":{"model":"session"},"reviewer":{"model":"session"}}'
+  mk_roles_cfg ",\"roles\":{\"claude\":$s,\"cursor\":$s}" tr
+  MK_TOOL=cursor run_hook session-start.sh '{}'
+  ctx | grep -qx -- '- coder: cursor çağrıda model verme'
+  run_hook session-start.sh '{}'
+  ctx | grep -qx -- '- coder: claude session'
+}
+@test "copilot with a claude role: the external line and the company notice" {
+  mk_roles_cfg ',"roles":{"copilot":{"analyst":{"model":"gpt-a"},"coder":{"model":"gpt-c"},"reviewer":{"tool":"claude","model":"opus","fallback":"gpt-r"}}}'
+  MK_TOOL=copilot run_hook session-start.sh '{}'
+  ctx | grep -qx -- '- reviewer: claude opus'
+  [ "$(ctx | grep -cF 'external.md')" -eq 1 ]
+  [ "$(sm)" = 'memokit: in this session project content can go to another company: reviewer to Anthropic (claude).' ]
+}
+@test "a bad role is said to be asked again, no default is named (en, tr)" {
+  for pair in 'en:asked again:defaults apply:(default: opus)' 'tr:yeniden sorulur:varsayılanlar geçerli:(varsayılan: opus)'; do
+    IFS=: read -r lang again old1 old2 old3 <<<"$pair"
+    [ -z "$old3" ] || old2="$old2:$old3"
+    mk_roles_cfg ',"roles":{"reviewer":5},"review":{"model":"sonnet"}' "$lang"
+    run_hook session-start.sh '{}'
+    ctx | grep -qF "$again"
+    ctx | grep -qF 'roles.reviewer'
+    lacks "$(ctx)" "$old1"
+    lacks "$(ctx)" "$old2"
+  done
 }

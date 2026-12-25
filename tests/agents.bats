@@ -1,8 +1,26 @@
 #!/usr/bin/env bats
 load helpers
 fm() { sed -n '/^---$/,/^---$/p' "$MK_REPO/agents/$1.md"; }
-@test "coder frontmatter" { fm coder | grep -q '^name: coder$'; fm coder | grep -q '^model: sonnet$'; }
-@test "reviewer frontmatter" { fm reviewer | grep -q '^name: reviewer$'; fm reviewer | grep -q '^model: opus$'; }
+@test "coder frontmatter" { fm coder | grep -q '^name: coder$'; }
+@test "reviewer frontmatter" { fm reviewer | grep -q '^name: reviewer$'; }
+@test "agents: no model line" {
+  # VS Code cannot start an agent whose model it does not know; the caller names it
+  for a in coder reviewer analyst; do
+    fm "$a" | grep -q '^name:'
+    ! fm "$a" | grep -q '^model:' || { echo "$a has a model line"; false; }
+  done
+}
+# Copilot skips a skill whose unquoted value holds ": " (YAML reads a mapping).
+@test "no unquoted frontmatter value holds a colon and a space" {
+  seen=0
+  for f in "$MK_REPO"/skills/*/SKILL.md "$MK_REPO"/agents/*.md; do
+    head -n1 "$f" | grep -qx -- '---' || { echo "$f: no frontmatter"; false; }
+    bad="$(awk 'NR == 1 { next } /^---$/ { exit } /^[A-Za-z_-]+: / { v = substr($0, index($0, ": ") + 2); if (v !~ /^["\047]/ && v ~ /: /) print }' "$f")"
+    [ -z "$bad" ] || { echo "$f: $bad"; false; }
+    seen=$((seen + 1))
+  done
+  [ "$seen" -ge 10 ]
+}
 @test "all agents read overlays and report it" {
   for a in coder reviewer analyst; do
     grep -q ".claude/memokit/$a.md" "$MK_REPO/agents/$a.md"
@@ -35,7 +53,7 @@ GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
   for a in coder reviewer; do grep -qF 'Temp space (WORKING-MODEL.md §7)' "$MK_REPO/agents/$a.md" || { echo "$a"; false; }; done
   grep -qF 'mutation' "$MK_REPO/agents/reviewer.md"
 }
-@test "analyst frontmatter" { fm analyst | grep -q '^name: analyst$'; fm analyst | grep -q '^model: sonnet$'; }
+@test "analyst frontmatter" { fm analyst | grep -q '^name: analyst$'; }
 @test "analyst reads its overlay and CLAUDE.md in the first step" {
   sec="$(sed -n '/^## First step/,/^## /p' "$MK_REPO/agents/analyst.md")"
   printf '%s' "$sec" | grep -qF '.claude/memokit/analyst.md'

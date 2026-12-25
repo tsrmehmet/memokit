@@ -206,5 +206,15 @@ if [ -n "$prompt" ]; then
   done
 fi
 
-jq -n --arg t "${TEXT}${HINTS}${GRANTED}" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:$t}}'
+# Grok Build asks for no session start in a chat opened after a window reload:
+# that chat knows neither its roles nor the tool's name. A missing config
+# snapshot is the sign; writing it keeps the line to one. A write that fails
+# lets the line repeat.
+NO_OPENING=""
+if [ "${MK_TOOL:-}" = cursor ] && [ -z "$_ir_snap" ]; then
+  mk_config_snapshot_write "$PAYLOAD" 2>/dev/null || true
+  NO_OPENING=$'\n'"$(mk_msg IR_NO_OPENING "${MK_HOOKS_DIR%/*}")"
+fi
+
+jq -n --arg t "${TEXT}${HINTS}${GRANTED}${NO_OPENING}" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:$t}}'
 exit 0

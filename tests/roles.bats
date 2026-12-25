@@ -21,9 +21,14 @@ list() { roles list --dir "$PROJ" --tool "${1:-claude}"; }
 setr() { printf '%s' "$1" > "$TABLE"; roles set --dir "$PROJ" --tool "${2:-claude}" "$TABLE"; }
 # row ROLE TOOL MODEL EFFORT WEB FALLBACK FOR
 row() { local IFS="$T"; printf '%s' "$*"; }
+# DEF_A, DEF_C, DEF_R: the sonnet/sonnet/opus table as list prints it.
+FULL='"analyst":{"model":"sonnet"},"coder":{"model":"sonnet"},"reviewer":{"model":"opus"}'
 DEF_A="analyst${T}claude${T}sonnet${T}-${T}0${T}1${T}-"
 DEF_C="coder${T}claude${T}sonnet${T}-${T}0${T}1${T}-"
 DEF_R="reviewer${T}claude${T}opus${T}-${T}0${T}1${T}-"
+ALL_MISSING='missing: analyst, coder, reviewer'
+err_is() { [ "$(cat "$ERR")" = "$1" ] || { echo "stderr:"; cat "$ERR"; return 1; }; }
+last_err() { [ "$(tail -n1 "$ERR")" = "$1" ] || { echo "stderr:"; cat "$ERR"; return 1; }; }
 is_output() { [ "$output" = "$1" ] || { printf 'got:\n%s\nstderr:\n%s\n' "$output" "$(cat "$ERR")"; return 1; }; }
 is_status() { [ "$status" -eq "$1" ] || { echo "status $status, wanted $1: $output $(cat "$ERR")"; return 1; }; }
 no_err() { [ ! -s "$ERR" ] || { cat "$ERR"; return 1; }; }
@@ -31,42 +36,118 @@ has_err() { grep -qF -- "$1" "$ERR" || { echo "no '$1' in stderr:"; cat "$ERR"; 
 unchanged() { cmp "$CFG" "$BATS_TEST_TMPDIR/before"; }
 keep() { cp "$CFG" "$BATS_TEST_TMPDIR/before"; }
 
-@test "code project without roles: the three defaults, exit 1" {
+@test "copilot without a table: exit 1, no rows, all three missing" {
   code
-  list
-  is_status 1; no_err
-  is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
+  list copilot
+  is_status 1; is_output ''; err_is "$ALL_MISSING"
+  list cursor
+  is_status 1; is_output ''; err_is "$ALL_MISSING"
 }
 
-@test "code project: empty roles is exit 0 with the defaults" {
-  code '"roles":{}'
+@test "claude without a table: exit 1, no rows, all three missing" {
+  local v
+  for v in '' '"roles":{}' '"roles":{"copilot":{}}'; do
+    code "$v"
+    list
+    is_status 1 || { echo "config: $v"; false; }
+    is_output ''; err_is "$ALL_MISSING"
+  done
+}
+
+@test "flat table is Claude Code's" {
+  local tool
+  code "\"roles\":{$FULL}"
   list
   is_status 0; no_err
   is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
+  # codex and antigravity read the same table in a code project
+  for tool in codex antigravity; do
+    list "$tool"
+    is_status 0; no_err
+    is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
+  done
+  for tool in copilot cursor; do
+    list "$tool"
+    is_status 1; is_output ''; err_is "$ALL_MISSING"
+  done
 }
 
-@test "only reviewer set to codex: the other two keep their defaults" {
+@test "claude wins over flat entries and warns once" {
+  local tool
+  code "\"roles\":{\"claude\":{$FULL},\"coder\":{\"model\":\"haiku\"},\"reviewer\":{\"model\":\"haiku\"}}"
+  for tool in claude codex antigravity; do
+    list "$tool"
+    is_status 0
+    is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
+    [ "$(wc -l < "$ERR" | tr -d ' ')" -eq 1 ]
+    has_err 'roles.claude wins'
+  done
+}
+
+# "remove them" only when nothing is lost by it: roles.claude has all three roles.
+@test "flat entries beside an incomplete roles.claude: only that roles.claude wins" {
+  local v flat='"coder":{"model":"haiku"}' line='memokit: roles.claude wins over the flat entries'
+  code "\"roles\":{\"claude\":{$FULL},$flat}"
+  list
+  has_err "$line: remove them"
+  for v in '{"coder":{"model":"sonnet"}}' '{}' '"x"' '5' \
+           '{"analyst":{"model":"sonnet"},"coder":{"model":"sonnet"},"reviewer":{}}' \
+           '{"analyst":{"model":"sonnet"},"coder":{"model":"sonnet"},"reviewer":{"model":"a b"}}'; do
+    code "\"roles\":{\"claude\":$v,$flat}"
+    list
+    grep -qx -- "$line" "$ERR" || { echo "claude=$v"; cat "$ERR"; false; }
+    if grep -qF 'remove them' "$ERR"; then echo "claude=$v"; cat "$ERR"; false; fi
+  done
+}
+
+@test "a table name is no unknown role, another key is" {
+  code "\"roles\":{$FULL,\"copilot\":{},\"cursor\":{}}"
+  list
+  is_status 0; no_err
+  code "\"roles\":{\"claude\":{$FULL},\"copilot\":{},\"planner\":{}}"
+  list
+  is_status 0; err_is 'memokit: role planner: unknown role'
+}
+
+@test "only reviewer set to codex: one row, two missing; stand-in by role" {
   code '"roles":{"reviewer":{"tool":"codex","model":"gpt-x","effort":"high","for":"second\\eye","web":true,"fallback":false}}'
   list
-  is_status 0; no_err
-  is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$(row reviewer codex gpt-x high 1 0 'second\eye')"
+  is_status 1; err_is 'missing: analyst, coder'
+  is_output "$(row reviewer codex gpt-x high 1 0 'second\eye')"
+  local v
+  for v in '' ',"fallback":true'; do
+    code "\"roles\":{\"analyst\":{\"tool\":\"codex\",\"model\":\"m\"$v},\"reviewer\":{\"tool\":\"antigravity\",\"model\":\"g\"$v},\"coder\":{\"model\":\"sonnet\"$v}}"
+    list
+    is_status 0; no_err
+    is_output "$(row analyst codex m - 0 sonnet -)"$'\n'"$DEF_C"$'\n'"$(row reviewer antigravity g - 0 opus -)"
+  done
 }
 
-@test "a role without model keeps the default, session is kept as written" {
-  code '"roles":{"analyst":{"effort":"low"},"coder":{"model":"session"}}'
+@test "one role missing: two rows, exit 1, one name on stderr" {
+  code '"roles":{"analyst":{"effort":"low"},"coder":{"model":"session"},"reviewer":{"model":"opus"}}'
   list
-  is_status 0; no_err
-  is_output "$(row analyst claude sonnet low 0 1 -)"$'\n'"$(row coder claude session - 0 1 -)"$'\n'"$DEF_R"
+  is_status 1; err_is 'missing: analyst'
+  is_output "$(row coder claude session - 0 1 -)"$'\n'"$DEF_R"
 }
 
-@test "coder with another tool: list gives sonnet and a reason, set exits 4" {
+@test "coder with another tool is bad; tool equal to the table's name is the session's own" {
   code '"roles":{"coder":{"tool":"codex","model":"gpt-x"}}'
   list
-  is_status 0; has_err 'coder'
-  is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
+  is_status 1; has_err 'role coder: the coder always runs on claude'; last_err "$ALL_MISSING"
+  is_output ''
   keep
   setr '{"coder":{"tool":"codex","model":"gpt-x"}}'
   is_status 4; has_err 'coder'; unchanged
+  code '"roles":{"copilot":{"coder":{"tool":"claude","model":"gpt-x"},"analyst":{"tool":"copilot","model":"a"},"reviewer":{"tool":"cursor","model":"b"}}}'
+  list copilot
+  is_status 1
+  has_err 'role coder: the coder always runs on copilot'
+  has_err 'role reviewer: tool must be claude, codex, antigravity or copilot'
+  is_output "$(row analyst copilot a - 0 1 -)"
+  code '"roles":{"claude":{"coder":{"tool":"claude","model":"sonnet"},"analyst":{"tool":"copilot","model":"a"}}}'
+  list
+  is_status 1; has_err 'role analyst: tool must be claude, codex or antigravity'
+  is_output "$DEF_C"
 }
 
 @test "code: analyst or reviewer on another tool needs a real model name" {
@@ -74,21 +155,122 @@ keep() { cp "$CFG" "$BATS_TEST_TMPDIR/before"; }
   for v in '{"tool":"codex"}' '{"tool":"antigravity","model":"session"}'; do
     code "\"roles\":{\"reviewer\":$v}"
     list
-    is_status 0; has_err 'reviewer'
-    is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
+    is_status 1; has_err 'reviewer'
+    is_output ''
     keep
     setr "{\"analyst\":$v}"
     is_status 4; has_err 'analyst'; unchanged
   done
 }
 
-@test "damaged roles: exit 0, defaults, a reason" {
+@test "fallback as a model name is listed; true, or none, outside claude is bad" {
+  local v ext='"tool":"claude","model":"opus"'
+  code "\"roles\":{\"reviewer\":{\"tool\":\"codex\",\"model\":\"gpt-x\",\"fallback\":\"haiku\"}}"
+  list
+  is_output "$(row reviewer codex gpt-x - 0 haiku -)"
+  code "\"roles\":{\"copilot\":{\"reviewer\":{$ext,\"fallback\":\"acme/gpt-x\"},\"analyst\":{$ext,\"fallback\":false},\"coder\":{\"model\":\"acme/m1\"}}}"
+  list copilot
+  is_status 0; no_err
+  is_output "$(row analyst claude opus - 0 0 -)"$'\n'"$(row coder copilot acme/m1 - 0 1 -)"$'\n'"$(row reviewer claude opus - 0 acme/gpt-x -)"
+  for v in '' ',"fallback":true'; do
+    code "\"roles\":{\"copilot\":{\"reviewer\":{$ext$v}}}"
+    list copilot
+    is_status 1; has_err 'role reviewer: another tool needs a stand-in'; is_output ''
+    keep
+    setr "{$FULL,\"reviewer\":{\"tool\":\"codex\",\"model\":\"m\"$v}}"
+    is_status 4; has_err 'role reviewer: another tool needs a stand-in'; unchanged
+    setr "{$FULL,\"reviewer\":{$ext$v}}" copilot
+    is_status 4; has_err 'stand-in'; unchanged
+  done
+}
+
+@test "a slash is allowed once, in model and fallback, only for copilot and cursor" {
   local v
-  for v in '"x"' '5' '[]' 'null' '{"coder":5}' '{"planner":{}}'; do
+  for v in '{"model":"a/b/c"}' '{"model":"/a"}' '{"model":"a/"}' '{"model":"a","effort":"a/b"}' '{"model":"a","fallback":"a/b/c"}'; do
+    code "\"roles\":{\"cursor\":{\"reviewer\":$v}}"
+    list cursor
+    is_status 1 || { echo "entry: $v"; false; }
+    has_err 'role reviewer'; is_output ''
+  done
+  code '"roles":{"reviewer":{"model":"a/b"}}'
+  list
+  is_status 1; has_err 'role reviewer: model is not a model name'; is_output ''
+  code '"roles":{"reviewer":{"tool":"codex","model":"m","fallback":"a/b"}}'
+  list
+  is_status 1; has_err 'role reviewer: fallback'; is_output ''
+}
+
+@test "damaged roles: exit 1, no rows, a reason and the missing line" {
+  local v
+  for v in '"x"' '5' '[]' 'null' '{"coder":5}' '{"planner":{}}' '{"claude":[]}'; do
     code "\"roles\":$v"
     list
-    is_status 0; has_err 'memokit: '
-    is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
+    is_status 1 || { echo "roles: $v"; false; }
+    has_err 'memokit: '; last_err "$ALL_MISSING"
+    is_output ''
+  done
+}
+
+@test "set needs all three roles with a model in a code project" {
+  local v
+  code
+  keep
+  for v in '{}' '{"analyst":{"model":"a"},"coder":{"model":"b"}}' \
+    '{"analyst":{"model":"a"},"coder":{"model":"b"},"reviewer":{"effort":"high"}}'; do
+    setr "$v"
+    is_status 4 || { echo "table: $v"; false; }
+    has_err 'missing: '; has_err 'reviewer'; unchanged
+  done
+  setr "{$FULL,\"copilot\":{}}"
+  is_status 4; has_err 'role copilot: unknown role'; unchanged
+  setr '{"analyst":{"model":"session"},"coder":{"model":"session"},"reviewer":{"model":"session"}}' copilot
+  is_status 0; no_err
+}
+
+@test "set copilot keeps flat entries and other tables byte for byte" {
+  code "\"mystery\":{\"z\":1,\"a\":2},\"roles\":{\"reviewer\":{\"model\":\"opus\",\"for\":\"x\"},\"cursor\":{\"b\":1,\"a\":2},\"coder\":{\"model\":\"sonnet\"}},\"guardedDirs\":[\"src\"]"
+  keep
+  setr "{$FULL}" copilot
+  is_status 0; no_err
+  [ "$(jq -c 'del(.roles.copilot)' "$CFG")" = "$(jq -c . "$BATS_TEST_TMPDIR/before")" ]
+  [ "$(jq -c '.roles.copilot' "$CFG")" = "{$FULL}" ]
+  keep
+  setr "{$FULL}" cursor
+  is_status 0
+  [ "$(jq -c 'del(.roles.cursor)' "$CFG")" = "$(jq -c 'del(.roles.cursor)' "$BATS_TEST_TMPDIR/before")" ]
+  [ "$(jq -c '.roles | keys_unsorted' "$CFG")" = '["reviewer","cursor","coder","copilot"]' ]
+}
+
+@test "set claude writes roles.claude and removes the flat entries" {
+  local tool
+  for tool in claude codex antigravity; do
+    code '"roles":{"reviewer":{"model":"haiku"},"copilot":{"b":1,"a":2},"analyst":{},"planner":{},"coder":{}},"guardedDirs":["src"]'
+    keep
+    setr "{$FULL}" "$tool"
+    is_status 0; no_err
+    [ "$(jq -c '.roles' "$CFG")" = "{\"copilot\":{\"b\":1,\"a\":2},\"planner\":{},\"claude\":{$FULL}}" ]
+    [ "$(jq -c 'del(.roles)' "$CFG")" = "$(jq -c 'del(.roles)' "$BATS_TEST_TMPDIR/before")" ]
+  done
+}
+
+@test "set replaces a roles value that is no object in a code project" {
+  local tool
+  for tool in claude copilot; do
+    code '"roles":"x"'
+    setr "{$FULL}" "$tool"
+    is_status 0
+    [ "$(jq -c .roles "$CFG")" = "{\"$tool\":{$FULL}}" ]
+  done
+}
+
+@test "content project: copilot and cursor exit 3" {
+  local tool
+  content '"roles":{"claude":{}}'
+  keep
+  for tool in copilot cursor; do
+    list "$tool"; is_status 3; is_output ''
+    setr '{}' "$tool"; is_status 3; unchanged
+    notice "$tool"; is_status 3; is_output ''
   done
 }
 
@@ -189,15 +371,6 @@ keep() { cp "$CFG" "$BATS_TEST_TMPDIR/before"; }
   [ "$(ls "$PROJ/.memokit")" = config.json ]
 }
 
-@test "set in a code project writes .roles and {} counts as chosen" {
-  code '"guardedDirs":["src"]'
-  setr '{}'
-  is_status 0
-  [ "$(jq -c '.roles, .guardedDirs' "$CFG" | tr '\n' ' ')" = '{} ["src"] ' ]
-  list
-  is_status 0
-}
-
 @test "set replaces a damaged roles value" {
   content '"roles":"x"'
   setr '{"w":{}}' codex
@@ -287,6 +460,19 @@ EXT_REVIEWER='"reviewer":{"tool":"codex","model":"gpt-x"}'
   notice
   is_status 0; no_err
   is_output 'memokit: bu oturumda proje içeriği başka bir şirkete gidebilir: reviewer → OpenAI (codex).'
+}
+
+@test "notice: a partial code table with an external reviewer still speaks" {
+  code "\"roles\":{\"claude\":{$EXT_REVIEWER}}"
+  notice
+  is_status 0
+  is_output 'memokit: in this session project content can go to another company: reviewer to OpenAI (codex).'
+  code '"roles":{"copilot":{"reviewer":{"tool":"claude","model":"opus","fallback":false},"coder":{"model":"m"}}}'
+  notice copilot
+  is_status 0
+  is_output 'memokit: in this session project content can go to another company: reviewer to Anthropic (claude).'
+  notice
+  is_status 1; is_output ''
 }
 
 @test "notice: two external roles in table order" {
@@ -510,9 +696,9 @@ agents_text() {
 @test "many bad entries: ten reasons and one line with the number of the rest" {
   code "\"roles\":$(jq -nc '[range(25) | {key: "x\(.)", value: {}}] | from_entries')"
   list
-  is_status 0
-  [ "$(wc -l < "$ERR" | tr -d ' ')" -eq 11 ]
-  has_err 'role x9:'; has_err 'and 15 more bad entries'
+  is_status 1
+  [ "$(wc -l < "$ERR" | tr -d ' ')" -eq 12 ]
+  has_err 'role x9:'; has_err 'and 15 more bad entries'; last_err "$ALL_MISSING"
   content "\"roles\":{\"claude\":$(jq -nc '[range(25) | {key: "x\(.)", value: {}}] | from_entries')}"
   list
   is_status 0

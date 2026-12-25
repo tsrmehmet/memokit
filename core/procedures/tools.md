@@ -20,5 +20,16 @@ The other procedures name actions. Find your tool's column here.
 
 ## Code projects
 
-Claude Code: its own init, `/memokit:init`, sets a code project up. In the other tools:
+Claude Code, Copilot and Grok Build: their own init, the `memokit:init` skill, sets a code project up. In Codex and Antigravity:
 say that code projects are set up in Claude Code, unless the user says that it is a content project.
+
+Copilot and Grok Build have no column above. In a code project there:
+
+- ask the user: in plain text, then wait
+- notify the phone: there is none; write the line `PushNotification unavailable`
+- list running jobs: the commands and agents this session started that are still running
+- run a script, run an external model: the shell tool
+- dispatch a subagent: name the role's model in the call; for `session`, as a role or a stand-in, leave the model out
+- model ids for the role step: you may see no list of models; ask the user for the ids the model picker shows. An
+  account that offers only Auto refuses every named model: `session` for all three roles, and say why in one line
+- `<tool>` in a command: `copilot` or `cursor`
