@@ -4,8 +4,9 @@
 #   memokit-roles.sh set --dir DIR --tool TOOL FILE
 #   memokit-roles.sh block --dir DIR
 #   memokit-roles.sh notice --dir DIR --tool TOOL
-# TOOL: claude|codex|antigravity|copilot|cursor; copilot and cursor have a table
-# of their own and only in a code project.
+# TOOL: claude|codex|antigravity|copilot|cursor. Each tool has its own table;
+# in a code project claude's may also be the flat entries under roles, and
+# copilot and cursor exist only there.
 # list prints one line per role, tab-separated: role tool model effort web
 # fallback for ("-": empty; web: 0 or 1; fallback: 0, 1 or, for a code role of
 # another tool, the stand-in's model). A code project prints only the complete
@@ -154,10 +155,10 @@ cmd_set() {
     [ -z "$missing" ] || printf 'missing: %s\n' "$missing" >&2
     exit 4
   fi
-  # a code project: Claude Code's table (codex and antigravity read it too)
-  # replaces the flat entries; every other table stays as it is
+  # a code project: Claude Code's table replaces the flat entries; every other
+  # table stays as it is
   new="$(jq --arg kind "$kind" --arg tool "$tool" --slurpfile table "$file" '
-    if $kind == "code" and ($tool | IN("copilot", "cursor") | not) then
+    if $kind == "code" and $tool == "claude" then
       .roles = (((.roles | objects) // {}) | del(.analyst, .coder, .reviewer) | .claude = $table[0])
     else .roles = ((.roles | objects) // {}) | .roles[$tool] = $table[0]
     end' < "$cfg" 2>/dev/null)" || die 4 "$cfg cannot be rewritten"

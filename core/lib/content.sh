@@ -56,13 +56,20 @@ mkc_root() {
 
 # mkc_code_project DIR -- DIR belongs to a code project. $HOME and above are not
 # searched, as for the root of a content project.
-mkc_code_project() {
+mkc_code_project() { mkc_code_root "$1" >/dev/null; }
+
+# mkc_code_root DIR -- prints the code project's root (the nearest folder with
+# .claude/memokit.json, also as a link), or returns 1.
+mkc_code_root() {
   local d home=""
   d="$(CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)" || return 1
   if [ -n "${HOME:-}" ]; then home="$(CDPATH='' cd -P -- "$HOME" 2>/dev/null && pwd -P)"; fi
   while [ -n "$d" ] && [ "$d" != "/" ]; do
     case "$home/" in "$d"/*) return 1 ;; esac
-    if [ -e "$d/.claude/memokit.json" ]; then return 0; fi
+    if [ -e "$d/.claude/memokit.json" ] || [ -L "$d/.claude/memokit.json" ]; then
+      printf '%s\n' "$d"
+      return 0
+    fi
     d="${d%/*}"
   done
   return 1

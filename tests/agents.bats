@@ -149,7 +149,7 @@ GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
   grep '^1\. ' "$MK_REPO/agents/reviewer.md" | grep -qF 'exec into an already running dev container' || { echo reviewer; false; }
   grep -qF 'exec into an already running dev container' "$MK_REPO/skills/init/templates/gates.md" || { echo template; false; }
   run grep -F 'no Docker' "$MK_REPO/skills/init/templates/gates.md"; [ "$status" -ne 0 ]
-  grep -F 'execs into a container' "$MK_REPO/skills/parallel/SKILL.md" | grep -qF 'sequentially' || { echo parallel; false; }
+  grep -F 'execs into a container' "$MK_REPO/core/procedures/code/parallel.md" | grep -qF 'sequentially' || { echo parallel; false; }
 }
 @test "fix1 I5/M3: analyst read-only covers MCP tools; status without locks" {
   f="$MK_REPO/agents/analyst.md"
@@ -184,7 +184,7 @@ GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
   r3="$(grep '^3\. ' "$MK_REPO/agents/coder.md")"
   printf '%s' "$r3" | grep -qF 'probe file' || { echo coder; false; }
   grep '^1\. ' "$MK_REPO/agents/reviewer.md" | grep -qF 'sees the files under test' || { echo reviewer; false; }
-  run grep -F 'integration/Docker/E2E/coverage' "$MK_REPO/skills/resume/SKILL.md"; [ "$status" -ne 0 ]
+  run grep -F 'integration/Docker/E2E/coverage' "$MK_REPO/core/procedures/code/resume.md"; [ "$status" -eq 1 ]
 }
 @test "0.8.1 karpathy: coder surgical changes, ambiguity, simpler path, Assumptions line" {
   r2="$(grep '^2\. ' "$MK_REPO/agents/coder.md")"
@@ -247,4 +247,52 @@ GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
   f="$MK_REPO/agents/reviewer.md"
   run grep -F 'You run on' "$f"; [ "$status" -eq 1 ]
   grep -F 'ESCALATE: fable' "$f" | grep -qF 'instead of `APPROVE`'
+}
+
+# Codex and Antigravity load nothing outside core/: the same agent texts there.
+body() { awk 'NR == 1 && $0 == "---" { head = 1; next } head && $0 == "---" { head = 0; next } !head' "$1"; }
+@test "core/agents: the body of each agent is byte-equal to agents/" {
+  for a in coder reviewer analyst; do
+    body "$MK_REPO/agents/$a.md" > "$BATS_TEST_TMPDIR/a"
+    body "$MK_REPO/core/agents/$a.md" > "$BATS_TEST_TMPDIR/b"
+    [ -s "$BATS_TEST_TMPDIR/b" ] || { echo "$a: empty"; false; }
+    cmp "$BATS_TEST_TMPDIR/a" "$BATS_TEST_TMPDIR/b" || { echo "$a: bodies differ"; false; }
+  done
+}
+@test "core/agents: the Antigravity frontmatter names the agent, its description and its tools" {
+  for pair in 'coder:read_file, edit_file, write_file, run_command, manage_task, send_message' \
+              'reviewer:read_file, run_command, manage_task, send_message' 'analyst:read_file, send_message'; do
+    a="${pair%%:*}"; f="$MK_REPO/core/agents/$a.md"
+    h="$(sed -n '/^---$/,/^---$/p' "$f")"
+    printf '%s\n' "$h" | grep -qx "name: memokit-$a"
+    [ "$(printf '%s\n' "$h" | grep '^description: ')" = "$(fm "$a" | grep '^description: ')" ] || { echo "$a: description"; false; }
+    printf '%s\n' "$h" | grep -qxF "tools: [${pair#*:}]" || { echo "$a: tools"; false; }
+    [ "$(printf '%s\n' "$h" | wc -l | tr -d ' ')" -eq 5 ]
+  done
+}
+
+OVERRIDE="$MK_REPO/core/procedures/code/agent-override.md"
+@test "agent override: section numbers mean the short model, no hook, temp folders from mktemp" {
+  for w in 'WORKING-MODEL-CODE.md' 'same section numbers' 'No hook enforces anything here' '`mktemp -d`' 'name it in your report'; do
+    grep -qF -- "$w" "$OVERRIDE" || { echo "missing: $w"; false; }
+  done
+}
+@test "agent override goes into every brief in Codex and Antigravity" {
+  l="$(grep -F 'agent-override.md' "$MK_REPO/core/procedures/code/parallel.md")"
+  for w in 'Codex and Antigravity' 'coder, reviewer, analyst' 'WORKING-MODEL-CODE.md'; do
+    printf '%s' "$l" | grep -qF -- "$w" || { echo "parallel: $w"; false; }
+  done
+  for f in resume triage; do
+    grep -F 'agent-override.md' "$MK_REPO/core/procedures/code/$f.md" | grep -qF 'Codex and Antigravity' || { echo "$f"; false; }
+  done
+}
+@test "resume: the health script is reported as the opening holds it, or as not run" {
+  l="$(grep -F '**Health.**' "$MK_REPO/core/procedures/code/resume.md")"
+  printf '%s' "$l" | grep -qF 'what the opening holds'
+  printf '%s' "$l" | grep -qF 'say that it was not run'
+  lacks "$l" 'the hook already ran it'
+}
+@test "handoff: where the phone row says skip, nothing is written" {
+  s11="$(sed -n '/^11\. /,/^## /p' "$MK_REPO/core/procedures/code/handoff.md")"
+  printf '%s' "$s11" | grep -qF 'Where the row says `skip`, write nothing for this step.'
 }

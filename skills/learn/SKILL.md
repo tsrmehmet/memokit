@@ -13,13 +13,13 @@ Goal: what went wrong more than once in this session (the user corrected you, a 
 
 0. **memokit gate.** If `.claude/memokit.json` does not exist in the project root, stop: say memokit is not configured here. Do nothing else from this skill.
 
-1. **Main session only, this session only.** A subagent never runs this skill: its shell carries `CLAUDE_CODE_CHILD_SESSION=1` (and its parent's session id), and the script refuses with exit 3. Other sessions' transcripts are out of scope.
+1. **Main session only, this session only.** Only the main session passes `--main-session`; a subagent never runs this skill and never passes the flag: its shell carries its parent's session id, so it would mine that session. `CLAUDE_CODE_CHILD_SESSION=1` is set in a subagent's shell and in the main session's script shell alike, so the script cannot tell them apart and refuses with exit 3 without the flag. Other sessions' transcripts are out of scope.
 
 2. **Mine.**
    ```bash
-   bash "${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/memokit-learn.sh" mine; echo "learn-exit=$?"
+   bash "${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/memokit-learn.sh" mine --main-session; echo "learn-exit=$?"
    ```
-   Without an argument it reads this session's transcript, `~/.claude/projects/<slug>/$CLAUDE_CODE_SESSION_ID.jsonl` (the Bash tool environment carries `CLAUDE_CODE_SESSION_ID`; the script looks the id up in every project folder), and falls back to the newest `.jsonl` in the project's own folder (`<slug>` = the project path with every character outside `A-Za-z0-9` turned into `-`). If that picks the wrong file, pass the path after `mine` in the same command. A non-zero exit: show its message and stop.
+   Without an argument it reads this session's transcript, `~/.claude/projects/<slug>/$CLAUDE_CODE_SESSION_ID.jsonl` (the Bash tool environment carries `CLAUDE_CODE_SESSION_ID`; the script looks the id up in every project folder), and falls back to the newest `.jsonl` in the project's own folder (`<slug>` = the project path with every character outside `A-Za-z0-9` turned into `-`). If that picks the wrong file, pass the path after `--main-session` in the same command. A non-zero exit: show its message and stop.
 
    It prints one JSON object with four lists:
    - `denies` — PreToolUse hook denies: `label` (e.g. `[TAG-CAREFUL] rm-recursive`), `count`, `first` command or path;

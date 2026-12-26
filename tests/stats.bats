@@ -155,12 +155,12 @@ lib_call() { # $1 function, rest args: sources the library under the OS bash
   [ "$took" -le 20 ] || { echo "took ${took}s"; false; }
 }
 @test "handoff step 10 prints the stats line; STATE gets none of it; a failure does not fail the handoff" {
-  f="$MK_REPO/skills/handoff/SKILL.md"
-  grep -qF '"${CLAUDE_PLUGIN_ROOT}/skills/handoff/scripts/memokit-stats.sh"' "$f"
+  f="$MK_REPO/core/procedures/code/handoff.md"
+  grep -qF '"${CLAUDE_PLUGIN_ROOT}/skills/handoff/scripts/memokit-stats.sh"' "$MK_REPO/skills/handoff/SKILL.md"
   grep -qF 'CLAUDE_CODE_SESSION_ID' "$f"
   grep -qF 'newest `.jsonl`' "$f"
   grep -qF 'STATE.md gets none of it' "$f"
   grep -qF 'A stats failure does not fail the handoff' "$f"
-  v="$(line_of "$f" '10. **VERIFY BY MEASURING**')"; s="$(line_of "$f" 'memokit-stats.sh"')"; n="$(line_of "$f" '11. **Notify')"
+  v="$(line_of "$f" '10. **VERIFY BY MEASURING**')"; s="$(line_of "$f" 'the stats command of the entry')"; n="$(line_of "$f" '11. **Notify')"
   [ -n "$v" ] && [ -n "$s" ] && [ -n "$n" ] && [ "$v" -lt "$s" ] && [ "$s" -lt "$n" ]
 }

@@ -52,15 +52,31 @@ load helpers
 }
 @test "changelog: the entry matches plugin.json version, core manifests agree and are not ahead" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.16.1" ]
-  # core/ did not change since 0.16.0
+  [ "$v" = "0.17.0" ]
+  # core/ changed in 0.17.0
   c="$(jq -r .version "$MK_REPO/core/.codex-plugin/plugin.json")"
+  [ "$c" = "0.17.0" ]
   [ "$(jq -r .version "$MK_REPO/core/.antigravity-plugin/plugin.json")" = "$c" ]
   [ "$(printf '%s\n%s\n' "$c" "$v" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$c" ]
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
   sec="$(awk '/^## 0\.16\.0/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
   for w in '### Changed' '### Copilot' '### Codex' '### Limits' 'asked for their roles once' 'stand-in' \
     'approval of the hooks' 'adapter'; do
+    printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
+  done
+}
+@test "changelog: the 0.17.0 entry says what a user of code projects must know" {
+  sec="$(awk '/^## 0\.17\.0/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  for w in '### Code projects in Codex and Antigravity' '### Roles' '### All tools' '### Codex' '### Limits' \
+    'set up in Claude Code' 'no guard' 'unknown roles' 'effort' '.memokit/runs/' '.gitignore' 'last updated' \
+    'permission profile' 'asks first' '/memokit:learn' 'approval of the hooks' 'close Codex' 'submodule' 'Not tried' \
+    'triage red tests' 'devam et' 'short working model' '175,000' 'code graph refresh' 'phone notification' \
+    'effort per role' 'Gemini Hydrogen (Medium)' 'Haiku or Luna' 'stronger reviewer from the picker' 'Briefs and reports' \
+    'older version left open' 'gets one more line' 'learn` works again' 'permission profile to' 'may give itself' \
+    'at most 3 subagents' '### Antigravity' 'no update command' 'With submodules' 'Not tried: a whole run' \
+    'copies of the skills' 'Not tried in Codex' 'Not tried in Antigravity' 'Not tried: models of several' \
+    'Tried headless' 'does not read a permission profile written during it' 'a new session is needed' 'memokit-analyst' \
+    'that Claude Code had started' 'from its start to its close' 'the installed plugin at all'; do
     printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
   done
 }
@@ -291,4 +307,69 @@ load helpers
     }
   ' tests/*.bats
   [ -z "$output" ] || { echo "bare assert mid-test (append || false):"; echo "$output"; false; }
+}
+
+# en_part / tr_part -- README without / from the Turkish part on.
+en_part() { awk '/^## Türkçe/{exit} {print}' "$MK_REPO/README.md"; }
+tr_part() { awk '/^## Türkçe/{p=1} p' "$MK_REPO/README.md"; }
+# readme_sec HEADING -- the text of one English section.
+readme_sec() { awk -v h="## $1" '$0==h{p=1;next} /^## /{p=0} p' "$MK_REPO/README.md"; }
+# holds TEXT WORD... -- every word stands in TEXT.
+holds() {
+  local text="$1" w
+  shift
+  for w in "$@"; do
+    printf '%s' "$text" | grep -qF -- "$w" || { echo "missing: $w"; return 1; }
+  done
+}
+
+@test "README 0.17.0: one table says what runs in which tool, in both languages" {
+  local t row lang
+  for lang in en tr; do
+    t="$(${lang}_part)"
+    holds "$t" '| Claude Code | Codex | Antigravity | Copilot CLI, VS Code | Grok Build |'
+  done
+  t="$(en_part)"
+  for row in 'Content projects' 'Code projects' 'Guards' 'Side-by-side work' 'Roles' 'Effort' 'Commits' 'Phone notification' 'Context warning' 'Code graph'; do
+    holds "$t" "| $row |"
+  done
+  t="$(tr_part)"
+  for row in 'İçerik projeleri' 'Kod projeleri' 'Korumalar' 'Yan yana çalışma' 'Roller' 'Effort' 'Commit' 'Telefon bildirimi' 'Bağlam uyarısı' 'Kod grafiği'; do
+    holds "$t" "| $row |"
+  done
+  # no guards in the two tools: both cells say no
+  [ "$(en_part | grep -E '^\| Guards \|' | awk -F'|' '{ print $4 "|" $5 }')" = ' no | no ' ]
+  [ "$(tr_part | grep -E '^\| Korumalar \|' | awk -F'|' '{ print $4 "|" $5 }')" = ' yok | yok ' ]
+}
+
+@test "README 0.17.0: code projects in Codex and Antigravity, moving, and what is not protected" {
+  local s
+  s="$(readme_sec 'Code projects in Codex and Antigravity')"
+  holds "$s" 'set up in Claude Code' '"devam et"' '`$memokit:resume`' 'at most 3 subagents' '`.codex/config.toml`' \
+    '`.git/hooks`' 'approvals_reviewer = "user"' 'above the first `[table]` line' 'recommends no switch'
+  s="$(readme_sec 'Moving between tools')"
+  holds "$s" '`docs/STATE.md`' 'ledger' '`.memokit/runs/`' 'one role table per tool' 'caught by git only'
+  s="$(readme_sec 'What nothing protects in Codex and Antigravity')"
+  holds "$s" 'no guard' 'commit' 'push' 'delete' '`auto_review`' '`BypassSandbox`'
+  s="$(readme_sec 'Not tried')"
+  holds "$s" 'several vendors' 'Grok Build' '`sandbox_mode`' 'headless' 'with the installed plugin' 'copies of memokit'\''s skills' \
+    '`memokit-analyst`' 'interactive screen' \
+    'that Claude Code had started' 'from its start to its close' 'the installed plugin at all'
+  holds "$(readme_sec 'Code projects in Codex and Antigravity')" 'does not read a profile written during it (measured)' 'from the next session'
+  s="$(tr_part)"
+  holds "$s" 'Claude Code'\''da kurulur' '`$memokit:resume`' 'en çok 3 alt ajan' '`.codex/config.toml`' \
+    'approvals_reviewer = "user"' 'ilk `[table]` satırının üstünde' '`.memokit/runs/`' 'yalnız git yakalar' \
+    'hiçbir koruma' 'Denenmeyenler' '`sandbox_mode`' \
+    'ekransız (headless)' 'Claude Code'\''un başlattığı' 'başlangıcından kapanışına kadar' 'kurulu eklenti hiç' 'becerilerinin kopyalarıyla' 'profili okumaz (ölçüldü)' 'sonraki oturumdan itibaren'
+}
+
+@test "README 0.17.0: no sentence that this version makes wrong" {
+  local w
+  for w in 'Code projects are not supported in Codex' 'henüz desteklenmez' 'there is no proposal' 'öneri yoktur' 'writable_roots'; do
+    run grep -n -F -- "$w" "$MK_REPO/README.md"
+    [ "$status" -eq 1 ] || { echo "README still says: $w"; false; }
+  done
+  holds "$(readme_sec 'Code graph (graphify, optional)'; en_part | grep -F '**At every handoff**')" 'not in Codex and Antigravity'
+  holds "$(tr_part)" 'Codex ve Antigravity'\''den yapılan handoff grafiği tazelemez'
+  holds "$(readme_sec 'Roles and external models')" '`codex`' '`antigravity`' 'families'
 }

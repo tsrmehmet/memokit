@@ -210,9 +210,11 @@
     "roles": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Model of each role, one table per tool: claude (Claude Code), copilot (Copilot CLI, VS Code), cursor (Grok Build). No built-in models: a missing role or model is asked. analyst, coder and reviewer directly here are Claude Code's table too, read when there is no claude table. A bad entry never invalidates the config: session start warns and that role is asked again.",
+      "description": "Model of each role, one table per tool: claude (Claude Code), codex (Codex), antigravity (Antigravity), copilot (Copilot CLI, VS Code), cursor (Grok Build). No built-in models: a missing role or model is asked. analyst, coder and reviewer directly here are Claude Code's table too, read when there is no claude table. A bad entry never invalidates the config: session start warns and that role is asked again.",
       "properties": {
         "claude": { "$ref": "#/definitions/claudeTable" },
+        "codex": { "$ref": "#/definitions/codexTable" },
+        "antigravity": { "$ref": "#/definitions/antigravityTable" },
         "copilot": { "$ref": "#/definitions/copilotTable" },
         "cursor": { "$ref": "#/definitions/cursorTable" },
         "analyst": { "$ref": "#/definitions/role" },
@@ -290,6 +292,46 @@
     "ideFallback": {
       "anyOf": [{ "type": "boolean" }, { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$" }],
       "description": "A model name: the stand-in for a role of another tool. false: no stand-in."
+    },
+    "antigravityModel": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^([A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9.]+( [A-Za-z0-9.]+)*( \\([A-Za-z0-9.]+\\))?)$"
+    },
+    "antigravityRole": {
+      "type": "object",
+      "properties": {
+        "tool": { "enum": ["claude", "codex", "antigravity"], "description": "Left out, or antigravity: the session's tool. Another tool needs its own model name and a stand-in." },
+        "model": { "$ref": "#/definitions/antigravityModel", "description": "session: the session's model. A role of the session's tool may give a display name such as 'Name (Level)', which includes the level; a role of another tool gives its command-line model id." },
+        "effort": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "Not with a display name: its level is part of the name." },
+        "for": { "type": "string", "maxLength": 80, "description": "What the role is for; one line." },
+        "web": { "type": "boolean", "default": false },
+        "fallback": { "anyOf": [{ "type": "boolean" }, { "$ref": "#/definitions/antigravityModel" }], "description": "A model name of this tool: the stand-in for a role of another tool. false: no stand-in." }
+      }
+    },
+    "codexTable": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "analyst": { "$ref": "#/definitions/role" },
+        "coder": {
+          "allOf": [{ "$ref": "#/definitions/role" }, { "properties": { "tool": { "const": "codex" } } }],
+          "description": "Always runs in the session's tool."
+        },
+        "reviewer": { "$ref": "#/definitions/role" }
+      }
+    },
+    "antigravityTable": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "analyst": { "$ref": "#/definitions/antigravityRole" },
+        "coder": {
+          "allOf": [{ "$ref": "#/definitions/antigravityRole" }, { "properties": { "tool": { "const": "antigravity" } } }],
+          "description": "Always runs in the session's tool."
+        },
+        "reviewer": { "$ref": "#/definitions/antigravityRole" }
+      }
     },
     "claudeTable": {
       "type": "object",

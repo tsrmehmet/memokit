@@ -8,15 +8,22 @@ load helpers
   grep -q '^name: parallel$' "$MK_REPO/skills/parallel/SKILL.md"
   grep -q '^name: learn$' "$MK_REPO/skills/learn/SKILL.md"
 }
+HAN_ENTRY="$MK_REPO/skills/handoff/SKILL.md"
+RES_ENTRY="$MK_REPO/skills/resume/SKILL.md"
+TRI_ENTRY="$MK_REPO/skills/triage/SKILL.md"
+HAN="$MK_REPO/core/procedures/code/handoff.md"
+RESP="$MK_REPO/core/procedures/code/resume.md"
+TRI="$MK_REPO/core/procedures/code/triage.md"
 @test "handoff verifies by measuring and uses the exact closing phrase" {
-  f="$MK_REPO/skills/handoff/SKILL.md"
+  f="$HAN"
   grep -q "Handoff güncel, sonraki oturumda 'devam et' demen yeterli." "$f"
   grep -q 'WORKING-MODEL.md §3' "$f"
   grep -q '.claude/memokit/handoff.md' "$f"
 }
 @test "resume applies overlay and delegates to memokit agents" {
-  f="$MK_REPO/skills/resume/SKILL.md"
-  grep -q '.claude/memokit/resume.md' "$f"; grep -q 'memokit:coder' "$f"; grep -q 'memokit:reviewer' "$f"
+  f="$RESP"
+  grep -q '.claude/memokit/resume.md' "$f"; grep -qF 'Delegate to the coder, review with the reviewer (**dispatch a subagent**)' "$f"
+  for a in coder reviewer; do grep -F '| dispatch a subagent |' "$MK_REPO/core/procedures/tools.md" | awk -F'|' '{ print $3 }' | grep -qF "\`memokit:$a\`" || { echo "$a"; false; }; done
 }
 @test "closing phrase matches the context-budget message" {
   grep -q "Handoff güncel, sonraki oturumda 'devam et' demen yeterli." "$HOOKS/messages/tr.sh"
@@ -40,29 +47,29 @@ GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
   run grep -F "$GATE_DESC" "$f"; [ "$status" -ne 0 ]
 }
 @test "triage: evidence-based classes, 3-strike stop, red before green, overlay" {
-  f="$MK_REPO/skills/triage/SKILL.md"
+  f="$TRI"
   for s in 'REGRESSION' 'FLAKY' 'ENV/DATA' 'UNKNOWN' 'No classification without evidence' \
            'superpowers:systematic-debugging' '.claude/memokit/triage.md' 'docs/triage/' \
-           'three hypotheses' 'red for the right reason' 'WORKING-MODEL.md §2' 'memokit:coder'; do
+           'three hypotheses' 'red for the right reason' 'WORKING-MODEL.md §2' 'Fix slice for the coder'; do
     grep -qF "$s" "$f" || { echo "missing: $s"; false; }
   done
 }
 @test "triage: guidance mode answers a sourceless question from existing evidence only" {
-  f="$MK_REPO/skills/triage/SKILL.md"
+  f="$TRI"
   for s in 'Guidance mode' 'question instead of a source' 'evidence already in the conversation or repo' \
            'runs no tests' 'writes no file' 'Modes A and B need an explicit source'; do
     grep -qF "$s" "$f" || { echo "missing: $s"; false; }
   done
-  grep -qiE '^description:.*guidance' "$f"
+  grep -qiE '^description:.*guidance' "$TRI_ENTRY"
 }
 @test "triage: a source wins even with a question; nothing at all asks; read-only look-ups count as present" {
-  f="$MK_REPO/skills/triage/SKILL.md"
+  f="$TRI"
   for s in 'A source present (even with a question)' 'Nothing at all' 'ask what to triage' \
            'read-only look-ups' 'no tests, builds or writes'; do
     grep -qF "$s" "$f" || { echo "missing: $s"; false; }
   done
 }
-handoff_add_line() { grep -E '^[[:space:]]*git add docs/' "$MK_REPO/skills/handoff/SKILL.md" | head -n1 | sed 's/^[[:space:]]*//'; }
+handoff_add_line() { grep -E '^[[:space:]]*git add docs/' "$MK_REPO/core/procedures/code/handoff.md" | head -n1 | sed 's/^[[:space:]]*//'; }
 @test "handoff step 8 stages docs/ when .council/ is absent" {
   mk_project none
   line="$(handoff_add_line)"; [ -n "$line" ]
@@ -93,16 +100,18 @@ handoff_add_line() { grep -E '^[[:space:]]*git add docs/' "$MK_REPO/skills/hando
 }
 line_of() { grep -nF -- "$2" "$1" | head -n1 | cut -d: -f1; }
 @test "handoff refreshes the code graph after the commit and a graph failure does not fail the handoff" {
-  f="$MK_REPO/skills/handoff/SKILL.md"
-  c="$(line_of "$f" 'git commit -m')"; g="$(line_of "$f" 'memokit-graph.sh" refresh')"
-  [ -n "$c" ] && [ -n "$g" ] && [ "$c" -lt "$g" ]
+  f="$HAN"
+  c="$(line_of "$f" 'git commit -m')"; g="$(line_of "$f" 'the graph command of the entry')"
+  [ -n "$c" ] && [ -n "$g" ] && [ "$c" -lt "$g" ] || { echo "commit '$c', graph '$g'"; false; }
   grep -qF 'does not fail the handoff' "$f"
-  grep -qF 'CLAUDE_PLUGIN_ROOT}/skills/handoff/scripts/memokit-graph.sh' "$f"
+  grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/skills/handoff/scripts/memokit-graph.sh" refresh; echo "graph-exit=$?"' "$HAN_ENTRY"
+  grep -qxF '### The graph command' "$HAN_ENTRY"
 }
 @test "handoff ends with a push notification, after the verification" {
-  f="$MK_REPO/skills/handoff/SKILL.md"
-  v="$(line_of "$f" "Handoff güncel, sonraki oturumda 'devam et' demen yeterli.")"; p="$(line_of "$f" 'select:PushNotification')"
-  [ -n "$v" ] && [ -n "$p" ] && [ "$v" -lt "$p" ]
+  f="$HAN"
+  v="$(line_of "$f" "Handoff güncel, sonraki oturumda 'devam et' demen yeterli.")"; p="$(line_of "$f" '**notify the phone**')"
+  [ -n "$v" ] && [ -n "$p" ] && [ "$v" -lt "$p" ] || { echo "sentence '$v', push '$p'"; false; }
+  [[ "$(grep -F '| load a deferred tool |' "$MK_REPO/core/procedures/tools.md" | awk -F'|' '{ print $3 }')" == *'select:ListAgents,PushNotification'* ]] || false
   grep -qF 'status: "proactive"' "$f"
   grep -qF 'Handoff TAMAMLANAMADI' "$f"
   grep -qF 'Handoff NOT complete' "$f"
@@ -270,10 +279,14 @@ sweep_run() {
 }
 
 # --- /memokit:parallel -------------------------------------------------------
-PAR="$MK_REPO/skills/parallel/SKILL.md"
+PAR_ENTRY="$MK_REPO/skills/parallel/SKILL.md"
+PAR="$MK_REPO/core/procedures/code/parallel.md"
+TOOLS="$MK_REPO/core/procedures/tools.md"
+# tool_cell ROW N -- cell N of the tools.md row ROW (3 Claude Code, 4 Codex, 5 Antigravity, 6 Copilot, 7 Grok Build).
+tool_cell() { grep -F -- "| $1 |" "$TOOLS" | awk -F'|' -v n="$2" '{ print $n }'; }
 has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { echo "missing: $s"; return 1; }; done; }
 @test "parallel: description triggers and stays short" {
-  d="$(sed -n '/^---$/,/^---$/p' "$PAR" | grep '^description:')"
+  d="$(sed -n '/^---$/,/^---$/p' "$PAR_ENTRY" | grep '^description:')"
   for s in '/parallel' 'paralel' 'toplu ticket' 'epic'; do printf '%s' "$d" | grep -qF -- "$s" || { echo "missing: $s"; false; }; done
   [ "$(wc -l < "$PAR" | tr -d ' ')" -le 155 ] || { echo "too long: $(wc -l < "$PAR")"; false; }
 }
@@ -291,15 +304,17 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   done
 }
 @test "parallel: never assume; decision sweep before coding; runtime decisions pause one lane" {
-  has_all "$PAR" 'AskUserQuestion' 'at most 4 questions' 'WORKING-MODEL.md §2' 'does not start' \
+  [[ "$(tool_cell 'ask the user' 3)" == *'`AskUserQuestion`'* ]] || false
+  has_all "$PAR" '**ask the user**' 'at most 4 questions' 'WORKING-MODEL.md §2' 'does not start' \
     'NEEDS_DECISION' 'only that lane' 'one question at a time' 'other lanes keep running' \
-    'select:SendMessage,PushNotification,Monitor' 'project `language`' \
+    '**load a deferred tool** for **send a follow-up**, **notify the phone** and **wait for a background job**' 'project `language`' \
     'process every pending event' 'then ask'
+  [[ "$(tool_cell 'load a deferred tool' 3)" == *'select:SendMessage,PushNotification,Monitor'* ]] || false
 }
 @test "parallel: Tier 2 only after the explicit question; gates.md precondition" {
   has_all "$PAR" 'Tier-2 gates next, or more work first?' '.claude/memokit/gates.md' 'Tier-1 command' \
     'ask the user once' 'never guess' 'gates.md missing' 'Tier 1 green — gate-pending' '/memokit:triage'
-  g="$(line_of "$PAR" '.claude/memokit/gates.md')"; c="$(line_of "$PAR" 'Dispatch `memokit:coder`')"
+  g="$(line_of "$PAR" '.claude/memokit/gates.md')"; c="$(line_of "$PAR" 'Dispatch the coder')"
   [ -n "$g" ] && [ -n "$c" ] && [ "$g" -lt "$c" ] || { echo "gates.md check must come before coder dispatch"; false; }
 }
 @test "parallel: worktree and branch commands, cleanup verified, no force anywhere but the Never list" {
@@ -320,7 +335,8 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
     'git check-ignore -q .claude/memokit/runs/x' 'report file' 'resume' '/memokit:handoff'
 }
 @test "parallel: reviewer model by risk, ESCALATE, Opus batch review" {
-  has_all "$PAR" 'memokit:analyst' 'touches:' 'depends_on:' 'risk:' 'questions:' 'memokit:reviewer' \
+  for a in coder reviewer analyst; do [[ "$(tool_cell 'dispatch a subagent' 3)" == *"\`memokit:$a\`"* ]] || { echo "$a"; false; }; done
+  has_all "$PAR" 'Dispatch the analyst' 'touches:' 'depends_on:' 'risk:' 'questions:' 'Dispatch the reviewer' \
     '`model`' 'review.model' 'whole-batch review' 'batch base'
 }
 @test "parallel: the reviewer role's model for second reviewer, re-run and batch; Fable only after the user approves" {
@@ -333,25 +349,26 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   ! grep -qF 'ESCALATE: opus' "$PAR" || { echo 'opus escalation back'; false; }
 }
 @test "parallel: rolling slots, solo lanes, merge queue, follow-ups, usage report" {
-  has_all "$PAR" 'parallel.maxCoders' 'maxReviewers' 'Rolling slots' 'solo' 'CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS' \
+  has_all "$PAR" 'parallel.maxCoders' 'maxReviewers' 'Rolling slots' 'solo' 'CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS' '**subagents at once**' \
     'resolution slice' 'merged areas' 'Follow-up' 'parent' 'wall time' 'token' 'never squash'
 }
 @test "init: ignores the run dir and lane worktrees idempotently; scaffolds the analyst and gates skeletons" {
   f="$MK_REPO/skills/init/SKILL.md"
   has_all "$f" '.claude/memokit/runs/' '.claude/worktrees/' '.claude/memokit/analyst.md' '.claude/memokit/gates.md'
-  lines="$(grep -E '^[[:space:]]*git check-ignore -q \.claude/(memokit/runs|worktrees)/' "$f" | sed 's/^[[:space:]]*//')"
-  [ "$(printf '%s\n' "$lines" | grep -c .)" -eq 2 ] || { echo "want 2 ignore lines: $lines"; false; }
+  lines="$(grep -E '^[[:space:]]*git check-ignore -q (\.claude/(memokit/runs|worktrees)|\.memokit/runs)/' "$f" | sed 's/^[[:space:]]*//')"
+  [ "$(printf '%s\n' "$lines" | grep -c .)" -eq 3 ] || { echo "want 3 ignore lines: $lines"; false; }
   printf '%s\n' "$lines" | while IFS= read -r l; do grep -qF -- "$l" "$PAR" || { echo "parallel lacks: $l"; exit 1; }; done
   mk_project none; printf '/tmp/' > "$PROJ/.gitignore"
   for i in 1 2; do printf '%s\n' "$lines" | while IFS= read -r l; do (cd "$PROJ" && bash -c "$l") || exit 1; done; done
   [ "$(grep -cxF '.claude/memokit/runs/' "$PROJ/.gitignore")" -eq 1 ]
   [ "$(grep -cxF '.claude/worktrees/' "$PROJ/.gitignore")" -eq 1 ]
+  [ "$(grep -cxF '.memokit/runs/' "$PROJ/.gitignore")" -eq 1 ]
   grep -qxF '/tmp/' "$PROJ/.gitignore"
   git -C "$PROJ" check-ignore -q .claude/memokit/runs/r1/ledger.md
 }
 @test "parallel: ignore lines + pathspec commit keep the main checkout clean after a lane worktree is added (1a, 10)" {
   mk_project none
-  lines="$(grep -E '^[[:space:]]*git check-ignore -q \.claude/(memokit/runs|worktrees)/' "$PAR" | sed 's/^[[:space:]]*//')"
+  lines="$(grep -E '^[[:space:]]*git check-ignore -q (\.claude/(memokit/runs|worktrees)|\.memokit/runs)/' "$PAR" | sed 's/^[[:space:]]*//')"
   commit="$(grep -E '^[[:space:]]*git add -- \.gitignore && git commit -m .* -- \.gitignore$' "$PAR" | head -n1 | sed 's/^[[:space:]]*//')"
   [ -n "$lines" ] && [ -n "$commit" ] || { echo "ignore lines or pathspec commit missing"; false; }
   echo dirty > "$PROJ/src/user.txt"
@@ -381,13 +398,14 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
     'never `git add -f`' 'truly absent'
 }
 @test "parallel: briefs on disk, resume first, merging step, re-read after compaction (6, 16)" {
-  has_all "$PAR" '.claude/memokit/runs/<run-id>/<lane>-<task>-brief.md' 'merge queue' 'merge-start' 'merge-end' \
+  has_all "$PAR" '.memokit/runs/<run-id>/<lane>-<task>-brief.md' 'merge queue' 'merge-start' 'merge-end' \
     're-read this skill and the ledger' 'MERGE_HEAD' 'new lane start'
   r="$(line_of "$PAR" '**Resume first.**')"; t="$(line_of "$PAR" 'Task source:')"
   [ -n "$r" ] && [ -n "$t" ] && [ "$r" -lt "$t" ] || { echo "Resume first must precede the task source"; false; }
 }
 @test "parallel: Tier 2 mechanics (7, 15)" {
-  has_all "$PAR" 'timeout: 600000' 'Monitor' 'never two at once' 'in one pass' \
+  [[ "$(tool_cell 'wait for a background job' 3)" == *'`Monitor`'* ]] || false
+  has_all "$PAR" 'timeout: 600000' '**wait for a background job**' 'never two at once' 'in one pass' \
     'all Tier-2 gates again or only the red ones' '<batch base>..HEAD'
 }
 @test "parallel: solo lanes drain the running lanes; ready lanes start in plan order (8)" {
@@ -423,11 +441,12 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
 @test "parallel: baseline absorbs run artefacts and accepted untracked files (N2, N5, N6)" {
   has_all "$PAR" 'append those entries to the ledger baseline' 'DONE checks then ignore them' \
     'lists nothing beyond the baseline' '.claude/settings.local.json' 'accept them into the baseline' \
-    'modified tracked files still block the start' 'run_in_background: true' "analyst's or a coder's \`gates.md missing\`"
+    'modified tracked files still block the start' 'Start a gate expected to exceed 10 min in the background (**run a script**)' "analyst's or a coder's \`gates.md missing\`"
+  [[ "$(tool_cell 'run a script' 3)" == *'`run_in_background: true`'* ]] || false
 }
 
 @test "handoff carries an active parallel run: ledger, lanes, clean stop, no removal, no Tier 2" {
-  f="$MK_REPO/skills/handoff/SKILL.md"
+  f="$HAN"
   grep -qF '.claude/memokit/runs/*/ledger.md' "$f"
   grep -qF 'run id' "$f"
   grep -qF 'wait for the agents that are running' "$f"; grep -qF 'run no queued merge' "$f"
@@ -436,16 +455,16 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   grep -qF 'before the STATE commit' "$f"
 }
 @test "resume continues an active parallel run from its ledger via /memokit:parallel" {
-  f="$MK_REPO/skills/resume/SKILL.md"
+  f="$RESP"
   grep -qF '.claude/memokit/runs/*/ledger.md' "$f"
   grep -qF '/memokit:parallel' "$f"
   grep -qF 'Resume first' "$f"
 }
 @test "polish: handoff keeps the ledger local and names the resume step; parallel step 2 routes gates.md missing" {
-  f="$MK_REPO/skills/handoff/SKILL.md"
+  f="$HAN"
   grep -qF 'The ledger is git-ignored and local: leave it on disk, never `git add -f` it' "$f"
   grep -qF '"Resume run <id> with /memokit:parallel"' "$f"
-  for s in handoff resume; do grep -F 'runs/*/ledger.md' "$MK_REPO/skills/$s/SKILL.md" | grep -qF '`status: active`' || { echo "$s"; false; }; done
+  for s in handoff resume; do grep -F 'runs/*/ledger.md' "$MK_REPO/core/procedures/code/$s.md" | grep -qF '`status: active`' || { echo "$s"; false; }; done
   grep -E '^2\. \*\*Analysis\.\*\*' "$PAR" | grep -qF 'follows the `gates.md missing` rule of step 5'
 }
 @test "polish: sweep lists branch rows merged into default separately, outside the all-merged-clean offer" {
@@ -491,7 +510,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   for s in '.claude/memokit/gates.md' '`## Tier 1`' '`## Tier 2`' '`coder.md`' 'without overwriting' '.claude/memokit/runs/' '.claude/worktrees/'; do
     printf '%s' "$up" | grep -qF -- "$s" || { echo "README missing: $s"; false; }
   done
-  f="$MK_REPO/skills/resume/SKILL.md"
+  f="$RESP"
   grep -F '.claude/memokit/gates.md' "$f" | grep -F '.claude/memokit/coder.md' | grep -qF 'ask the user once'
 }
 @test "final M1: the coder overlay skeleton sends test commands to gates.md" {
@@ -500,7 +519,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
 @test "final M3/M4: resume after merge-end; a run ended early is status: stopped and no longer resumed" {
   has_all "$PAR" 'with its merge-end line' 'clean up idempotently' 'status: stopped'
   grep -F 'status: stopped' "$PAR" | grep -qF '/memokit:sweep worktrees'
-  for s in handoff resume; do grep -qF '`status: stopped`' "$MK_REPO/skills/$s/SKILL.md" || { echo "$s"; false; }; done
+  for s in handoff resume; do grep -qF '`status: stopped`' "$MK_REPO/core/procedures/code/$s.md" || { echo "$s"; false; }; done
 }
 @test "final I1: sweep lists active-run lanes, never offers them" {
   f="$MK_REPO/skills/sweep/SKILL.md"
@@ -580,7 +599,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   grep -F 'lists only personal files' "$MK_REPO/skills/init/SKILL.md" | grep -qF '`unknown`'
 }
 @test "0.8.1: resume proposes /memokit:parallel for two or more tasks, talk-first first, no analyst" {
-  f="$MK_REPO/skills/resume/SKILL.md"
+  f="$RESP"
   has_all "$f" '/memokit:parallel' 'two or more' '`parallel.auto` is accepted and ignored' 'does not dispatch an analyst' '`parallel.maxCoders`'
   run grep -E 'or one at a time|parallel\.auto: true' "$f"; [ "$status" -ne 0 ]
   s="$(sed -n '/^2\. /,/^3\. /p' "$f")"
@@ -593,7 +612,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   grep -F '## Measurements' "$PAR" | grep -qF 'docs/STATE.md'
 }
 @test "0.8.1 fix: resume proposal follows the active-run paragraph; conditions, auto timing" {
-  f="$MK_REPO/skills/resume/SKILL.md"
+  f="$RESP"
   a="$(grep -n '\*\*Active parallel run' "$f" | head -1 | cut -d: -f1)"; p="$(grep -n '\*\*Parallel start' "$f" | head -1 | cut -d: -f1)"
   [ "$a" -lt "$p" ]
   l="$(grep -F '**Parallel start' "$f")"
@@ -603,14 +622,16 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   has_all "$PAR" 'the task reached `decided` and every task it depends on is merged' "the lane's first \`running\`" 'the `merged` state' 'ISO-8601 local time to the minute' '`lane | slot wait | wall time`' 'total: <first started → last merged>' 'maxCoders recommendation: keep|raise|lower N' 'replace the block, never append' '30 minutes'
 }
 @test "handoff pre-check: live background work is listed first; agents waited for, never stopped; long-running shells stopped (0.8.1, 0.11.0)" {
-  f="$MK_REPO/skills/handoff/SKILL.md"
+  f="$HAN"
   p="$(grep -n 'Live background work' "$f" | head -n1 | cut -d: -f1)"
   c="$(grep -n 'Collect what changed' "$f" | head -n1 | cut -d: -f1)"
   [ -n "$p" ] && [ -n "$c" ] && [ "$p" -lt "$c" ] || { echo "pre-check not before collect"; false; }
   grep -nE '^1\. \*\*Live background work' "$f"
   grep -qE '^2\. \*\*Collect what changed' "$f"
   grep -qF 'never stopped' "$f"
-  grep -qF 'select:TaskStop' "$f"
+  grep -qF '**stop a background job**' "$f"
+  [[ "$(tool_cell 'load a deferred tool' 3)" == *'select:TaskStop'* ]] || false
+  [[ "$(tool_cell 'stop a background job' 3)" == *'`TaskStop`'* ]] || false
   grep -qF "kept running at user's request" "$f"
   grep -qF 'ask the user once' "$f"
   grep -qF "STATE lists it as \`kept running at user's request:" "$f"
@@ -622,7 +643,9 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   grep -qF '30 minutes' "$f"
   grep -qF 'NEEDS_DECISION' "$f"; grep -qF 'BLOCKED' "$f"
   grep -qF 'TALK FIRST' "$f"
-  grep -qF 'ListAgents' "$f"
+  grep -qF '**list running jobs**' "$f"
+  [[ "$(tool_cell 'list running jobs' 3)" == *'task notifications are the primary source'*'`ListAgents` is optional'* ]] || false
+  [[ "$(tool_cell 'list running jobs' 3)" == *'`run_in_background`'*'task list'* ]] || false
   grep -qF 'live background agents or shells left?' "$f"
 }
 
@@ -631,7 +654,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   has_all "$PAR" '`validating`' 'between `in-review` and `approved`' 'counts as running'
 }
 @test "parallel: the findings validator runs on every review report; invalid is REJECT: malformed review, one re-run" {
-  has_all "$PAR" '${CLAUDE_PLUGIN_ROOT}/skills/parallel/scripts/memokit-findings.sh' 'validate <report file>' \
+  has_all "$PAR" 'bash "<core>/bin/memokit-findings.sh" validate <report file>' \
     'REJECT: malformed review' 'once'
 }
 @test "parallel: needs_validation items are measured by the orchestrator or an instrumentation slice before the merge queue" {
@@ -666,7 +689,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
     'second-reviewer refutation, then the fix round, then measure the remaining items on the final review'
 }
 @test "0.9.0: handoff keeps docs/BACKLOG.md: collect, table, verify, created on first need" {
-  f="$MK_REPO/skills/handoff/SKILL.md"
+  f="$HAN"
   c="$(sed -n '/^2\. \*\*Collect/,/^3\. /p' "$f")"; t="$(sed -n '/^4\. \*\*PRINT/,/^5\. /p' "$f")"
   v="$(sed -n '/^10\. \*\*VERIFY/,/^11\. /p' "$f")"; d="$(sed -n '/^6\. \*\*Durable/,/^7\. /p' "$f")"
   printf '%s' "$c" | grep -qF 'docs/BACKLOG.md' || { echo collect; false; }
@@ -678,7 +701,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   printf '%s' "$t" | grep -qF 'answered by its trigger, not stamped' || { echo nostamp; false; }
 }
 @test "0.9.0: resume routes discovery/design/tech-decision to /memokit:discover and mentions backlog rows" {
-  f="$MK_REPO/skills/resume/SKILL.md"
+  f="$RESP"
   s2="$(sed -n '/^2\. \*\*Pick/,/^3\. /p' "$f")"; s6="$(sed -n '/^6\. \*\*Confirm/,/^7\. /p' "$f")"
   has_all "$f" '`discovery`' '`design`' '`tech-decision`'
   printf '%s' "$s2" | grep -F '`tech-decision`' | grep -qF '/memokit:discover' || { echo route; false; }
@@ -773,7 +796,8 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
 }
 @test "init: the role step proposes a table, asks for ids and gives an Auto account session" {
   f="$MK_REPO/skills/init/SKILL.md"
-  pin "$f" 'Proposal in Claude Code' 'analyst `sonnet`' 'coder `sonnet`' 'reviewer `opus`' 'the user decides'
+  pin "$f" 'Proposal in Claude Code' '`role-suggestions.md`' '`claude` row' 'the user decides'
+  pin "$MK_REPO/core/procedures/role-suggestions.md" '| `claude` |' '| `sonnet`, medium | `sonnet`, medium | `opus`, high |'
   pin "$f" 'an account with only Auto' '"Code projects" list' 'model ids'
   tr '\n' ' ' < "$MK_REPO/core/procedures/tools.md" | tr -s ' ' > "$BATS_TEST_TMPDIR/flat"
   has_all "$BATS_TEST_TMPDIR/flat" 'ask the user for the ids the model picker shows' \
@@ -790,7 +814,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   f="$MK_REPO/core/procedures/roles.md"
   tr '\n' ' ' < "$f" | tr -s ' ' > "$BATS_TEST_TMPDIR/flat"
   has_all "$BATS_TEST_TMPDIR/flat" 'no table for its tool, or a role missing from it: before the first subagent' \
-    'for one missing role only that role' 'it needs all three' 'the proposal /memokit:init names' '`missing:`'
+    'for one missing role only that role' 'it needs all three' 'Start from `role-suggestions.md`, next to this file' '`missing:`'
 }
 @test "roles.md: unchanged entries come from the table of the tool; an old external entry gets its row's stand-in" {
   f="$MK_REPO/core/procedures/roles.md"
@@ -867,10 +891,10 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   [ "$(wc -l < "$f" | tr -d ' ')" -le 60 ]
 }
 @test "0.9.0 batch fix: resume matches the backticked phase key; handoff keeps phase key and stamp" {
-  s2="$(sed -n '/^2\. \*\*Pick/,/^3\. /p' "$MK_REPO/skills/resume/SKILL.md")"
+  s2="$(sed -n '/^2\. \*\*Pick/,/^3\. /p' "$RESP")"
   printf '%s' "$s2" | grep -qF 'backticked key on its own'
   printf '%s' "$s2" | grep -qF 'Aktif faz/dilim'
-  h="$(grep '^3\. \*\*Rewrite' "$MK_REPO/skills/handoff/SKILL.md")"
+  h="$(grep '^3\. \*\*Rewrite' "$HAN")"
   printf '%s' "$h" | grep -qF 'while the phase is `discovery`, `design` or `tech-decision`'
   printf '%s' "$h" | grep -qF 'backticked phase key'
   printf '%s' "$h" | grep -qF 'talk-first stamp'
@@ -893,9 +917,10 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   grep -qF 'if `remove` refuses with exit 4, say so and leave the file' "$f"
 }
 @test "0.9.2: handoff step 11 names the no-tool line, step 10 ends on the closing sentence, push sites follow §2" {
-  f="$MK_REPO/skills/handoff/SKILL.md"
+  f="$HAN"
   s11="$(sed -n '/^11\. \*\*Notify/,/^## Don/p' "$f")"; s10="$(sed -n '/^10\. \*\*VERIFY/,/^11\. /p' "$f")"; s1="$(sed -n '/^1\. \*\*Live/,/^2\. /p' "$f")"
-  printf '%s' "$s11" | grep -qF '`PushNotification yok` (tr) / `PushNotification unavailable` (en)' || { echo notool; false; }
+  printf '%s' "$s11" | grep -qF 'Without such a tool: write the line of that row in the project language instead, before the final text' || { echo notool; false; }
+  for c in 3 6 7; do [[ "$(tool_cell 'notify the phone' "$c")" == *'write the line `PushNotification unavailable` (tr: `PushNotification yok`)'* ]] || { echo "notool $c"; false; }; done
   printf '%s' "$s11" | grep -qF 'do not mention it to the user' || { echo mention; false; }
   if printf '%s' "$s11" | grep -qF 'skip this step silently'; then echo skip; false; fi
   if printf '%s' "$s11" | grep -qF 'report it as a failure'; then echo failure; false; fi
@@ -910,8 +935,8 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
 }
 
 # --- 0.15.0: role models and external analyst/reviewer -----------------------
-EXT="$MK_REPO/skills/parallel/external.md"
-OVR="$MK_REPO/skills/parallel/external-override.md"
+EXT="$MK_REPO/core/procedures/code/external.md"
+OVR="$MK_REPO/core/procedures/code/external-override.md"
 # ext_line PATTERN -- the one command line of external.md that matches.
 ext_line() {
   local l
@@ -983,7 +1008,7 @@ tracked() { mkdir -p "$(dirname "$R/$1")"; printf '%s\n' "$2" > "$R/$1"; }
   b="$BATS_TEST_TMPDIR/task brief"; out="$BATS_TEST_TMPDIR/external brief"
   printf 'TASK-TEXT\n\n---\n\nlast line\n' > "$b"
   for role in reviewer analyst; do
-    run_line "$line" '<plugin>' "$MK_REPO" '<role>' "$role" '<brief>' "$b" '<external brief>' "$out"
+    run_line "$line" '<core>' "$MK_REPO/core" '<role>' "$role" '<brief>' "$b" '<external brief>' "$out"
     [ "$status" -eq 0 ] || { echo "$output"; false; }
     lacks "$(cat "$out")" 'name: '
     lacks "$(cat "$out")" 'model: '
@@ -1016,7 +1041,7 @@ tracked() { mkdir -p "$(dirname "$R/$1")"; printf '%s\n' "$2" > "$R/$1"; }
   printf '%s' "$T/fake" > "$T/bin/fake-dir"
   printf 'do it\n' > "$T/run dir/brief"
   export HOME="$T/home" PATH="$T/bin:$PATH" MEMOKIT_TEST_WORKER_DIRS="" MEMOKIT_TEST_TEMP_ROOTS="$T/tmproot"
-  run_line "$line" '<plugin>' "$MK_REPO" '<tool>' claude '<model>' m-1 '<wt>' "$T/a project" \
+  run_line "$line" '<core>' "$MK_REPO/core" '<tool>' claude '<model>' m-1 '<wt>' "$T/a project" \
     '<external brief>' "$T/run dir/brief" '<report>' "$T/run dir/l1-t1-reviewer-r1.md"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(printf '%s\n' "$output" | tail -n1 | jq -r .result)" = ok ]
@@ -1032,27 +1057,28 @@ tracked() { mkdir -p "$(dirname "$R/$1")"; printf '%s\n' "$2" > "$R/$1"; }
   grep -E '^\| 7 \|' "$EXT" | grep -qF 'no fallback; ask'
   has_all "$EXT" 'own subagent on the stand-in' 'not tried again in this session' 'fallback column is 0' \
     'review of something no one looked at' 'never starts Fable' '--effort <effort>' '--web' 'new `--report` name' \
-    'run_in_background: true' 'memokit-findings.sh" validate' 'You run the tests' 'No `--job`'
+    '**run an external model**' 'memokit-findings.sh" validate' 'You run the tests' 'No `--job`'
+  [[ "$(tool_cell 'run an external model' 3)" == *'`run_in_background: true`'* ]] || false
 }
 
 @test "external: parallel, resume and triage take role models from the table and point to one procedure" {
   for s in parallel resume triage; do
-    f="$MK_REPO/skills/$s/SKILL.md"
-    grep -qF 'skills/parallel/external.md' "$f" || { echo "$s: external.md"; false; }
+    f="$MK_REPO/core/procedures/code/$s.md"
+    grep -qF 'procedures/code/external.md' "$f" || { echo "$s: external.md"; false; }
     grep -qF 'role' "$f" || { echo "$s: role"; false; }
     grep -qF '`session`' "$f" || { echo "$s: session"; false; }
   done
-  has_all "$EXT" '`<plugin>` is the memokit plugin folder, as the skill that sent you here names it, or the part of this file'\''s path before `/skills/`.'
+  has_all "$EXT" '`<core>` is memokit'\''s core folder, as the text that sent you here names it, or the part of this file'\''s path before `/procedures/`'
   has_all "$PAR" 'No default, fallback or escalation starts Fable by itself' 'set to `fable` in the table'
-  line="$(grep -E '^ *bash "\$\{CLAUDE_PLUGIN_ROOT\}/core/bin/memokit-roles\.sh" list ' "$PAR")"
+  line="$(grep -E '^ *bash "<core>/bin/memokit-roles\.sh" list ' "$PAR")"
   [ -n "$line" ]
   mk_project
-  run_line "$line" '${CLAUDE_PLUGIN_ROOT}' "$MK_REPO" '<main project root>' "$PROJ" '<tool>' claude
+  run_line "$line" '<core>' "$MK_REPO/core" '<main project root>' "$PROJ" '<tool>' claude
   # no table yet: no rows, the one line that names the three roles
   [ "$status" -eq 1 ]
   [ "$output" = 'missing: analyst, coder, reviewer' ]
   printf '%s' '{"version":1,"project":{"name":"Demo","tag":"DMO"},"roles":{"analyst":{"model":"a"},"coder":{"model":"c"},"reviewer":{"model":"r"}}}' > "$PROJ/.claude/memokit.json"
-  run_line "$line" '${CLAUDE_PLUGIN_ROOT}' "$MK_REPO" '<main project root>' "$PROJ" '<tool>' claude
+  run_line "$line" '<core>' "$MK_REPO/core" '<main project root>' "$PROJ" '<tool>' claude
   [ "$status" -eq 0 ]
   [ "$(printf '%s\n' "$output" | grep -c .)" -eq 3 ]
 }
@@ -1085,9 +1111,9 @@ pin() {
 }
 
 @test "0.15.0: parallel and resume keep each dispatch, approval and stop rule on its line" {
-  RES="$MK_REPO/skills/resume/SKILL.md"
+  RES="$RESP"
   pin "$PAR" '**Analysis.**' "with the analyst role's model"
-  pin "$PAR" '**Dispatch `memokit:coder`**' "with the coder role's model"
+  pin "$PAR" '**Dispatch the coder**' "with the coder role's model"
   pin "$PAR" '**Batch review.**' "on the reviewer's row, always"
   pin "$PAR" '**Reviewer brief**' 'if it runs on Fable, the brief says "do not escalate"'
   pin "$PAR" '**Plan approval.**' 'Nothing starts until the user approves the plan'
@@ -1118,7 +1144,7 @@ pin() {
 
 # --- 0.16.0: models from the user's table, tools other than Claude Code -------
 @test "WORKING-MODEL and skills name no fixed role model" {
-  files=("$MK_REPO/WORKING-MODEL.md" "$MK_REPO"/skills/parallel/*.md "$MK_REPO"/skills/parallel/scripts/*.sh "$MK_REPO/skills/resume/SKILL.md" "$MK_REPO/skills/triage/SKILL.md")
+  files=("$MK_REPO/WORKING-MODEL.md" "$MK_REPO"/skills/parallel/*.md "$MK_REPO"/core/procedures/code/*.md "$MK_REPO/core/bin/memokit-findings.sh" "$MK_REPO/skills/resume/SKILL.md" "$MK_REPO/skills/triage/SKILL.md")
   run grep -niE 'sonnet|opus' "${files[@]}"
   [ "$status" -eq 1 ] || { echo "$output"; false; }
   # fable stands only where the escalation rule does
@@ -1128,7 +1154,7 @@ pin() {
 @test "parallel, handoff and external take --tool from the opening" {
   has_all "$PAR" '`<tool>` is the opening'\''s "Tool:" line, else `claude`'
   grep -qF 'memokit-roles.sh" list --dir "<main project root>" --tool <tool>' "$PAR"
-  h="$MK_REPO/skills/handoff/SKILL.md"
+  h="$HAN"
   # the saving line runs in Claude Code only: the tool is written out
   grep -qF 'memokit-saving.sh" --tool claude ' "$h"
   has_all "$h" 'Stats and saving line are Claude Code only'
@@ -1136,14 +1162,14 @@ pin() {
   has_all "$EXT" '`<session tool>` is the opening'\''s "Tool:" line, else `claude`'
   grep -qF 'memokit-roles.sh" list --dir "<main project root>" --tool <session tool>' "$EXT"
   # the old wording for another tool is gone
-  run grep -F 'is not `claude`' "$PAR" "$EXT" "$MK_REPO/skills/resume/SKILL.md"
+  run grep -F 'is not `claude`' "$PAR" "$EXT" "$RESP"
   [ "$status" -eq 1 ] || { echo "$output"; false; }
 }
 @test "no skill starts a plugin script without bash" {
   seen=0
-  for f in "$MK_REPO"/skills/*/SKILL.md "$EXT"; do
+  for f in "$MK_REPO"/skills/*/SKILL.md "$PAR" "$EXT" "$HAN" "$RESP" "$TRI"; do
     # a quoted script path that a shell starts; hooks/messages/*.sh is a file to read
-    all="$(grep -oE '.{0,5}"(\$\{CLAUDE_PLUGIN_ROOT\}|<plugin>)/[^"]*\.sh"' "$f" || true)"
+    all="$(grep -oE '.{0,5}"(\$\{CLAUDE_PLUGIN_ROOT\}|<plugin>|<core>)/[^"]*\.sh"' "$f" || true)"
     bad="$(printf '%s\n' "$all" | grep -v '^$' | grep -v 'bash "' || true)"
     [ -z "$bad" ] || { echo "$f: $bad"; false; }
     seen=$((seen + $(printf '%s\n' "$all" | grep -c 'bash "' || true)))
@@ -1167,7 +1193,7 @@ pin() {
 }
 @test "resume and triage: a no to ESCALATE runs the review again on the reviewer's model; session outside Claude Code" {
   for s in resume triage; do
-    f="$MK_REPO/skills/$s/SKILL.md"
+    f="$MK_REPO/core/procedures/code/$s.md"
     pin "$f" 'ESCALATE: fable' "the reviewer role's model" 'do not escalate' 'which model shall look again'
     grep -qF 'leave the model out of the call' "$f" || { echo "$s: session"; false; }
   done
@@ -1178,21 +1204,21 @@ pin() {
   [ "$(line_of "$f" 'Claude Code only')" -lt "$(line_of "$f" '## Steps')" ]
 }
 @test "handoff: no pointer to learn outside Claude Code" {
-  pin "$MK_REPO/skills/handoff/SKILL.md" '/memokit:learn' 'In Claude Code only'
+  pin "$HAN" '/memokit:learn' 'In Claude Code only'
 }
 @test "after an ESCALATE the re-run says do not escalate whatever the answer is" {
-  for f in "$PAR" "$EXT" "$MK_REPO/skills/resume/SKILL.md" "$MK_REPO/skills/triage/SKILL.md"; do
+  for f in "$PAR" "$EXT" "$RESP" "$TRI"; do
     pin "$f" 'which model shall look again' 'hatever the answer, the brief of the re-run says "do not escalate"'
   done
   pin "$PAR" 'which model shall look again' "no answer or a no means the reviewer role's model"
 }
 @test "resume: without a role table in the context it reads the list, and asks only the missing roles" {
-  f="$MK_REPO/skills/resume/SKILL.md"
-  pin "$f" 'Delegate to `memokit:coder`' 'Without a role table in the context' '`<tool>` is the opening'\''s "Tool:" line, else `claude`' \
+  f="$RESP"
+  pin "$f" 'Delegate to the coder' 'Without a role table in the context' '`<tool>` is the opening'\''s "Tool:" line, else `claude`' \
     'only the roles it reports as missing are asked'
-  cmd="$(grep -oE 'bash "\$\{CLAUDE_PLUGIN_ROOT\}/core/bin/memokit-roles\.sh" list --dir "<project root>" --tool <tool>' "$f")"
+  cmd="$(grep -oE 'bash "<core>/bin/memokit-roles\.sh" list --dir "<project root>" --tool <tool>' "$f")"
   mk_project
-  run_line "$cmd" '${CLAUDE_PLUGIN_ROOT}' "$MK_REPO" '<project root>' "$PROJ" '<tool>' cursor
+  run_line "$cmd" '<core>' "$MK_REPO/core" '<project root>' "$PROJ" '<tool>' cursor
   [ "$status" -eq 1 ] || { echo "$status $output"; false; }
   [ "$output" = 'missing: analyst, coder, reviewer' ]
 }
@@ -1236,4 +1262,152 @@ pin() {
     '`<rev>` is what the diff covers: `HEAD`' 'for the whole-batch review `<batch base>..HEAD`'
   pin "$EXT" 'A failed command: build the brief again, do not send it.' 'no `diff --git` line after that heading' 'only left-out files changed'
   pin "$PAR" '**Batch review.**' 'only from external.md step 3, with `<rev>` = `<batch base>..HEAD`' 'never put the output of this command into its brief'
+}
+
+# --- 0.17.0: one text of the flow in core/procedures/code/ --------------------
+@test "parallel: the entry is gated and points to one text" {
+  g="$(line_of "$PAR_ENTRY" "$GATE_STEP")"; p="$(line_of "$PAR_ENTRY" '${CLAUDE_PLUGIN_ROOT}/core/procedures/code/parallel.md')"
+  [ -n "$g" ] && [ -n "$p" ] && [ "$g" -lt "$p" ] || { echo "gate $g, pointer $p"; false; }
+  has_all "$PAR_ENTRY" 'whole, before anything else, and follow it from step 1 to its end' '`<core>` in it is `${CLAUDE_PLUGIN_ROOT}/core`' \
+    '<core>/procedures/tools.md' 'after a context compaction'
+  # no second copy of the flow, and nothing of it left in the entry
+  run grep -E '^## |^[2-9]\. ' "$PAR_ENTRY"; [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [ "$(wc -l < "$PAR_ENTRY" | tr -d ' ')" -le 20 ]
+  # the plugin folder is filled in only inside a SKILL.md
+  run grep -rF 'CLAUDE_PLUGIN_ROOT' "$MK_REPO/core/procedures/code"; [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [ ! -e "$MK_REPO/skills/parallel/external.md" ] && [ ! -e "$MK_REPO/skills/parallel/external-override.md" ] && [ -z "$(ls -A "$MK_REPO/skills/parallel/scripts" 2>/dev/null)" ]
+}
+@test "parallel: a run of another tool gets new agents with the same brief" {
+  pin "$PAR" 'A run another tool started' 'cannot be resumed' 'same brief and report files' "the worktree's current changes" 'never discard them'
+  has_all "$PAR" 'agent (`<tool>:<agent id>`)'
+}
+@test "parallel: a missing brief is named and built again from the plan" {
+  pin "$PAR" 'A brief or report file that is missing' 'name it to the user' 'build the brief again from the plan, the ledger and the decision log' 'never guess its content'
+}
+@test "parallel: a brief is looked for in every place before it counts as missing" {
+  pin "$PAR" '**Missing file.**' \
+    'looked for in `.memokit/runs/<run-id>/`, then beside the ledger in `.claude/memokit/runs/<run-id>/` (where older versions kept them), then at the path the ledger names' \
+    'in none of these places'
+}
+@test "parallel: a resumed run gets the ignore lines before its first new brief" {
+  pin "$PAR" '**Resume first.**' 'Before the first new brief is written, run the **Ignore** lines below' \
+    'a run of an older version lacks the third one' 'commit `.gitignore` as that step says'
+}
+@test "tools.md: Codex git writes promise no question to the user" {
+  c="$(tool_cell 'git writes' 4)"
+  [[ "$c" != *'each one is asked'* ]] || { echo "$c"; false; }
+  [[ "$c" == *'needs an approval to leave the sandbox'*'`auto_review`'*'without asking the user'* ]] || { echo "$c"; false; }
+}
+@test "parallel and external: the reviewer rule outside Claude Code and the two run dirs" {
+  pin "$PAR" '**Reviewer brief**' 'Codex and Antigravity: start the reviewer only after the coder has finished; a reviewer can write in the worktree there' \
+    'so compare `git -C <wt> status --short --untracked-files=all` and `git -C <wt> diff HEAD` before and after the review, and undo and name to the user a change by the reviewer'
+  pin "$PAR" '**Briefs and reports on disk.**' '(the ledger stays in `.claude/memokit/runs/`)'
+  pin "$EXT" 'are files in the run dir' 'the run dir `.memokit/runs/<run-id>/` of the main project root'
+}
+@test "tools.md: follow-up, subagent limit, agent brief, sandbox bypass and model choice per tool" {
+  c="$(tool_cell 'send a follow-up' 3)"
+  [[ "$c" == *'`SendMessage`'* ]] || { echo "claude follow-up: $c"; false; }
+  c="$(tool_cell 'subagents at once' 4)"
+  [[ "$c" == ' 3 ('* ]] || { echo "codex at once: $c"; false; }
+  c="$(tool_cell 'dispatch a subagent' 4)"
+  [[ "$c" == *'read `<core>/agents/<role>.md` and follow it'* ]] || { echo "codex brief: $c"; false; }
+  c="$(tool_cell 'dispatch a subagent' 5)"
+  [[ "$c" == *'`TypeName` `memokit-<role>`'* ]] || { echo "antigravity type: $c"; false; }
+  c="$(tool_cell 'git writes' 5)"
+  [[ "$c" == *'`run_command` with `BypassSandbox: true`, for `git add`, `commit`, `worktree`, `merge` and `branch` only'* ]] || { echo "antigravity git: $c"; false; }
+  c="$(tool_cell 'dispatch a subagent' 6)"
+  [[ "$c" == *'the call says that the user chose them'* ]] || { echo "copilot choice: $c"; false; }
+}
+@test "parallel: .memokit/runs is ignored and makes no content project" {
+  l="$(grep -E '^[[:space:]]*git check-ignore -q \.memokit/runs/' "$PAR" | sed 's/^[[:space:]]*//')"
+  [ "$(printf '%s\n' "$l" | grep -c .)" -eq 1 ] || { echo "want 1 ignore line: $l"; false; }
+  grep -F '**Clean start.**' "$PAR" | grep -qF '`.memokit/runs/`'
+  mk_project; printf '/tmp/' > "$PROJ/.gitignore"
+  (cd "$PROJ" && bash -c "$l" && bash -c "$l")
+  [ "$(grep -cxF '.memokit/runs/' "$PROJ/.gitignore")" -eq 1 ]
+  mkdir -p "$PROJ/.memokit/runs/r1"; : > "$PROJ/.memokit/runs/r1/l1-t1-brief.md"
+  git -C "$PROJ" check-ignore -q .memokit/runs/r1/l1-t1-brief.md
+  lib="$MK_REPO/core/lib/content.sh"
+  run "$MK_BASH" -c '. "$1"; mkc_code_project "$2"' x "$lib" "$PROJ/.memokit/runs/r1"
+  [ "$status" -eq 0 ]
+  for d in "$PROJ" "$PROJ/.memokit/runs/r1"; do
+    run "$MK_BASH" -c '. "$1"; mkc_root "$2"' x "$lib" "$d"
+    [ "$status" -eq 1 ] || { echo "content project: $d $output"; false; }
+  done
+  # a folder with the run dir inside a content project stays part of that project
+  c="$(mktemp -d "${MK_FIXTMP}/content.XXXXXX")"; c="$(cd -P "$c" && pwd -P)"
+  mkdir -p "$c/.memokit" "$c/sub/.memokit/runs/r1"; printf '{}' > "$c/.memokit/config.json"
+  run "$MK_BASH" -c '. "$1"; mkc_root "$2"' x "$lib" "$c/sub/.memokit/runs/r1"
+  [ "$status" -eq 0 ] && [ "$output" = "$c" ] || { echo "$status $output"; false; }
+}
+
+@test "handoff: pointers the short model lacks are named as Claude Code's" {
+  pin "$HAN" 'A background shell that ends by itself' '(`nohup`; Claude Code: WORKING-MODEL.md §7)'
+  pin "$HAN" 'An agent still unfinished' '(Claude Code: the push-on-wait rule of WORKING-MODEL.md §2 applies)'
+}
+@test "tools.md: the Claude Code dispatch names the row's effort" {
+  c="$(tool_cell 'dispatch a subagent' 3)"
+  [[ "$c" == *'with `model` and, when the role'"'"'s row has one, `effort`;'* ]] || { echo "$c"; false; }
+}
+@test "parallel: the ledger names the folder of the briefs and reports" {
+  grep -F '**Ledger**' "$PAR" | grep -qF 'the folder of the briefs and reports (`.memokit/runs/<run-id>/`)'
+}
+
+# --- 0.17.0: handoff, resume and triage, one text ---------------------------
+@test "handoff, resume and triage: the entries are gated and point to one text" {
+  for s in handoff resume triage; do
+    f="$MK_REPO/skills/$s/SKILL.md"
+    g="$(line_of "$f" "$GATE_STEP")"; p="$(line_of "$f" "\${CLAUDE_PLUGIN_ROOT}/core/procedures/code/$s.md")"
+    [ -n "$g" ] && [ -n "$p" ] && [ "$g" -lt "$p" ] || { echo "$s: gate $g, pointer $p"; false; }
+    pin "$f" "procedures/code/$s.md" 'whole, before anything else, and follow it from step 1 to its end' '`<core>` in it is `${CLAUDE_PLUGIN_ROOT}/core`' \
+      '<core>/procedures/tools.md' 'after a context compaction'
+    # no second copy of the flow is left in the entry
+    run grep -E '^[2-9]\. |^1[0-9]\. |^## (Steps|Don|Mode|Guidance)' "$f"; [ "$status" -eq 1 ] || { echo "$s: $output"; false; }
+    [ "$(wc -l < "$f" | tr -d ' ')" -le 30 ] || { echo "$s: too long"; false; }
+    has_all "$MK_REPO/core/procedures/code/$s.md" '`<core>` is the memokit folder that holds `procedures/`' 'is started as **start a skill** says'
+  done
+  has_all "$HAN_ENTRY" "use the project's own handoff skill/ritual instead"
+  has_all "$RES_ENTRY" "use the project's own resume skill/ritual instead"
+  # the entry holds the two commands whose scripts are outside core/, under the names step 9 and 10 use
+  has_all "$HAN_ENTRY" '### The graph command' '### The stats command' 'bash "${CLAUDE_PLUGIN_ROOT}/skills/handoff/scripts/memokit-stats.sh"; echo "stats-exit=$?"'
+  has_all "$HAN" 'the graph command of the entry' 'the stats command of the entry'
+}
+@test "handoff and resume: the content branch stays in the entry" {
+  for s in handoff resume; do
+    pin "$MK_REPO/skills/$s/SKILL.md" '**Content project**' "\`<core>/procedures/$s.md\`" '.memokit/config.json' 'follow it instead'
+    run grep -F 'Content project' "$MK_REPO/core/procedures/code/$s.md"; [ "$status" -eq 1 ] || { echo "$s: $output"; false; }
+  done
+}
+@test "handoff, resume and triage procedures: no tool name outside tools.md" {
+  [ -f "$HAN" ] && [ -f "$RESP" ] && [ -f "$TRI" ]
+  run grep -nE 'ListAgents|mk-clean|memokit:(coder|reviewer|analyst)|task notification|Bash|timeout: [0-9]' "$HAN" "$RESP" "$TRI"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+}
+@test "handoff: STATE's last-updated line names the tool" {
+  pin "$HAN" '**Rewrite `docs/STATE.md`**' 'its "last updated" line also names the tool that wrote it' \
+    'row "tool name in the `Left by:` line of STATE" of `<core>/procedures/tools.md`' 'the opening'\''s "Tool:" line, else `claude`'
+}
+@test "handoff: the code graph is refreshed in Claude Code, Copilot and Grok Build only, else one line says so" {
+  pin "$HAN" '**Refresh the code graph**' 'only if `.claude/memokit.json` has `graph`' 'only in Claude Code, Copilot and Grok Build' \
+    'In Codex and Antigravity it is not refreshed: one line of the reply says that the next handoff from Claude Code does it'
+}
+@test "resume: no table for this tool → the role step first" {
+  pin "$RESP" 'Delegate to the coder' 'No role table for this tool: the role step (`<core>/procedures/roles.md`) first, before the first subagent'
+}
+@test "resume: STATE is read only when the opening does not hold it" {
+  pin "$RESP" '1. **STATE.**' 'If the opening already holds `docs/STATE.md`, do **not** read it again; else read it'
+}
+@test "handoff: an agent is waited for until it reports its end by itself, without polling" {
+  pin "$HAN" 'A running agent is waited for, never stopped' "Waiting means waiting until the agent reports its end by itself (Claude Code: the task's notification); do not poll."
+}
+@test "triage and tools.md: a rerun gets the longest time limit" {
+  pin "$TRI" '**Rerun budget.**' 'in the foreground (**run a script**, with its longest time limit)'
+  [[ "$(tool_cell 'run a script' 3)" == *'longest wait: `timeout: 600000`'* ]] || false
+}
+@test "resume: the table is read with the list command before the role step" {
+  l="$(grep -F 'Delegate to the coder' "$RESP")"
+  a='bin/memokit-roles.sh" list'; b='only the roles it reports as missing are asked'; c='No role table for this tool'
+  for w in "$a" "$b" "$c"; do [[ "$l" == *"$w"* ]] || { echo "missing: $w"; false; }; done
+  p="${l%%"$a"*}"; q="${l%%"$b"*}"; r="${l%%"$c"*}"
+  [ "${#p}" -lt "${#q}" ] && [ "${#q}" -lt "${#r}" ] || { echo "order: list ${#p}, asked ${#q}, role step ${#r}"; false; }
 }

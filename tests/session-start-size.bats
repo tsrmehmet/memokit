@@ -100,7 +100,7 @@ wm_hook() {
       MK_TOOL="$t" run "$MK_BASH" -c 'printf "{}" | "$0" "$1"' "$MK_BASH" "$d/hooks/session-start.sh"
       ctx | grep -qx "Tool: $t"
       ctx | grep -qF -- "- reviewer: antigravity $m"
-      ctx | grep -qF 'skills/parallel/external.md'
+      ctx | grep -qF 'core/procedures/code/external.md'
       ctx | grep -qF 'core/procedures/roles.md'
       ctx | grep -qF 'mystery'
       ctx | grep -qF 'kalip'

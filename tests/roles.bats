@@ -60,13 +60,7 @@ keep() { cp "$CFG" "$BATS_TEST_TMPDIR/before"; }
   list
   is_status 0; no_err
   is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
-  # codex and antigravity read the same table in a code project
-  for tool in codex antigravity; do
-    list "$tool"
-    is_status 0; no_err
-    is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
-  done
-  for tool in copilot cursor; do
+  for tool in codex antigravity copilot cursor; do
     list "$tool"
     is_status 1; is_output ''; err_is "$ALL_MISSING"
   done
@@ -75,12 +69,14 @@ keep() { cp "$CFG" "$BATS_TEST_TMPDIR/before"; }
 @test "claude wins over flat entries and warns once" {
   local tool
   code "\"roles\":{\"claude\":{$FULL},\"coder\":{\"model\":\"haiku\"},\"reviewer\":{\"model\":\"haiku\"}}"
-  for tool in claude codex antigravity; do
+  list
+  is_status 0
+  is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
+  [ "$(wc -l < "$ERR" | tr -d ' ')" -eq 1 ]
+  has_err 'roles.claude wins'
+  for tool in codex antigravity; do
     list "$tool"
-    is_status 0
-    is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
-    [ "$(wc -l < "$ERR" | tr -d ' ')" -eq 1 ]
-    has_err 'roles.claude wins'
+    is_status 1; is_output ''; err_is "$ALL_MISSING"
   done
 }
 
@@ -242,20 +238,171 @@ keep() { cp "$CFG" "$BATS_TEST_TMPDIR/before"; }
 }
 
 @test "set claude writes roles.claude and removes the flat entries" {
+  code '"roles":{"reviewer":{"model":"haiku"},"copilot":{"b":1,"a":2},"analyst":{},"planner":{},"coder":{}},"guardedDirs":["src"]'
+  keep
+  setr "{$FULL}" claude
+  is_status 0; no_err
+  [ "$(jq -c '.roles' "$CFG")" = "{\"copilot\":{\"b\":1,\"a\":2},\"planner\":{},\"claude\":{$FULL}}" ]
+  [ "$(jq -c 'del(.roles)' "$CFG")" = "$(jq -c 'del(.roles)' "$BATS_TEST_TMPDIR/before")" ]
+}
+
+@test "codex and antigravity have their own table in a code project" {
   local tool
-  for tool in claude codex antigravity; do
-    code '"roles":{"reviewer":{"model":"haiku"},"copilot":{"b":1,"a":2},"analyst":{},"planner":{},"coder":{}},"guardedDirs":["src"]'
+  code "\"roles\":{$FULL}"
+  for tool in codex antigravity; do
+    list "$tool"
+    is_status 1; is_output ''; err_is "$ALL_MISSING"
+  done
+  code "\"roles\":{\"codex\":{$FULL}}"
+  list codex
+  is_status 0; no_err
+  is_output "$(row analyst codex sonnet - 0 1 -)"$'\n'"$(row coder codex sonnet - 0 1 -)"$'\n'"$(row reviewer codex opus - 0 1 -)"
+  for tool in claude antigravity; do
+    list "$tool"
+    is_status 1; is_output ''; err_is "$ALL_MISSING"
+  done
+}
+
+@test "set for codex or antigravity leaves the flat entries and roles.claude byte-equal" {
+  local tool
+  for tool in codex antigravity; do
+    code "\"roles\":{\"reviewer\":{\"model\":\"haiku\",\"for\":\"x\"},\"claude\":{$FULL},\"coder\":{\"b\":1,\"a\":2}},\"guardedDirs\":[\"src\"]"
     keep
     setr "{$FULL}" "$tool"
-    is_status 0; no_err
-    [ "$(jq -c '.roles' "$CFG")" = "{\"copilot\":{\"b\":1,\"a\":2},\"planner\":{},\"claude\":{$FULL}}" ]
-    [ "$(jq -c 'del(.roles)' "$CFG")" = "$(jq -c 'del(.roles)' "$BATS_TEST_TMPDIR/before")" ]
+    is_status 0 || { echo "tool: $tool"; false; }
+    no_err
+    [ "$(jq -c "del(.roles.$tool)" "$CFG")" = "$(jq -c . "$BATS_TEST_TMPDIR/before")" ]
+    [ "$(jq -c ".roles.$tool" "$CFG")" = "{$FULL}" ]
+  done
+}
+
+@test "list for claude says nothing about roles.codex and roles.antigravity beside a flat table or roles.claude" {
+  code "\"roles\":{$FULL,\"codex\":{},\"antigravity\":{}}"
+  list
+  is_status 0; no_err
+  is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
+  code "\"roles\":{\"claude\":{$FULL},\"codex\":{},\"antigravity\":{}}"
+  list
+  is_status 0; no_err
+  is_output "$DEF_A"$'\n'"$DEF_C"$'\n'"$DEF_R"
+  code '"roles":{"codex":{},"antigravity":{}}'
+  list
+  is_status 1; is_output ''; err_is "$ALL_MISSING"
+}
+
+@test "the coder of a codex or antigravity table always runs on that tool" {
+  local tool
+  for tool in codex antigravity; do
+    code "\"roles\":{\"$tool\":{\"coder\":{\"tool\":\"claude\",\"model\":\"m\"}}}"
+    list "$tool"
+    is_status 1; has_err "role coder: the coder always runs on $tool"; is_output ''
+    keep
+    setr '{"analyst":{"model":"a"},"coder":{"tool":"claude","model":"m"},"reviewer":{"model":"b"}}' "$tool"
+    is_status 4; has_err "the coder always runs on $tool"; unchanged
+  done
+}
+
+@test "an external role of a codex or antigravity table needs a named stand-in" {
+  local tool v ext='"tool":"claude","model":"opus"'
+  for tool in codex antigravity; do
+    for v in '' ',"fallback":true'; do
+      code "\"roles\":{\"$tool\":{\"reviewer\":{$ext$v}}}"
+      list "$tool"
+      is_status 1; has_err 'role reviewer: another tool needs a stand-in'; is_output ''
+      keep
+      setr "{$FULL,\"reviewer\":{$ext$v}}" "$tool"
+      is_status 4; has_err 'stand-in'; unchanged
+    done
+    code "\"roles\":{\"$tool\":{\"analyst\":{$ext,\"fallback\":false},\"reviewer\":{$ext,\"fallback\":\"own-model\"}}}"
+    list "$tool"
+    is_output "$(row analyst claude opus - 0 0 -)"$'\n'"$(row reviewer claude opus - 0 own-model -)"
+  done
+}
+
+@test "an antigravity display name is a model, only for antigravity's own rows" {
+  local v long name='Gemini Neon (Medium)'
+  long="$(printf '%065d' 0)"
+  code "\"roles\":{\"antigravity\":{\"analyst\":{\"model\":\"$name\"},\"coder\":{\"tool\":\"antigravity\",\"model\":\"Gemini Hydrogen\"},\"reviewer\":{\"tool\":\"codex\",\"model\":\"gpt-x\",\"fallback\":\"$name\"}}}"
+  list antigravity
+  is_status 0; no_err
+  is_output "$(row analyst antigravity "$name" - 0 1 -)"$'\n'"$(row coder antigravity 'Gemini Hydrogen' - 0 1 -)"$'\n'"$(row reviewer codex gpt-x - 0 "$name" -)"
+  code
+  setr "{$FULL,\"analyst\":{\"model\":\"$name\"}}" antigravity
+  is_status 0; no_err
+  content
+  setr "{\"writer\":{\"model\":\"$name\"},\"b\":{\"model\":\"Gemini 3.1 Pro (High)\"}}" antigravity
+  is_status 0; no_err
+  list antigravity
+  is_output "$(row writer antigravity "$name" - 0 1 -)"$'\n'"$(row b antigravity 'Gemini 3.1 Pro (High)' - 0 1 -)"
+  keep
+  for v in 'Gemini  Neon' ' Gemini' 'Gemini ' 'Gemini\tNeon' 'Gemini Neon(Medium)' 'Gemini (Medium) Neon' 'Gemini (A B)' "A $long"; do
+    setr "{\"w\":{\"model\":\"$v\"}}" antigravity
+    is_status 4 || { echo "model: $v"; false; }
+    unchanged
+  done
+  setr "{\"w\":{\"model\":\"A ${long:2}\"}}" antigravity
+  is_status 4; unchanged
+  for v in codex claude; do
+    setr "{\"w\":{\"model\":\"$name\"}}" "$v"
+    is_status 4 || { echo "tool: $v"; false; }
+    has_err 'model is not a model name'; unchanged
+  done
+  code
+  for v in codex claude; do
+    setr "{$FULL,\"analyst\":{\"model\":\"$name\"}}" "$v"
+    is_status 4 || { echo "tool: $v"; false; }
+  done
+  # an external role with tool antigravity keeps the CLI id form
+  setr "{$FULL,\"reviewer\":{\"tool\":\"antigravity\",\"model\":\"$name\",\"fallback\":\"opus\"}}" claude
+  is_status 4; has_err 'role reviewer: model is not a model name'
+  content
+  setr "{\"w\":{\"tool\":\"codex\",\"model\":\"$name\"}}" antigravity
+  is_status 4; has_err 'role w: model is not a model name'
+}
+
+@test "an antigravity display name of 64 characters is accepted" {
+  local name
+  name="A $(printf '%062d' 0)"
+  content
+  setr "{\"w\":{\"model\":\"$name\"}}" antigravity
+  is_status 0; no_err
+  keep
+  setr "{\"w\":{\"model\":\"${name}0\"}}" antigravity
+  is_status 4; unchanged
+}
+
+@test "content: an antigravity table with today's values keeps working" {
+  content '"roles":{"antigravity":{"a":{"model":"inherit","effort":"high"},"b":{"model":"flash"},"c":{"model":"pro","effort":"low"},"d":{"tool":"antigravity","model":"gemini-4-neon-medium","effort":"medium"}}}'
+  list antigravity
+  is_status 0; no_err
+  is_output "$(row a antigravity inherit high 0 1 -)"$'\n'"$(row b antigravity flash - 0 1 -)"$'\n'"$(row c antigravity pro low 0 1 -)"$'\n'"$(row d antigravity gemini-4-neon-medium medium 0 1 -)"
+}
+
+@test "an antigravity row of its own tool with a display name takes no effort" {
+  local v='{"model":"Gemini Neon (Medium)","effort":"high"}' why='role w: the level is part of the model name'
+  content
+  keep
+  setr "{\"w\":$v}" antigravity
+  is_status 4; has_err "$why"; unchanged
+  code "\"roles\":{\"antigravity\":{\"reviewer\":$v}}"
+  list antigravity
+  is_status 1; has_err 'role reviewer: the level is part of the model name'; is_output ''
+}
+
+@test "provider/model stays a name of copilot and cursor only" {
+  local tool
+  code
+  keep
+  for tool in claude codex antigravity; do
+    setr '{"analyst":{"model":"a/b"},"coder":{"model":"m"},"reviewer":{"model":"m"}}' "$tool"
+    is_status 4 || { echo "tool: $tool"; false; }
+    has_err 'role analyst: model is not a model name'; unchanged
   done
 }
 
 @test "set replaces a roles value that is no object in a code project" {
   local tool
-  for tool in claude copilot; do
+  for tool in claude copilot codex antigravity; do
     code '"roles":"x"'
     setr "{$FULL}" "$tool"
     is_status 0

@@ -679,7 +679,7 @@ run_copy() {
     line="$(ctx | grep -F 'external.md')"
     case "$line" in "$head "*) ;; *) echo "$line"; false ;; esac
     path="${line#"$head "}"; path="${path%%" $tail"*}"
-    case "$path" in /*"/$name/skills/parallel/external.md") ;; *) echo "$path"; false ;; esac
+    case "$path" in /*"/$name/core/procedures/code/external.md") ;; *) echo "$path"; false ;; esac
     lacks "$path" '/../'
     [ -f "$path" ]
     case "$line" in *" $missing") ;; *) echo "$line"; false ;; esac

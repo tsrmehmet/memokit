@@ -5,11 +5,13 @@
 # <reason>" lines and, for a code table that lacks a role, "M TAB <names>";
 # "parse" for input that is not one object.
 def code_roles: ["analyst", "coder", "reviewer"];
-def table_names: ["claude", "copilot", "cursor"];
-# a code project's table of its own; codex and antigravity read Claude Code's
+def table_names: ["claude", "codex", "antigravity", "copilot", "cursor"];
+# the tables of copilot and cursor in a code project
 def ide: $kind == "code" and ($tool | IN("copilot", "cursor"));
+# a code table of its own, with no flat entries: every one but Claude Code's
+def separate: $kind == "code" and $tool != "claude";
 # the session's tool of the table
-def own: if $kind == "code" and (ide | not) then "claude" else $tool end;
+def own: $tool;
 # who takes over an external role of Claude Code's table that names nobody
 def stand_in: {analyst: "sonnet", reviewer: "opus"};
 # \A and \z: ^ and $ also match around a final line break
@@ -17,6 +19,10 @@ def is_name: type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\z");
 # copilot names the model of a user's own provider provider/model
 def is_model: is_name
   or (ide and type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\z"));
+# antigravity names a model of its own by its display name, level included:
+# only in its own table, and not for a role that runs on another tool
+def is_display: $tool == "antigravity" and type == "string" and length <= 64
+  and test("\\A[A-Za-z0-9.]+( [A-Za-z0-9.]+)*( \\([A-Za-z0-9.]+\\))?\\z");
 def tools: ["claude", "codex", "antigravity"] + (if ide then [$tool] else [] end);
 def is_role_name: test("\\A[a-z][a-z0-9-]{0,30}\\z");
 def is_for: type == "string" and length <= 80 and (test("[[:cntrl:]]") | not);
@@ -26,15 +32,19 @@ def shown: gsub("[[:cntrl:]]+"; " ") | .[0:32];
 def why($n):
   if type != "object" then "is not an object"
   elif has("tool") and (.tool | IN(tools[]) | not) then "tool must be \(tools[:-1] | join(", ")) or \(tools[-1])"
-  elif has("model") and (.model | is_model | not) then "model is not a model name"
+  elif has("model")
+      and ((.model | is_model) or ((.tool // own) == own and (.model | is_display)) | not)
+    then "model is not a model name"
+  elif has("effort") and (.tool // own) == own and (.model | is_display and (is_name | not))
+    then "the level is part of the model name, so it takes no effort"
   elif has("effort") and (.effort | is_name | not) then "effort is not a name"
   elif has("for") and (.for | is_for | not) then "for must be one line of at most 80 characters"
   elif has("web") and (.web | type) != "boolean" then "web must be true or false"
-  elif has("fallback") and (.fallback | type) != "boolean" and ($kind != "code" or (.fallback | is_model | not))
+  elif has("fallback") and (.fallback | type) != "boolean" and ($kind != "code" or (.fallback | is_model or is_display | not))
     then "fallback must be true\(if $kind == "code" then ", false or a model name" else " or false" end)"
   elif $kind == "code" and $n == "coder" and (.tool // own) != own then "the coder always runs on \(own)"
   elif (.tool // own) != own and (.model // "session") == "session" then "another tool needs its own model name"
-  elif $kind == "code" and (.tool // own) != own and ($mode == "check" or ide)
+  elif $kind == "code" and (.tool // own) != own and ($mode == "check" or separate)
       and .fallback != false and (.fallback | type) != "string"
     then "another tool needs a stand-in: fallback must be a model name or false"
   else null end;
@@ -87,14 +97,14 @@ def claude_table:
     | if (.claude | type) != "object" then {chosen: true, damaged: "roles.claude is not an object", also: $also}
       else {chosen: true, table: .claude, also: $also}
       end
-  elif . != {} and (del(.copilot, .cursor) == {}) then {chosen: false}
-  else {chosen: true, table: del(.copilot, .cursor)}
+  elif . != {} and (del(.codex, .antigravity, .copilot, .cursor) == {}) then {chosen: false}
+  else {chosen: true, table: del(.codex, .antigravity, .copilot, .cursor)}
   end;
 
 def table_of:
   if has("roles") | not then {chosen: false}
   elif (.roles | type) != "object" then {chosen: true, damaged: "roles is not an object"}
-  elif $kind == "code" and (ide | not) then .roles | claude_table
+  elif $kind == "code" and (separate | not) then .roles | claude_table
   elif .roles | has($tool) | not then {chosen: false}
   elif (.roles[$tool] | type) != "object" then {chosen: true, damaged: "roles.\($tool) is not an object"}
   else {chosen: true, table: .roles[$tool]}

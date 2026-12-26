@@ -194,6 +194,34 @@ res() { jq -nc --arg i "$1" --arg t "$2" '{type:"user",message:{role:"user",cont
   printf '%s' "$output" | grep -qF '[DMO] '
   printf '%s' "$output" | grep -qF 'alt ajan'
 }
+@test "mine: --main-session runs where CLAUDE_CODE_CHILD_SESSION=1" {
+  local plain
+  learn_plain mine "$FX/learn.jsonl"
+  [ "$status" -eq 0 ]
+  plain="$output"
+  d="$(mktemp -d "${MK_FIXTMP}/mkplain.XXXXXX")"
+  run env -u CLAUDE_PROJECT_DIR CLAUDE_CODE_CHILD_SESSION=1 "$MK_BASH" -c 'cd "$1" && shift && "$@"' x "$d" "$MK_BASH" "$LEARN" mine --main-session "$FX/learn.jsonl"
+  [ "$status" -eq 0 ] || { echo "got: $output"; false; }
+  [ "$output" = "$plain" ] || { echo "got: $output"; false; }
+  mk_project
+  cfg="$BATS_TEST_TMPDIR/cfgdir"
+  slug="$(printf '%s' "$PROJ" | sed 's/[^A-Za-z0-9]/-/g')"
+  mkdir -p "$cfg/projects/$slug"
+  cp "$FX/learn.jsonl" "$cfg/projects/$slug/sid-123.jsonl"
+  run env CLAUDE_CODE_CHILD_SESSION=1 CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_SESSION_ID=sid-123 "$MK_BASH" -c 'cd "$1" && shift && "$@"' x "$PROJ" "$MK_BASH" "$LEARN" mine --main-session
+  [ "$status" -eq 0 ] || { echo "got: $output"; false; }
+  [ "$output" = "$plain" ] || { echo "got: $output"; false; }
+}
+@test "mine: --main-session only directly after mine, once; unknown flags are usage errors" {
+  for args in "--main-session --main-session" "$FX/learn.jsonl --main-session" "--other" "--other $FX/learn.jsonl" "--main-session --other" "--main-session a b"; do
+    # shellcheck disable=SC2086  # word splitting builds the argument list
+    learn_plain mine $args
+    [ "$status" -eq 2 ] || { echo "$args: status $status, $output"; false; }
+    printf '%s' "$output" | grep -qF 'usage: memokit-learn.sh mine [--main-session]' || { echo "$args: $output"; false; }
+  done
+  learn_plain --main-session mine "$FX/learn.jsonl"
+  [ "$status" -eq 2 ]
+}
 @test "mine: without a path it reads this session's transcript, newest .jsonl as fallback" {
   mk_project
   cfg="$BATS_TEST_TMPDIR/cfgdir"
@@ -273,6 +301,11 @@ res() { jq -nc --arg i "$1" --arg t "$2" '{type:"user",message:{role:"user",cont
   grep -qF 'newest `.jsonl`' "$SKILL"
   grep -qF 'project `language`' "$SKILL"
 }
+@test "skill: the mining command passes --main-session, for the main session only" {
+  grep -qF '"${CLAUDE_PLUGIN_ROOT}/skills/learn/scripts/memokit-learn.sh" mine --main-session;' "$SKILL"
+  grep -qF 'Only the main session passes `--main-session`' "$SKILL"
+  grep -qF 'never passes the flag' "$SKILL"
+}
 @test "skill: table, at most 5 lines of at most 160 characters, each with its evidence row" {
   grep -qF 'at most 5' "$SKILL"
   grep -qF '160 characters' "$SKILL"
@@ -294,7 +327,7 @@ res() { jq -nc --arg i "$1" --arg t "$2" '{type:"user",message:{role:"user",cont
   [ -n "$a" ] && [ -n "$w" ] && [ "$a" -lt "$w" ]
 }
 @test "handoff step 6 points to /memokit:learn" {
-  f="$MK_REPO/skills/handoff/SKILL.md"
+  f="$MK_REPO/core/procedures/code/handoff.md"
   s="$(sed -n '/^6\. \*\*Durable records/,/^7\. /p' "$f")"
   printf '%s' "$s" | grep -qF 'In Claude Code only (no "Tool:" line in the opening, or it says `claude`): run `/memokit:learn` when the session had corrections or repeated denies.'
 }

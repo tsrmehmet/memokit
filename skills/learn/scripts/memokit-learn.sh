@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # memokit session miner for /memokit:learn.
-#   memokit-learn.sh mine [<transcript>]
+#   memokit-learn.sh mine [--main-session] [<transcript>]
 # Prints one JSON object (compact, one line):
 #   {"denies":[{"label","count","first"}],      PreToolUse hook denies
 #    "errors":[{"tool","count","first"}],       tool errors that are no deny
@@ -10,7 +10,10 @@
 # hooks/lib/transcript.sh, which records the transcript shapes relied on
 # here). It refuses to run in a subagent (CLAUDE_CODE_CHILD_SESSION=1): a
 # subagent's shell carries its parent's session id, so it would mine the
-# orchestrator's session and not its own.
+# orchestrator's session and not its own. --main-session (only directly after
+# `mine`) skips that refusal: the main session's script shell carries the same
+# variable and nothing in the environment tells the two apart, so the caller
+# says which it is.
 # Exit: 0 JSON printed; 1 transcript missing/unreadable or not parsable;
 # 2 bad call; 3 refused in a subagent. Nothing is written anywhere.
 #
@@ -62,8 +65,11 @@ else
   mk_load_messages en
 fi
 
-if [ "${CLAUDE_CODE_CHILD_SESSION:-}" = "1" ]; then say_err LN_SUBAGENT; exit 3; fi
+MAIN=0
+if [ "${1:-}" = "mine" ] && [ "${2:-}" = "--main-session" ]; then MAIN=1; shift 2; set -- mine "$@"; fi
+if [ "$MAIN" = 0 ] && [ "${CLAUDE_CODE_CHILD_SESSION:-}" = "1" ]; then say_err LN_SUBAGENT; exit 3; fi
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ "$1" != "mine" ]; then say_err LN_USAGE; exit 2; fi
+case "${2:-}" in -*) say_err LN_USAGE; exit 2 ;; esac
 T="${2:-}"
 if [ -z "$T" ]; then
   # The newest-.jsonl fallback names its pick on stderr (LN_PICKED).

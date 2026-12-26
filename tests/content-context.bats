@@ -273,3 +273,61 @@ mute() {
   [ "$status" -eq 0 ]
   printf '%s' "$output" | grep -qF handoff
 }
+
+# code_project [CONFIG] -- a code project; no .memokit in it.
+code_project() {
+  CODE="$BATS_TEST_TMPDIR/kod ş"
+  mkdir -p "$CODE/.claude" "$CODE/src"
+  local cfg='{"version":1,"project":{"name":"D","tag":"DMO"}}'
+  printf '%s' "${1:-$cfg}" > "$CODE/.claude/memokit.json"
+}
+code_run() { run "$MK_BASH" "$CTX_SH" --tool "$1" --dir "${3:-$CODE}" --session "$ID" --used "$2"; }
+
+@test "code project: codex and antigravity warn at 175000, then every 25000" {
+  code_project
+  local tool
+  for tool in codex antigravity; do
+    code_run "$tool" 174999; [ -z "$output" ]
+    code_run "$tool" 175000; printf '%s' "$output" | grep -qF handoff || { echo "$tool: $output"; false; }
+    code_run "$tool" 180000; [ -z "$output" ]
+    code_run "$tool" 200000; printf '%s' "$output" | grep -qF 200k
+  done
+}
+
+@test "code project: limitTokens is Claude Code's number and is ignored" {
+  code_project '{"version":1,"project":{"name":"D","tag":"DMO"},"contextBudget":{"limitTokens":1000}}'
+  code_run codex 174999; [ -z "$output" ]
+  code_project '{"version":1,"project":{"name":"D","tag":"DMO"},"contextBudget":{"limitTokens":900000}}'
+  code_run antigravity 175000; printf '%s' "$output" | grep -qF handoff
+}
+
+@test "code project: a subfolder, the window and the language of the project" {
+  code_project '{"version":1,"language":"tr","project":{"name":"D","tag":"DMO"}}'
+  run "$MK_BASH" "$CTX_SH" --tool codex --dir "$CODE/src" --session "$ID" --used 110000 --window 128000
+  printf '%s' "$output" | grep -qF 'bağlam 110k'
+}
+
+@test "code project: nothing is written into it" {
+  code_project
+  local before
+  before="$(cd "$CODE" && find . | LC_ALL=C sort)"
+  code_run codex 200000
+  [ -n "$output" ]
+  [ "$before" = "$(cd "$CODE" && find . | LC_ALL=C sort)" ]
+}
+
+@test "code project: claude stays silent, a bad config is silent" {
+  code_project
+  code_run claude 400000; [ -z "$output" ]
+  code_project '{'
+  code_run codex 400000; [ -z "$output" ]
+}
+
+@test "code project: a linked band file is not written through" {
+  code_project
+  printf 'keep\n' > "$BATS_TEST_TMPDIR/victim"
+  ln -s "$BATS_TEST_TMPDIR/victim" "$TMPDIR/memokit-context-codex-00000000c0de.band"
+  code_run codex 200000
+  [ -z "$output" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/victim")" = keep ]
+}

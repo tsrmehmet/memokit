@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Antigravity hooks of memokit; the payload is read from stdin. bash 3.2-safe.
-#   hook.sh open       SessionStart: the opening of a content project
+#   hook.sh open       SessionStart: the opening of a content or code project
 #   hook.sh context    PreInvocation: the context warning
 # Prints exactly one JSON object, {} when there is nothing to say. A hook never
 # fails a session: any error is silent and the exit is 0.
@@ -8,7 +8,6 @@
 exec 2>/dev/null
 # Bytes of the transcript that are read; it can be hundreds of MB.
 TAIL_BYTES=1048576
-CODE_LINE='memokit: this project is managed in Claude Code; Antigravity support for code projects comes in a later version.'
 
 mode="${1:-}"
 # core/ is found from this script's own path, which is the file Antigravity runs.
@@ -31,9 +30,8 @@ run_open() {
   case "$status" in
     0|4) say "$text" ;;
     3)
-      # shellcheck source-path=SCRIPTDIR source=../lib/content.sh
-      . "$CORE_DIR/lib/content.sh" || return 0
-      if mkc_code_project "$cwd"; then say "$CODE_LINE"; fi
+      text="$(bash "$CORE_DIR/bin/memokit-code-open.sh" --tool antigravity --dir "$cwd")"
+      case $? in 0|4) say "$text" ;; esac
       ;;
   esac
 }
@@ -56,10 +54,10 @@ run_context() {
   [ "$event" = "PreInvocation" ] || return 0
   [ "${MEMOKIT_CONTEXT_OFF:-0}" != "1" ] || return 0
   [ -f "$transcript" ] || return 0
-  # before the transcript is read: most folders are no content project
+  # before the transcript is read: most folders are no memokit project
   # shellcheck source-path=SCRIPTDIR source=../lib/content.sh
   . "$CORE_DIR/lib/content.sh" || return 0
-  mkc_root "$cwd" >/dev/null || return 0
+  mkc_root "$cwd" >/dev/null || mkc_code_project "$cwd" || return 0
   used="$(last_usage)"
   [ -n "$used" ] || return 0
   say "$(bash "$CORE_DIR/bin/memokit-context.sh" --tool antigravity --dir "$cwd" --session "$session" \

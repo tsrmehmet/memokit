@@ -1,7 +1,6 @@
 #!/usr/bin/env bats
 load helpers
 
-LINE='memokit: this project is managed in Claude Code; Antigravity support for code projects comes in a later version.'
 KEY_LINE='Session key: antigravity-00000000c0de'
 
 setup() {
@@ -155,21 +154,53 @@ filler() {
   silent context "$(payload pre-invocation)"
 }
 
-@test "code project → the one line" {
+@test "code project → the opening" {
   local code="$BATS_TEST_TMPDIR/kod projesi"
   mkdir -p "$code/.claude" "$code/src"
   printf '{}' > "$code/.claude/memokit.json"
   hook open "$(payload session-start "$code/src")"
-  [ "$(message_of)" = "$LINE" ]
+  ctx="$(message_of)"
+  printf '%s' "$ctx" | grep -qxF 'Tool: antigravity'
+  printf '%s' "$ctx" | grep -qF 'memokit stops no command here'
+  lacks "$ctx" 'managed in Claude Code'
   [ ! -e "$code/.memokit" ]
   model_record 250000 > "$TR"
-  silent context "$(payload pre-invocation "$code")"
+  hook context "$(payload pre-invocation "$code")"
+  message_of | grep -qF 250k
+  [ ! -e "$code/.memokit" ]
   # it wins over a content project in the same folder
   mkdir -p "$PROJ/.claude"
   printf '{}' > "$PROJ/.claude/memokit.json"
   hook open "$(payload session-start)"
-  [ "$(message_of)" = "$LINE" ]
+  message_of | grep -qxF 'Tool: antigravity'
+  # the context there too: a code project's limit, not the content config's,
+  # and nothing is written into .memokit
+  printf '%s' '{"version":1,"kind":"content","project":{"name":"D","tag":"DMO"},"contextBudget":{"antigravity":900000}}' > "$PROJ/.memokit/config.json"
+  local before
+  before="$(find "$PROJ/.memokit" | LC_ALL=C sort)"
+  model_record 174999 > "$TR"
   silent context "$(payload pre-invocation)"
+  model_record 175000 >> "$TR"
+  hook context "$(payload pre-invocation)"
+  message_of | grep -qF 175k
+  [ "$before" = "$(find "$PROJ/.memokit" | LC_ALL=C sort)" ]
+}
+
+@test "code project: the opening is silent in a subagent" {
+  local code="$BATS_TEST_TMPDIR/kod projesi"
+  mkdir -p "$code/.claude"
+  printf '{}' > "$code/.claude/memokit.json"
+  silent open "$(payload session-start "$code" | jq -c '.conversationId = "other"')"
+}
+
+@test "code project: a config that cannot be parsed gives its one line" {
+  local code="$BATS_TEST_TMPDIR/kod projesi"
+  mkdir -p "$code/.claude"
+  printf '{' > "$code/.claude/memokit.json"
+  hook open "$(payload session-start "$code")"
+  message_of | grep -qF 'memokit.json cannot be read'
+  model_record 250000 > "$TR"
+  silent context "$(payload pre-invocation "$code")"
 }
 
 @test "unrelated folder → {}" {
@@ -290,8 +321,8 @@ filler() {
   [ "$output" = '{}' ]
 }
 
-@test "exactly three skills" {
-  [ "$(cd "$CORE/skills" && ls | tr '\n' ' ')" = "handoff init resume " ]
+@test "exactly five skills" {
+  [ "$(cd "$CORE/skills" && ls | tr '\n' ' ')" = "handoff init parallel resume triage " ]
   local s f ref
   for s in init handoff resume; do
     f="$CORE/skills/$s/SKILL.md"
@@ -307,9 +338,52 @@ filler() {
     [ "$(wc -l < "$f")" -le 15 ]
   done
   for s in handoff resume; do
-    sed -n 3p "$CORE/skills/$s/SKILL.md" | grep -qF 'description: Only in projects that have .memokit/config.json — '
+    sed -n 3p "$CORE/skills/$s/SKILL.md" | grep -qF 'description: Only in projects that have .claude/memokit.json or .memokit/config.json — '
     sed -n 3p "$CORE/skills/$s/SKILL.md" | grep -qF 'in Antigravity, Codex or Claude Code'
   done
   lacks "$(sed -n 3p "$CORE/skills/init/SKILL.md")" 'Only in projects that have'
   grep -qF 'ANTIGRAVITY_CONVERSATION_ID' "$CORE/skills/resume/SKILL.md"
+}
+
+@test "parallel and triage: gated, the same five lines of frontmatter, one pointer" {
+  local s f ref
+  for s in parallel triage; do
+    f="$CORE/skills/$s/SKILL.md"
+    [ "$(sed -n 1p "$f")" = '---' ]
+    [ "$(sed -n 2p "$f")" = "name: $s" ]
+    sed -n 3p "$f" | grep -q '^description: [^:]*\(:[^ ][^:]*\)*$' || { echo "$s: description line"; false; }
+    sed -n 3p "$f" | grep -qF 'description: Only in projects that have .claude/memokit.json — ' || { echo "$s: not gated"; false; }
+    [ "$(sed -n 4p "$f")" = '---' ]
+    grep -qF 'You are Antigravity.' "$f"
+    grep -qF 'Antigravity column' "$f"
+    grep -qF 'If `.claude/memokit.json` does not exist in the project root, stop' "$f" || { echo "$s: no gate"; false; }
+    ref="../../procedures/code/$s.md"
+    grep -qF "\`$ref\`" "$f" || { echo "$s: no $ref"; false; }
+    [ -f "${f%/*}/$ref" ] || { echo "$s: $ref does not resolve"; false; }
+    grep -qF 'memokit-code-open.sh" --tool antigravity --dir' "$f" || { echo "$s: no opening script"; false; }
+    [ "$(wc -l < "$f")" -le 15 ]
+  done
+}
+
+@test "resume and handoff: both kinds of project, decided as in Claude Code" {
+  local s f ref
+  for s in resume handoff; do
+    f="$CORE/skills/$s/SKILL.md"
+    sed -n 3p "$f" | grep -qF 'code project' || { echo "$s: no code project in the description"; false; }
+    sed -n 3p "$f" | grep -qF 'content project' || { echo "$s: no content project in the description"; false; }
+    grep -qF '(`.memokit/config.json` in the project root or above it, and no `.claude/memokit.json`)' "$f" || { echo "$s: branch rule"; false; }
+    ref="../../procedures/code/$s.md"
+    grep -qF "\`$ref\`" "$f" || { echo "$s: no $ref"; false; }
+    [ -f "${f%/*}/$ref" ] || { echo "$s: $ref does not resolve"; false; }
+    grep -qF 'memokit-code-open.sh" --tool antigravity --dir' "$f" || { echo "$s: no opening script"; false; }
+    grep -qF 'holds no memokit opening' "$f" || { echo "$s: runs it twice"; false; }
+  done
+}
+
+@test "every entry that runs a script with <folder> says what it is" {
+  local f
+  for f in "$CORE/skills"/{parallel,triage,resume,handoff}/SKILL.md; do
+    grep -qF -- '--dir "<folder>"' "$f"
+    grep -qF '`<folder>`: the folder this session works in, as a full path' "$f" || { echo "$f"; false; }
+  done
 }

@@ -2,6 +2,42 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.17.0 — 2026-12-27
+
+### Code projects in Codex and Antigravity
+- A code project now goes on in Codex and Antigravity: the session opens with the state, and you can resume, hand off, run tasks in parallel and triage red tests. The project is still set up in Claude Code (`/memokit:init`); an init of its own for these tools comes later.
+- To continue, open the project folder and say "devam et" or "continue". In Codex, while the hooks wait for your approval, start with `$memokit:resume`.
+- The opening holds `docs/STATE.md`, active parallel runs, the tool's role table, a short working model and `.claude/memokit/rules.md`, and tells the model to read `CLAUDE.md`. Not there in these two tools: the health script, the tracked docs, the report and auto-clean of leftovers, `/memokit:learn`, the session stats, the saving line, the code graph refresh and the phone notification.
+- The context warning comes at 175,000 tokens (in Codex never above 80 % of the window); `contextBudget.limitTokens` is Claude Code's.
+- There is **no guard** in these two tools: nothing stops the orchestrator from editing code or a subagent from committing, pushing or deleting, there is no approval code, and a reviewer can write files too. The tool's own question may not come either (README, "What nothing protects in Codex and Antigravity").
+
+### Roles
+- Codex and Antigravity have a role table each, `roles.codex` and `roles.antigravity`. memokit 0.16 and older reads them as unknown roles.
+- When roles are asked, memokit suggests models and an effort per role, for the tool you are in. Claude Code: analyst and coder `sonnet` (medium), reviewer `opus` (high). Codex: the newest Luna, Sol and Astra. Antigravity: Gemini Hydrogen (Medium), Neon (Medium) and Carbon (High). Copilot: Haiku or Luna, Sonnet or Sol, Opus (the reviewer from another vendor if there is one). Grok Build: the session's model (`session`) or a stronger reviewer from the picker. You decide. Another tool is offered only when you ask for it.
+
+### All tools
+- Briefs and reports of a parallel run are now in `.memokit/runs/`; the ledger stays in `.claude/memokit/runs/`. Both are ignored by git. A run that an older version left open goes on: missing files are looked for in the old places.
+- `.gitignore` gets one more line, `.memokit/runs/`: `init` adds it, and so does the next parallel run, with a commit.
+- STATE's "last updated" line now names the tool that wrote it.
+- `/memokit:learn` works again where the main session's shell runs inside a script; before, it refused as if it were a subagent.
+
+### Codex
+- Codex's sandbox cannot write in `.git`. memokit asks first, before the first commit, whether to write a permission profile to the project's `.codex/config.toml`. It opens `.git` (`.git/hooks` and `.git/config` stay read-only), applies to every Codex session in that project and needs the project to be trusted. Without it each commit, worktree and merge needs an approval, which Codex may give itself without asking you.
+- `core/` changed, so Codex asks for a new approval of the hooks after this update. The update removes the old version folder, so close Codex before you update.
+- Codex runs at most 3 subagents at once.
+
+### Antigravity
+- `agy plugin` has no update command: run the install command again.
+
+### Limits
+- With submodules, the Codex permission profile leaves a submodule's hooks and config writable; one more line, offered with the question, closes them, and then a commit inside a submodule needs an approval.
+- Tried headless only: going on with a run of a code project that Claude Code had started (resume, two tasks side by side, review, merge, handoff), in Antigravity with the installed plugin and the agents `memokit-coder` and `memokit-reviewer`, and in Codex with project hooks and copies of the skills.
+- A Codex session that is already running does not read a permission profile written during it (measured), so a new session is needed: until then each commit, worktree and merge needs an approval.
+- Not tried: a whole run, from its start to its close, in Codex or Antigravity; in Codex the installed plugin at all in a code project.
+- Not tried in Codex: the profile beside an own `sandbox_mode` or `default_permissions`, and its interactive screen. `$memokit:resume` while the hooks wait was measured only with a stand-in project skill.
+- Not tried in Antigravity: the agent `memokit-analyst`, and which commands its interactive screen asks about.
+- Not tried: models of several vendors in one Copilot role table on a paid plan.
+
 ## 0.16.1 — 2026-12-26
 
 ### Fixed

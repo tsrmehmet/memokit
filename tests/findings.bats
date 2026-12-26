@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 load helpers
-V() { "$MK_REPO/skills/parallel/scripts/memokit-findings.sh" validate "$1"; }
+V() { "$MK_REPO/core/bin/memokit-findings.sh" validate "$1"; }
 mk() { # mk <file> <json>  -> report with prose then a fenced block
   { printf 'Overlay read: none (not present)\nAPPROVE\n\n```json\n%s\n```\n' "$2"; } > "$1"
 }
@@ -9,7 +9,7 @@ OK='{"verdict":"REJECT","findings":[{"id":"F1","verdict":"confirmed","severity":
 @test "empty findings with APPROVE is valid" { mk "$BATS_TEST_TMPDIR/r.md" '{"verdict":"APPROVE","findings":[]}'; run V "$BATS_TEST_TMPDIR/r.md"; [ "$status" -eq 0 ]; }
 @test "no block exits 1" { printf 'APPROVE\n' > "$BATS_TEST_TMPDIR/r.md"; run V "$BATS_TEST_TMPDIR/r.md"; [ "$status" -eq 1 ]; [[ "$output" == *"no fenced json block"* ]]; }
 @test "missing file exits 1" { run V "$BATS_TEST_TMPDIR/none.md"; [ "$status" -eq 1 ]; }
-@test "bad usage exits 2" { run "$MK_REPO/skills/parallel/scripts/memokit-findings.sh"; [ "$status" -eq 2 ]; }
+@test "bad usage exits 2" { run "$MK_REPO/core/bin/memokit-findings.sh"; [ "$status" -eq 2 ]; }
 @test "unparsable json exits 1" { mk "$BATS_TEST_TMPDIR/r.md" '{"verdict":'; run V "$BATS_TEST_TMPDIR/r.md"; [ "$status" -eq 1 ]; [[ "$output" == *"not valid JSON"* ]]; }
 @test "two blocks: the last one counts" {
   { printf '```json\n%s\n```\ntext\n```json\n%s\n```\n' '{"verdict":"X"}' "$OK"; } > "$BATS_TEST_TMPDIR/r.md"

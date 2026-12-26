@@ -231,17 +231,25 @@ draft() {
   [ "$output" = "$PROCS/tools.md" ] || { echo "$output"; false; }
   has tools.md PushNotification
   has tools.md AskUserQuestion
-  for a in 'ask the user' 'notify the phone' 'list running jobs' 'run a script' 'dispatch a subagent' 'run an external model'; do
+  grep -E '^\| stop a background job \|' "$PROCS/tools.md" | awk -F'|' '{ print $3 }' | grep -qF '`TaskStop`'
+  for a in 'ask the user' 'notify the phone' 'list running jobs' 'stop a background job' 'run a script' 'dispatch a subagent' 'run an external model'; do
     has tools.md "| $a |"
   done
   # the phone step does not exist in Codex
-  grep -qE '^\| notify the phone \|.*\| *skip *\|$' "$PROCS/tools.md"
+  grep -E '^\| notify the phone \|' "$PROCS/tools.md" | awk -F'|' '$4 != " skip " { exit 1 }'
+}
+
+@test "procedures/code: no tool name outside tools.md" {
+  for f in parallel handoff resume triage; do [ -f "$PROCS/code/$f.md" ] || { echo "$f"; false; }; done
+  run grep -nE 'AskUserQuestion|SendMessage|ToolSearch|Monitor|TaskStop|PushNotification|run_in_background' "$PROCS"/code/*.md
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
 }
 
 @test "tools.md has a filled Antigravity cell in every row" {
   rows="$(grep -E '^\|' "$PROCS/tools.md" | grep -vE '^\|[-|]+\|$')"
-  [ "$(printf '%s\n' "$rows" | wc -l | tr -d ' ')" -eq 10 ]
-  bad="$(printf '%s\n' "$rows" | awk -F'|' 'NF != 6 || $5 !~ /[^ ]/')"
+  [ "$(printf '%s\n' "$rows" | wc -l | tr -d ' ')" -eq 18 ]
+  # five tools: every cell of every row is filled
+  bad="$(printf '%s\n' "$rows" | awk -F'|' 'NF != 8 { print; next } { for (i = 2; i <= 7; i++) if ($i !~ /[^ ]/) { print; next } }')"
   [ -z "$bad" ] || { echo "$bad"; false; }
   has tools.md '| Action | Claude Code | Codex | Antigravity |'
   has tools.md '| Value | Claude Code | Codex | Antigravity |'
@@ -249,7 +257,7 @@ draft() {
   has tools.md '`invoke_subagent`'
   has tools.md '| `claude` | `codex` | `antigravity` |'
   has tools.md '| `Claude Code` | `Codex` | `Antigravity` |'
-  grep -qE '^\| notify the phone \|.*\| *skip *\| *skip *\|$' "$PROCS/tools.md"
+  grep -E '^\| notify the phone \|' "$PROCS/tools.md" | awk -F'|' '$4 != " skip " || $5 != " skip " { exit 1 }'
   run grep -l 'Antigravity' "$PROCS"/*.md
   [ "$output" = "$PROCS/tools.md" ] || { echo "$output"; false; }
 }
@@ -261,10 +269,15 @@ draft() {
   agy="$(printf '%s\n' "$row" | awk -F'|' '{ print $5 }')"
   case "$claude" in *'`model`'*) ;; *) echo "$claude"; false ;; esac
   case "$codex" in *'`model`'*) ;; *) echo "$codex"; false ;; esac
-  case "$agy" in *'`inherit`'*'`flash`'*'`pro`'*script*) ;; *) echo "$agy"; false ;; esac
+  case "$agy" in *'`inherit`'*'`flash`'*'`pro`'*'display name'*'command-line id runs through the script'*) ;; *) echo "$agy"; false ;; esac
   run_row="$(grep -E '^\| run an external model \|' "$PROCS/tools.md")"
   codex="$(printf '%s\n' "$run_row" | awk -F'|' '{ print $4 }')"
-  case "$codex" in *'approves each start'*) ;; *) echo "$codex"; false ;; esac
+  case "$codex" in *'each start of another tool needs an approval'*'`auto_review`'*'without asking the user'*) ;; *) echo "$codex"; false ;; esac
+  case "$codex" in *'the user approves'*) echo "$codex"; false ;; esac
+  grep -qF 'so each start needs an approval to leave the sandbox, which Codex may give itself (`auto_review`) without asking you.' "$MK_REPO/README.md"
+  grep -qF 'bu onayı Codex size sormadan kendisi de verebilir (`auto_review`)' "$MK_REPO/README.md"
+  run grep -E 'so you approve each start|her başlatmayı siz onaylarsınız' "$MK_REPO/README.md"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
 }
 
 @test "delegate.md: the external command runs against a fake and writes the report" {
@@ -468,13 +481,22 @@ fake_clis() {
   has tools.md 'say that code projects are set up in Claude Code, unless the user says that it is a content project'
 }
 
-@test "tools.md says under Code projects what Copilot and Grok Build do" {
-  local s part
+@test "tools.md says what Copilot and Grok Build do: their columns and the Code projects list" {
+  local s n part row
   part="$(sed -n '/^## Code projects/,$p' "$PROCS/tools.md")"
-  for s in 'Copilot and Grok Build' 'In Codex and Antigravity' 'ask the user: in plain text' 'PushNotification unavailable' \
-    'run a script' 'name the role'"'"'s model' 'leave the model out' '`copilot`' '`cursor`'; do
+  for s in 'Copilot and Grok Build' 'In Codex and Antigravity' 'model ids for the role step'; do
     printf '%s\n' "$part" | grep -qF -- "$s" || { echo "missing: $s"; false; }
   done
+  has tools.md '| Action | Claude Code | Codex | Antigravity | Copilot | Grok Build |'
+  # column 6 is Copilot, 7 Grok Build
+  for n in 6 7; do
+    for s in 'ask the user=ask in plain text' 'notify the phone=PushNotification unavailable' 'run a script=the shell tool' \
+             'run an external model=the shell tool' 'dispatch a subagent=`model`' 'dispatch a subagent=leave the model out'; do
+      row="$(grep -F -- "| ${s%%=*} |" "$PROCS/tools.md" | awk -F'|' -v n="$n" '{ print $n }')"
+      case "$row" in *"${s#*=}"*) ;; *) echo "$n ${s%%=*}: $row"; false ;; esac
+    done
+  done
+  grep -F 'in a command |' "$PROCS/tools.md" | grep -F '`<tool>`' | grep -qF '| `copilot` | `cursor` |'
 }
 
 @test "every content init skill is reached by the words for a role change" {
@@ -508,4 +530,200 @@ fake_clis() {
 @test "procedures name no absolute path, tool variable or file outside core/" {
   run grep -nE '(^|[ "`(])/(Users|home|private|tmp|var|usr|opt)/|\$\{?[A-Z_]{3,}|docs/(specs|plans)|hooks/|skills/|\.\./' "$PROCS"/*.md
   [ "$status" -eq 1 ] || { echo "$output"; false; }
+}
+
+@test "roles.md: the approval to leave the sandbox may come from the tool itself" {
+  tr '\n' ' ' < "$PROCS/roles.md" | tr -s ' ' > "$BATS_TEST_TMPDIR/flat"
+  grep -qF 'run it outside the sandbox. That needs an approval, which the tool may give itself without asking the user.' "$BATS_TEST_TMPDIR/flat" || { echo 'new wording missing'; false; }
+  run grep -F 'which the user approves' "$BATS_TEST_TMPDIR/flat"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+}
+
+@test "role-suggestions.md has a row set for each of the five tools" {
+  local f="$PROCS/role-suggestions.md" row n
+  [ -f "$f" ] || { echo 'no role-suggestions.md'; false; }
+  n="$(wc -c < "$f" | tr -d ' ')"
+  [ "$n" -le 6144 ] || { echo "$n bytes"; false; }
+  while IFS= read -r row; do
+    grep -qxF -- "$row" "$f" || { echo "lacks the row: $row"; false; }
+  done <<'ROWS'
+| `claude` | `sonnet`, medium | `sonnet`, medium | `opus`, high | fixed; equal to what runs today |
+| `codex` | newest Luna, medium | newest Sol, medium | newest Astra, high | `detect` |
+| `antigravity` | Gemini Hydrogen (Medium) | Gemini Neon (Medium) | Gemini Carbon (High) | `agy models`, the display name |
+| `copilot` | a small model (Haiku or Luna), medium | a middle one (Sonnet or Sol), medium | a strong one (Opus), high, of another vendor if there is one | the user reads the ids in the model picker |
+| `cursor` (Grok Build) | `session` | `session` | `session`, or a stronger one from the picker | the user reads the ids in the model picker |
+ROWS
+  # one row per tool of the role scripts, and no other
+  [ "$(grep -cE '^\| `[a-z]' "$f")" -eq 5 ]
+  for row in 'memokit suggests, the user chooses; never replace a model by itself.' \
+    "Suggest only the row of this session's tool." 'highest version of that family that `detect` lists' \
+    'the reviewer is the strongest and uses the quota fastest' 'may take a cheaper one' \
+    'gets `session` for all three roles, with the reason' 'mostly reading' 'well-described slice' 'second look'; do
+    has role-suggestions.md "$row"
+  done
+  for row in 'reading-heavy work goes to a cheaper model;' 'brings a different eye and its own quota;' \
+    'watching and listening need a model that can do it;' "uses this session's quota faster"; do
+    has role-suggestions.md "$row"
+  done
+  has roles.md 'Its principles stand in'
+  run grep -nE '(Luna|Sol|Astra)[ -]?[0-9]|gpt-[0-9]' "$f"
+  [ "$status" -eq 1 ] || { echo "a version: $output"; false; }
+}
+
+@test "roles.md asks for the effort where the tool has levels" {
+  has roles.md 'where the tool has levels, ask the effort with the model'
+  has roles.md '`role-suggestions.md`, next to this file'
+  has role-suggestions.md 'Effort levels: `claude`, `codex` and `copilot`; ask it with the model. `cursor`: its subagent call takes no effort, ask none.'
+}
+
+@test "roles.md offers another tool only when the user asks" {
+  has roles.md 'Offer another tool only when the user asks for one, and only when `loggedIn` and `external` are true; say what `why` says.'
+  has role-suggestions.md 'Another tool as reviewer or analyst: only when the user asks for it.'
+}
+
+@test "roles.md names the tool's own approval switch once in Codex and Antigravity" {
+  [ "$(grep -cF 'approval switch' "$PROCS/roles.md")" -eq 1 ]
+  has roles.md 'With `<tool>` `codex` or `antigravity`, say once in this step what "The approval switch" there says.'
+  [ "$(grep -cF 'approvals_reviewer = "user"' "$PROCS/role-suggestions.md")" -eq 1 ]
+  has role-suggestions.md '`approvals_reviewer = "user"` in `~/.codex/config.toml` (`config.toml` in the folder of `CODEX_HOME`, if that is set)'
+  run grep -F 'approvals_reviewer = user' "$PROCS/role-suggestions.md"
+  [ "$status" -eq 1 ] || { echo "not valid TOML: $output"; false; }
+  has role-suggestions.md 'applies to all their projects'
+  has role-suggestions.md 'only the user sets it'
+  has role-suggestions.md '`antigravity`: recommend no switch, and say why: no setting asks only before a command that leaves the sandbox (`BypassSandbox`), and `toolPermission: strict` asks for every command.'
+  run grep -niE 'protect|safe' "$PROCS/role-suggestions.md"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+}
+
+@test "no model name outside role-suggestions.md" {
+  # fable is a rule's word (consent, escalation), not a suggestion; delegate.md keeps
+  # its two Fable-session lines, which name the model that stands in there
+  run bash -c 'cd "$0" && find core/procedures core/skills core/codex/skills skills -name "*.md" ! -name role-suggestions.md -exec grep -HniwE "opus|sonnet|haiku|luna|sol|astra|hydrogen|neon|carbon|gpt-[0-9][.a-z0-9-]*|gemini-[0-9][.a-z0-9-]*" {} + |
+    grep -vF -e "a job without a role and every fallback go to \`opus\`." -e "a \`session\` row may be a stand-in and no choice: \`opus\`."' "$MK_REPO"
+  [ -z "$output" ] || { echo "$output"; false; }
+}
+
+@test "Antigravity: the level is in the name" {
+  has role-suggestions.md 'The level is part of the display name, so such a row has no `effort`.'
+  has role-suggestions.md '`detect` lists ids only'
+  has role-suggestions.md 'the id, a tab, the display name'
+  has role-suggestions.md 'A command-line id runs through the script, not as an own subagent'
+  has role-suggestions.md 'A Claude model cannot be an own subagent there: say so.'
+}
+
+@test "Copilot's row names families, Grok Build's says session" {
+  has role-suggestions.md '- `copilot`: name the families.'
+  has role-suggestions.md '- `cursor` (Grok Build): `session`, or a stronger one that the user reads from the picker.'
+  local l
+  l="$(grep -F 'an account with only Auto' "$MK_REPO/skills/init/SKILL.md")"
+  case "$l" in *'`copilot` row names families'*'`cursor` row (Grok Build) is `session`, or a stronger one that the user reads from the picker'*) ;; *) echo "$l"; false ;; esac
+}
+
+# flat FILE TEXT -- TEXT stands in procedures/FILE, wherever its lines break.
+flat() {
+  tr '\n' ' ' < "$PROCS/$1" | tr -s ' ' | grep -qF -- "$2" || { echo "$1 lacks: $2"; return 1; }
+}
+
+@test "the Codex switch: what it changes" {
+  flat role-suggestions.md 'you are then asked before a command leaves the sandbox, instead of a reviewer model deciding.'
+}
+
+@test "roles.md: the table is written to a new file in a temporary folder" {
+  flat roles.md 'into a new file in a temporary folder'
+}
+
+@test "roles.md: one table and one recommendation" {
+  flat roles.md 'Show one table and one recommendation, short;'
+}
+
+@test "content projects: which column a role takes" {
+  flat role-suggestions.md "reading takes the analyst's column, making the coder's, review the reviewer's."
+}
+
+@test "content projects: review goes to a strong model" {
+  flat role-suggestions.md 'review goes to a strong one;'
+}
+
+# --- 0.17.0: the commit permission of Codex ------------------------------------
+# profile -- the toml block of codex-git.md.
+profile() { awk '/^```$/ { p = 0 } p; /^```toml$/ { p = 1 }' "$PROCS/code/codex-git.md"; }
+
+@test "codex-git.md: the profile opens .git and keeps hooks and config at read" {
+  [ -f "$PROCS/code/codex-git.md" ]
+  n="$(wc -c < "$PROCS/code/codex-git.md" | tr -d ' ')"
+  [ "$n" -le 9216 ] || { echo "$n bytes"; false; }
+  profile > "$BATS_TEST_TMPDIR/p.toml"
+  cat > "$BATS_TEST_TMPDIR/want.toml" <<'TOML'
+default_permissions = "memokit-git"
+
+[permissions.memokit-git]
+extends = ":workspace"
+
+[permissions.memokit-git.filesystem.":workspace_roots"]
+".git" = "write"
+".git/hooks" = "read"
+".git/config" = "read"
+TOML
+  diff "$BATS_TEST_TMPDIR/want.toml" "$BATS_TEST_TMPDIR/p.toml"
+  if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import tomllib' 2>/dev/null; then
+    python3 -I - "$BATS_TEST_TMPDIR/p.toml" <<'PY'
+import sys, tomllib
+d = tomllib.load(open(sys.argv[1], "rb"))
+assert d["default_permissions"] == "memokit-git"
+p = d["permissions"]["memokit-git"]
+assert p["extends"] == ":workspace"
+assert p["filesystem"][":workspace_roots"] == {".git": "write", ".git/hooks": "read", ".git/config": "read"}
+PY
+  fi
+  run grep -F writable_roots "$PROCS/code/codex-git.md" "$PROCS/tools.md"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+}
+
+@test "codex-git.md: asked before the write, once, and an existing file is not overwritten" {
+  local f="$PROCS/code/codex-git.md" ask wr
+  ask="$(grep -nF -m1 '**ask the user**, then wait' "$f" | cut -d: -f1)"
+  wr="$(grep -nF -m1 'Write the file only after the yes.' "$f" | cut -d: -f1)"
+  [ -n "$ask" ] && [ -n "$wr" ] && [ "$ask" -lt "$wr" ] || { echo "ask $ask write $wr"; false; }
+  flat code/codex-git.md 'before the first commit, worktree or merge of a code project'
+  flat code/codex-git.md 'already holds the profile, ask nothing.'
+  flat code/codex-git.md 'An existing `.codex/config.toml` is never overwritten: show the lines to add'
+  flat code/codex-git.md 'above the first `[table]` line, else Codex ignores it without a word'
+  flat code/codex-git.md 'must not be combined'
+  flat code/codex-git.md 'applies to every Codex session in this project'
+  flat code/codex-git.md 'the project must be trusted in Codex'
+  flat code/codex-git.md 'Writing it needs an approval, which Codex may give itself'
+  flat code/codex-git.md 'it holds no path of this machine'
+  flat code/codex-git.md 'never an empty commit'
+  flat code/codex-git.md 'A running session does not read a profile written during it (measured)'
+  flat code/codex-git.md 'so the commit right after the yes is refused at `.git`'
+  flat code/codex-git.md 'Say so and go on by approvals in this session; the profile counts from the next one.'
+  flat code/codex-git.md 'A task that says to commit or merge, and an answer about the user'\''s own approval setting, are no answer to this question: ask it all the same.'
+  flat code/codex-git.md 'In a session that started with it, do steps 2 and 3 of "Yes" once.'
+  flat code/codex-git.md 'After that commit in the new session (before it all of `.git` is refused, so a refusal proves nothing), from the main project root:'
+  flat code/codex-git.md 'do not ask again in this session'
+  flat code/codex-git.md '`git branch --list`'
+}
+
+@test "codex-git.md: an own setting stops the write, and the hooks probe asks for no approval" {
+  flat code/codex-git.md 'Write nothing, show the line and **ask the user** how to go on.'
+  flat code/codex-git.md 'Do it in the sandbox and ask for no approval for it.'
+  flat code/codex-git.md '`.git/hooks` and `.git/config` stay read-only'
+}
+
+@test "codex-git.md: with submodules the question offers to close .git/modules" {
+  local f=code/codex-git.md
+  flat $f 'Only with submodules (a `.gitmodules` file, or a `.git/modules` folder):'
+  flat $f 'the hooks and the config of a submodule stay writable with this profile.'
+  flat $f 'The line `".git/modules" = "read"` under the last line of the profile closes them, and then a commit inside a submodule needs an approval; offer that line in the same question.'
+  flat $f 'It does not cover a submodule set up inside a worktree.'
+  flat $f 'that one `.git/modules` line more is no other value'
+}
+
+@test "tools.md: the Codex git writes point to codex-git.md" {
+  row="$(grep -E '^\| git writes \|' "$PROCS/tools.md" | awk -F'|' '{ print $4 }')"
+  case "$row" in *'`<core>/procedures/code/codex-git.md`'*) ;; *) echo "$row"; false ;; esac
+}
+
+@test "the Codex switch: the line stands above the first table" {
+  flat role-suggestions.md 'The line stands above the first `[table]` line of that file, else it is ignored without a word.'
 }

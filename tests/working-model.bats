@@ -87,7 +87,7 @@ load helpers
 @test "0.15.0: §1 hands work out by default and takes each role's model from the role table" {
   sec="$(sed -n '/^## §1/,/^## §2/p' "$MK_REPO/WORKING-MODEL.md")"
   for w in 'describing it takes longer than doing it' 'depends on this conversation' 'does not read large output' \
-           'role table' '`session`' 'skills/parallel/external.md' \
+           'role table' '`session`' 'core/procedures/code/external.md' \
            'outside Claude Code, leave the model out of the call' "A job that fits no role names the coder's model" \
            'Roles missing for this tool are asked before the first subagent' 'A model the tool refuses stops the job' 'never take a substitute' 'core/procedures/roles.md' \
            'its path stands under the role table at session start' \
@@ -118,4 +118,30 @@ load helpers
   for s in 'Push on wait' '`PushNotification`' 'status: "proactive"' 'under 200 characters' 'no retry, no mention to the user' 'before its final text' 'write the line `PushNotification unavailable`' 'A Stop check enforces it'; do
     printf '%s' "$sec" | grep -qF -- "$s" || { echo "missing: $s"; false; }
   done
+}
+
+SHORT="$MK_REPO/core/WORKING-MODEL-CODE.md"
+@test "short model: at most 3000 bytes, sections 1 to 4 and 7 to 10 with the headings of the long one" {
+  [ "$(LC_ALL=C wc -c < "$SHORT" | tr -d ' ')" -le 3000 ]
+  [ "$(grep '^## ' "$SHORT")" = "$(grep -E '^## §([1-4]|7|8|9|10) ' "$MK_REPO/WORKING-MODEL.md")" ] || { grep '^## ' "$SHORT"; false; }
+}
+@test "short model: the sentences the trials proved necessary" {
+  grep -qF 'The user has chosen these subagents and explicitly requests them' "$SHORT"
+  grep -qF 'Wait for the coder, then start the reviewer' "$SHORT"
+  grep -qF 'Nothing stops a wrong command here, so before a commit compare `git status` with what the report names.' "$SHORT"
+}
+@test "no text for Codex and Antigravity promises protection" {
+  run grep -niE 'sandbox (protects|stops|blocks|keeps)|(guard|hook)s? (protects|stops|blocks|enforces)|will (ask|stop|block) (you )?(first|before)' \
+    "$SHORT" "$MK_REPO/core/procedures/code/agent-override.md" "$MK_REPO/core/bin/memokit-code-open.sh" "$MK_REPO/core/codex/skills"/*/SKILL.md "$MK_REPO/core/skills"/*/SKILL.md
+  # the override says that there is no hook: a denial, not a promise
+  output="$(printf '%s\n' "$output" | grep -v 'No hook enforces anything here' || true)"
+  [ -z "$output" ] || { echo "$output"; false; }
+}
+@test "short model: no file outside core/, and what a section number there means" {
+  lacks "$(cat "$SHORT")" 'The long form'
+  grep -qF '`WORKING-MODEL.md §N` in a procedure or agent text means section N here.' "$SHORT"
+}
+@test "short model: keeping secrets closed is a rule for the reader" {
+  grep -qF 'You and your subagents do not open secrets (`.env`, `secrets/`).' "$SHORT"
+  lacks "$(cat "$SHORT")" 'stay closed'
 }

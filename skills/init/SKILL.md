@@ -23,8 +23,8 @@ Run `$INIT detect "$ROOT" --memory-dir "<the auto-memory path from your system p
 
 ## The role step
 Which model fills analyst, coder and reviewer is the user's choice. The step is `${CLAUDE_PLUGIN_ROOT}/core/procedures/roles.md`: `<core>` is `${CLAUDE_PLUGIN_ROOT}/core`, `<root>` is the project root, `<tool>` as in §0, and its actions and tool names are in `tools.md` beside it (the Claude Code column; Copilot and Grok Build: its "Code projects" list). Its "Choose" writes nothing and comes before the config is written; its "Write" comes right after `write-config`, and in a configured project after the user's yes.
-Proposal in Claude Code, each with its reason; the user decides: analyst `sonnet` (mostly reading, cheaper), coder `sonnet` (enough for a well-described slice), reviewer `opus` (a strong second look).
-In Copilot and Grok Build there is no such proposal: the "Code projects" list of `tools.md` says how to get the model ids and what an account with only Auto gets.
+Proposal in Claude Code, each with its reason; the user decides: the `claude` row of `role-suggestions.md`, beside that file, with model and effort.
+In Copilot and Grok Build no ids are proposed: that file's `copilot` row names families; its `cursor` row (Grok Build) is `session`, or a stronger one that the user reads from the picker. The "Code projects" list of `tools.md` says how to get the model ids and what an account with only Auto gets.
 
 ## 1. New project — ask (one message, with proposed defaults)
 Ask only these three, then the skip question:
@@ -55,10 +55,11 @@ Everything else (guarded dirs, session-start docs, graph, Artifact, markitdown, 
 1. Build the config JSON in a temp file; `$INIT write-config "$ROOT" <file>`; then "Write" of the role step. If the stack is empty/unknown, say you will use defaults and that `.claude/memokit.json` can be edited directly after the tech decision.
 2. `$INIT scaffold "$ROOT" <lang>` (without `new-project`) — it never overwrites; show the created/kept list. Besides the docs it creates the overlay skeletons `.claude/memokit/rules.md`, `coder.md`, `reviewer.md`, `.claude/memokit/analyst.md` (project analysis checks) and `.claude/memokit/gates.md` (test tiers, WORKING-MODEL §9). Offer to fill `gates.md` now: ask the user for the Tier-1 commands (build + unit tests, no secrets; an exec into an already running dev container is fine, starting one is not; fast and scoped to the touched projects, since it runs in every slice: whole-repo static analysis such as a full `phpstan` run goes to Tier 2) and the Tier-2 heavy gates, and write only what they give — never guess; left empty, the orchestrator asks before the first coder slice. Then record the skip in `docs/STATE.md`: active phase `coding`, and a line `discovery skipped (user, <date>)` under it.
 3. Only if the user said yes to Team: `$INIT settings "$ROOT"` (registers the marketplace and enables the plugin in `.claude/settings.json`, keeping every other key). If the user said no to Artifact: `$INIT deny-tools "$ROOT" Artifact` (adds it to `permissions.deny` in `.claude/settings.local.json`, keeps every other key, and makes sure git ignores that file); it takes effect from the next session.
-4. Ignore parallel-run ledgers and lane worktrees (idempotent; `/memokit:parallel` creates them):
+4. Ignore parallel-run ledgers, briefs and reports, and lane worktrees (idempotent; `/memokit:parallel` creates them):
    ```bash
    git check-ignore -q .claude/memokit/runs/x || printf '\n.claude/memokit/runs/\n' >> .gitignore
    git check-ignore -q .claude/worktrees/x || printf '\n.claude/worktrees/\n' >> .gitignore
+   git check-ignore -q .memokit/runs/x || printf '\n.memokit/runs/\n' >> .gitignore
    ```
 5. Code graph — only if the user said yes:
    - `git check-ignore -q graphify-out/graph.json || echo not-ignored`; if not ignored, append `graphify-out/` to `.gitignore`.

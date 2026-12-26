@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Codex hooks of memokit; the payload is read from stdin. bash 3.2-safe.
-#   hook.sh open       SessionStart: the opening of a content project
+#   hook.sh open       SessionStart: the opening of a content or code project
 #   hook.sh context    UserPromptSubmit, PostToolUse: the context warning
 # Prints one JSON object or nothing. A hook never fails a session: any error is
 # silent and the exit is 0.
@@ -8,7 +8,6 @@
 exec 2>/dev/null
 # Bytes of the transcript that are read; it can be hundreds of MB.
 TAIL_BYTES=1048576
-CODE_LINE='memokit: this project is managed in Claude Code; Codex support for code projects comes in a later version.'
 
 mode="${1:-}"
 case "$mode" in open|context) ;; *) exit 0 ;; esac
@@ -57,9 +56,14 @@ run_open() {
       say "$text" "$notice"
       ;;
     3)
-      # shellcheck source-path=SCRIPTDIR source=../lib/content.sh
-      . "$CORE_DIR/lib/content.sh" || return 0
-      if mkc_code_project "$cwd"; then say "$CODE_LINE"; fi
+      text="$(bash "$CORE_DIR/bin/memokit-code-open.sh" --tool codex --dir "$cwd")"
+      case $? in
+        0)
+          notice="$(bash "$CORE_DIR/bin/memokit-roles.sh" notice --dir "$cwd" --tool codex)" || notice=""
+          say "$text" "$notice"
+          ;;
+        4) say "$text" ;;
+      esac
       ;;
   esac
 }
@@ -84,10 +88,10 @@ run_context() {
   case "$event" in UserPromptSubmit|PostToolUse) ;; *) return 0 ;; esac
   [ "${MEMOKIT_CONTEXT_OFF:-0}" != "1" ] || return 0
   [ -f "$transcript" ] || return 0
-  # before the transcript is read: most folders are no content project
+  # before the transcript is read: most folders are no memokit project
   # shellcheck source-path=SCRIPTDIR source=../lib/content.sh
   . "$CORE_DIR/lib/content.sh" || return 0
-  mkc_root "$cwd" >/dev/null || return 0
+  mkc_root "$cwd" >/dev/null || mkc_code_project "$cwd" || return 0
   usage="$(last_usage)"
   [ -n "$usage" ] || return 0
   used="${usage%% *}"

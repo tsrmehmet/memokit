@@ -1,7 +1,6 @@
 #!/usr/bin/env bats
 load helpers
 
-LINE='memokit: this project is managed in Claude Code; Codex support for code projects comes in a later version.'
 
 setup() {
   export HOME="$BATS_TEST_TMPDIR/home"
@@ -135,21 +134,76 @@ filler() {
   silent context "$(payload post-tool-use)"
 }
 
-@test "code project → the one line" {
+@test "code project → the opening" {
   local code="$BATS_TEST_TMPDIR/kod projesi"
   mkdir -p "$code/.claude" "$code/src"
   printf '{}' > "$code/.claude/memokit.json"
   hook open "$(payload session-start "$code/src")"
-  [ "$(context_of SessionStart)" = "$LINE" ]
+  ctx="$(context_of SessionStart)"
+  printf '%s' "$ctx" | grep -qxF 'Tool: codex'
+  printf '%s' "$ctx" | grep -qF 'memokit stops no command here'
+  lacks "$ctx" 'managed in Claude Code'
   [ ! -e "$code/.memokit" ]
   usage_record 250000 > "$TR"
-  silent context "$(payload post-tool-use "$code")"
+  hook context "$(payload post-tool-use "$code")"
+  context_of PostToolUse | grep -qF 250k
+  [ ! -e "$code/.memokit" ]
   # it wins over a content project in the same folder
   mkdir -p "$PROJ/.claude"
   printf '{}' > "$PROJ/.claude/memokit.json"
   hook open "$(payload session-start)"
-  [ "$(context_of SessionStart)" = "$LINE" ]
+  context_of SessionStart | grep -qxF 'Tool: codex'
+  # the context there too: a code project's limit, not the content config's,
+  # and nothing is written into .memokit
+  printf '%s' '{"version":1,"kind":"content","project":{"name":"D","tag":"DMO"},"contextBudget":{"codex":900000}}' > "$PROJ/.memokit/config.json"
+  local before
+  before="$(find "$PROJ/.memokit" | LC_ALL=C sort)"
+  usage_record 174999 > "$TR"
   silent context "$(payload post-tool-use)"
+  usage_record 175000 >> "$TR"
+  hook context "$(payload post-tool-use)"
+  context_of PostToolUse | grep -qF 175k
+  [ "$before" = "$(find "$PROJ/.memokit" | LC_ALL=C sort)" ]
+}
+
+# code_project REVIEWER -- a code project with a codex table, REVIEWER its row.
+code_project() {
+  code="$BATS_TEST_TMPDIR/kod projesi"
+  mkdir -p "$code/.claude"
+  printf '{"version":1,"language":"en","project":{"name":"D","tag":"DMO"},"roles":{"codex":{"analyst":{"model":"gpt-a"},"coder":{"model":"gpt-c"},"reviewer":%s}}}' "$1" > "$code/.claude/memokit.json"
+}
+
+@test "code project with an external role: the user is told the role and the company" {
+  local code
+  code_project '{"tool":"claude","model":"opus","fallback":"gpt-c"}'
+  hook open "$(payload session-start "$code")"
+  context_of SessionStart | grep -qF 'memokit: D [DMO]'
+  printf '%s' "$output" | jq -e '.systemMessage | contains("reviewer") and contains("Anthropic")' > /dev/null || { echo "$output"; false; }
+}
+
+@test "code project without an external role: no systemMessage" {
+  local code
+  code_project '{"model":"gpt-r"}'
+  hook open "$(payload session-start "$code")"
+  context_of SessionStart | grep -qF 'memokit: D [DMO]'
+  printf '%s' "$output" | jq -e 'has("systemMessage") | not' > /dev/null || { echo "$output"; false; }
+}
+
+@test "code project: the opening is silent in a subagent" {
+  local code="$BATS_TEST_TMPDIR/kod projesi"
+  mkdir -p "$code/.claude"
+  printf '{}' > "$code/.claude/memokit.json"
+  silent open "$(payload post-tool-use-subagent "$code")"
+}
+
+@test "code project: a config that cannot be parsed gives its one line" {
+  local code="$BATS_TEST_TMPDIR/kod projesi"
+  mkdir -p "$code/.claude"
+  printf '{' > "$code/.claude/memokit.json"
+  hook open "$(payload session-start "$code")"
+  context_of SessionStart | grep -qF 'memokit.json cannot be read'
+  usage_record 250000 > "$TR"
+  silent context "$(payload post-tool-use "$code")"
 }
 
 @test "unrelated folder → no output" {
@@ -261,8 +315,8 @@ filler() {
   [ -z "$output" ]
 }
 
-@test "exactly three skills" {
-  [ "$(cd "$CORE/codex/skills" && ls | tr '\n' ' ')" = "handoff init resume " ]
+@test "exactly five skills" {
+  [ "$(cd "$CORE/codex/skills" && ls | tr '\n' ' ')" = "handoff init parallel resume triage " ]
   local s f ref
   for s in init handoff resume; do
     f="$CORE/codex/skills/$s/SKILL.md"
@@ -276,7 +330,7 @@ filler() {
     [ "$(wc -l < "$f")" -le 15 ]
   done
   for s in handoff resume; do
-    sed -n 3p "$CORE/codex/skills/$s/SKILL.md" | grep -qF 'description: Only in projects that have .memokit/config.json — '
+    sed -n 3p "$CORE/codex/skills/$s/SKILL.md" | grep -qF 'description: Only in projects that have .claude/memokit.json or .memokit/config.json — '
   done
   lacks "$(sed -n 3p "$CORE/codex/skills/init/SKILL.md")" 'Only in projects that have'
 }
@@ -332,4 +386,47 @@ ext_config() {
   [ "$(context_of SessionStart)" = "$want" ]
   lacks "$output" junk
   lacks "$output" boom
+}
+
+@test "parallel and triage: gated, the same five lines of frontmatter, one pointer" {
+  local s f ref
+  for s in parallel triage; do
+    f="$CORE/codex/skills/$s/SKILL.md"
+    [ "$(sed -n 1p "$f")" = '---' ]
+    [ "$(sed -n 2p "$f")" = "name: $s" ]
+    sed -n 3p "$f" | grep -q '^description: [^:]*\(:[^ ][^:]*\)*$' || { echo "$s: description line"; false; }
+    sed -n 3p "$f" | grep -qF 'description: Only in projects that have .claude/memokit.json — ' || { echo "$s: not gated"; false; }
+    [ "$(sed -n 4p "$f")" = '---' ]
+    grep -qF 'You are Codex.' "$f"
+    grep -qF 'Codex column' "$f"
+    grep -qF 'If `.claude/memokit.json` does not exist in the project root, stop' "$f" || { echo "$s: no gate"; false; }
+    ref="../../../procedures/code/$s.md"
+    grep -qF "\`$ref\`" "$f" || { echo "$s: no $ref"; false; }
+    [ -f "${f%/*}/$ref" ] || { echo "$s: $ref does not resolve"; false; }
+    grep -qF 'memokit-code-open.sh" --tool codex --dir' "$f" || { echo "$s: no opening script"; false; }
+    [ "$(wc -l < "$f")" -le 15 ]
+  done
+}
+
+@test "resume and handoff: both kinds of project, decided as in Claude Code" {
+  local s f ref
+  for s in resume handoff; do
+    f="$CORE/codex/skills/$s/SKILL.md"
+    sed -n 3p "$f" | grep -qF 'code project' || { echo "$s: no code project in the description"; false; }
+    sed -n 3p "$f" | grep -qF 'content project' || { echo "$s: no content project in the description"; false; }
+    grep -qF '(`.memokit/config.json` in the project root or above it, and no `.claude/memokit.json`)' "$f" || { echo "$s: branch rule"; false; }
+    ref="../../../procedures/code/$s.md"
+    grep -qF "\`$ref\`" "$f" || { echo "$s: no $ref"; false; }
+    [ -f "${f%/*}/$ref" ] || { echo "$s: $ref does not resolve"; false; }
+    grep -qF 'memokit-code-open.sh" --tool codex --dir' "$f" || { echo "$s: no opening script"; false; }
+    grep -qF 'holds no memokit opening' "$f" || { echo "$s: runs it twice"; false; }
+  done
+}
+
+@test "every entry that runs a script with <folder> says what it is" {
+  local f
+  for f in "$CORE/codex/skills"/{parallel,triage,resume,handoff}/SKILL.md; do
+    grep -qF -- '--dir "<folder>"' "$f"
+    grep -qF '`<folder>`: the folder this session works in, as a full path' "$f" || { echo "$f"; false; }
+  done
 }

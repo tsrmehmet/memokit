@@ -69,7 +69,7 @@ cfg_err() {
 }
 
 @test "the schema describes the three code roles and keeps unknown fields of a role" {
-  [ "$(jq -r '.properties.roles.properties | keys | join(",")' "$MK_REPO/schema/memokit.schema.json")" = analyst,claude,coder,copilot,cursor,reviewer ]
+  [ "$(jq -r '.properties.roles.properties | keys | join(",")' "$MK_REPO/schema/memokit.schema.json")" = analyst,antigravity,claude,coder,codex,copilot,cursor,reviewer ]
   jq -e '.definitions.role.additionalProperties != false and .definitions.ideRole.additionalProperties != false' "$MK_REPO/schema/memokit.schema.json"
 }
 
@@ -88,6 +88,7 @@ roles_valid() {
           and ($d.enum == null or ($x | IN($d.enum[])))
           and (($d | has("const") | not) or $x == $d.const)
           and ($d.pattern == null or ($x | type) != "string" or ($x | test($d.pattern)))
+          and ($d.maxLength == null or ($x | type) != "string" or ($x | length) <= $d.maxLength)
           and (($x | type) != "object" or (
             all($x | keys[]; . as $k | $d.properties[$k] != null or $d.additionalProperties != false)
             and all($x | keys[]; . as $k | $d.properties[$k] == null or ok($d.properties[$k]; $x[$k]))))
@@ -118,6 +119,22 @@ not_valid() { ! roles_valid "$1"; }
   roles_valid '{"claude":{"reviewer":{"model":"a","fallback":"haiku"},"analyst":{"fallback":false}}}'
   not_valid '{"claude":{"reviewer":{"fallback":5}}}'
   jq -e '[.properties.roles, .definitions] | tostring | test("Default model|keeps its default") | not' "$MK_REPO/schema/memokit.schema.json"
+}
+@test "0.17.0 roles: codex and antigravity tables, display names only in antigravity's" {
+  local tb name='Gemini Neon (Medium)' long
+  for tb in codex antigravity; do
+    roles_valid "{\"$tb\":{\"analyst\":{\"model\":\"m\"},\"coder\":{\"tool\":\"$tb\",\"model\":\"m\"},\"reviewer\":{\"tool\":\"claude\",\"model\":\"m\",\"fallback\":\"n\"}}}"
+    not_valid "{\"$tb\":{\"coder\":{\"tool\":\"claude\",\"model\":\"m\"}}}"
+    not_valid "{\"$tb\":{\"reviewer\":{\"tool\":\"copilot\",\"model\":\"m\"}}}"
+    not_valid "{\"$tb\":{\"reviewer\":{\"model\":\"a/b\"}}}"
+    not_valid "{\"$tb\":{\"planner\":{}}}"
+  done
+  roles_valid "{\"antigravity\":{\"analyst\":{\"model\":\"$name\"},\"reviewer\":{\"tool\":\"codex\",\"model\":\"m\",\"fallback\":\"$name\"}}}"
+  long="A $(printf '%063d' 0)"
+  not_valid "{\"antigravity\":{\"analyst\":{\"model\":\"$long\"}}}"
+  not_valid '{"antigravity":{"analyst":{"model":"Gemini  Neon"}}}'
+  not_valid "{\"codex\":{\"analyst\":{\"model\":\"$name\"}}}"
+  not_valid "{\"claude\":{\"analyst\":{\"model\":\"$name\"}}}"
 }
 @test "0.15.0: parallel.auto and review.model are described as ignored; the example sets no review.model" {
   jq -e '.properties.parallel.properties.auto.description | test("ignored")' "$MK_REPO/schema/memokit.schema.json"

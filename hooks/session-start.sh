@@ -252,7 +252,7 @@ case $roles_rc in
           + (if .[4] == "1" then ", web" else "" end)
           + (if .[5] == "0" then ", no fallback" else "" end)' 2>/dev/null)"
       if printf '%s\n' "$roles" | cut -f2 | grep -vx "$TOOL" >/dev/null; then
-        ROLES_TXT="${ROLES_TXT}${nl}$(mk_msg SS_ROLES_EXTERNAL "${MK_HOOKS_DIR%/*}/skills/parallel/external.md")"
+        ROLES_TXT="${ROLES_TXT}${nl}$(mk_msg SS_ROLES_EXTERNAL "${MK_HOOKS_DIR%/*}/core/procedures/code/external.md")"
         NOTICE="$("$BASH" "$roles_sh" notice --dir "$MK_ROOT" --tool "$TOOL" 2>/dev/null)" || NOTICE=""
       fi
     fi

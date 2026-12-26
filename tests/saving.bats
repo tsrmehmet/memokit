@@ -547,15 +547,15 @@ linked() {
 @test "the code handoff's command runs with the session id of the shell" {
   claude_session
   local l
-  l="$(grep -F 'memokit-saving.sh"' "$MK_REPO/skills/handoff/SKILL.md")"
-  l="$(printf '%s' "$l" | sed 's/^ *//; s/<lang>/en/; s/<n>/1/')"
-  run env CLAUDE_PLUGIN_ROOT="$MK_REPO" CLAUDE_CODE_SESSION_ID="$SID" "$MK_BASH" -c "$l"
+  l="$(grep -F 'memokit-saving.sh"' "$MK_REPO/core/procedures/code/handoff.md")"
+  l="$(printf '%s' "$l" | sed "s/^ *//; s/<lang>/en/; s/<n>/1/; s|<core>|$MK_REPO/core|")"
+  run env CLAUDE_CODE_SESSION_ID="$SID" "$MK_BASH" -c "$l"
   is "$(line 2 0.2M 210k) · 1 external run"
 }
 
 @test "both handoffs: before the closing sentence, silent when empty, never tokens saved" {
   local f a b
-  for f in core/procedures/handoff.md skills/handoff/SKILL.md; do
+  for f in core/procedures/handoff.md core/procedures/code/handoff.md; do
     a="$(grep -nF -m1 'memokit-saving.sh' "$MK_REPO/$f" | cut -d: -f1)"
     b="$(grep -nF -m1 "Handoff is up to date — just say 'continue'" "$MK_REPO/$f" | cut -d: -f1)"
     [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] || { echo "$f: $a $b"; return 1; }
