@@ -50,12 +50,13 @@ load helpers
   printf '%s' "$sec" | grep -qF "Claude Code's sandbox"
   printf '%s' "$sec" | grep -qF '**Subdirectory launch.**'
 }
-@test "changelog: 0.16.0 entry matches plugin.json version" {
+@test "changelog: the entry matches plugin.json version, core manifests agree and are not ahead" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.16.0" ]
-  for f in core/.codex-plugin/plugin.json core/.antigravity-plugin/plugin.json; do
-    [ "$(jq -r .version "$MK_REPO/$f")" = "$v" ] || { echo "$f"; false; }
-  done
+  [ "$v" = "0.16.1" ]
+  # core/ did not change since 0.16.0
+  c="$(jq -r .version "$MK_REPO/core/.codex-plugin/plugin.json")"
+  [ "$(jq -r .version "$MK_REPO/core/.antigravity-plugin/plugin.json")" = "$c" ]
+  [ "$(printf '%s\n%s\n' "$c" "$v" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$c" ]
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
   sec="$(awk '/^## 0\.16\.0/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
   for w in '### Changed' '### Copilot' '### Codex' '### Limits' 'asked for their roles once' 'stand-in' \

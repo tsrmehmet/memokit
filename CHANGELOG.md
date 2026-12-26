@@ -2,6 +2,12 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.16.1 — 2026-12-26
+
+### Fixed
+- In Copilot CLI, VS Code and Grok Build a guard's whole check of one call now has one time limit of about 3.6 seconds, then the call is denied. Before, the steps in front of the guards and several checks together could take more than the hook's 5 seconds, and the call could then go on unchecked. Claude Code is not affected.
+- A very large patch is now handled faster in those tools.
+
 ## 0.16.0 — 2026-12-25
 
 ### Changed

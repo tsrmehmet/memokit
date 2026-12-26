@@ -228,11 +228,14 @@ DENY='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"
 
 @test "copilot: too much time between files is denied" {
   mk_stub; mk_project
-  printf 'sleep 2\n' > "$STUB/behave"
+  # 1.5 s a file: the split limit (3 s) is met before the third file, ahead
+  # of the adapter's own deadline
+  printf 'sleep 1.5\n' > "$STUB/behave"
   ad guard-edit.sh "$(patch_payload "$(patch_of src/a src/b src/c src/d)" "+ {cwd:\"$PROJ\"}")"
   [ "$(calls guard-edit.sh)" -lt 4 ]
   output="$(cat "$STUB/out")"
   [ "$(decision)" = deny ]
+  case "$(reason)" in *"20 "*) ;; *) echo "$(reason)"; false ;; esac
 }
 
 @test "copilot: a switched-off guard is not denied for the size" {
@@ -651,11 +654,12 @@ timed() {
 @test "copilot: time spent before the files counts against the limit" {
   mk_stub; mk_project
   # the third jq call of the adapter is the split
-  jq_shim 3 'sleep 4'
+  jq_shim 3 'sleep 3.1'
   PATH="$SHIM:$PATH" ad guard-edit.sh "$(patch_payload "$(patch_of src/a src/b)" "+ {cwd:\"$PROJ\"}")"
   [ "$(calls guard-edit.sh)" = 0 ]
   output="$(cat "$STUB/out")"
   [ "$(decision)" = deny ]
+  case "$(reason)" in *"20 "*) ;; *) echo "$(reason)"; false ;; esac
 }
 
 # ---- the adapter's own jq fails ---------------------------------------------
@@ -921,4 +925,172 @@ EOF
   at copilot-write-main '.tool_input.path=(.cwd+"/docs/a") | .tool_input.file_path=(.cwd+"/src/a") | .tool_input.file_text=("x"*200000)' > "$f"
   timed guard-edit.sh "$f"
   [ "$(decision)" = deny ]
+}
+
+# ---- one deadline for a guard's whole run ------------------------------------
+
+ms() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
+# timed_ad HOOK PAYLOAD -- ad, its wall time in $took (ms).
+timed_ad() { local t; t="$(ms)"; ad "$@"; took=$(($(ms) - t)); }
+# budget_deny LANG -- exactly one deny, the deadline's, inside hooks.json's 5 s.
+budget_deny() {
+  local want
+  want="$(. "$HOOKS/messages/$1.sh"; printf '%s' "${MK_T_ADAPTER_BUDGET_STATIC:-unset}")"
+  output="$(cat "$STUB/out")"
+  [ "$(grep -c '"permissionDecision":' "$STUB/out")" -eq 1 ] && [ "$(decision)" = deny ] &&
+    [ "$(reason)" = "$want" ] && [ "$took" -lt 5000 ] && [ "$rc" -eq 0 ] ||
+    { echo "took $took ms, rc $rc: $output"; return 1; }
+}
+EN_CONFIG='{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en","guardedDirs":["src"]}'
+shell_payload() { jq -c --arg c "$PROJ" '.cwd=$c' "$FIX/copilot-shell-main.json"; }
+
+@test "deadline: a slow child gives exactly one deny within 5 s, en and tr" {
+  local lang
+  for lang in en tr; do
+    mk_stub
+    if [ "$lang" = en ]; then mk_project "$EN_CONFIG"; else mk_project; fi
+    # its own deny is printed before it stalls: it must not stand beside ours
+    printf "printf '%%s\\n' '%s'; sleep 8\n" "$DENY" > "$STUB/behave"
+    timed_ad guard-edit.sh "$(shell_payload)"
+    budget_deny "$lang"
+  done
+}
+
+@test "deadline: a single child's own deny wins over the adapter's" {
+  mk_stub; mk_project "$EN_CONFIG"
+  local t; t="$(ms)"
+  MEMOKIT_TEST_BURN=1 real guard-edit.sh "$(shell_payload)"
+  [ $(($(ms) - t)) -lt 5000 ]
+  [ "$(decision)" = deny ]
+  [ "$(reason)" = "$(. "$HOOKS/messages/en.sh"; printf '%s' "$MK_T_GE_BUDGET_STATIC")" ]
+}
+
+@test "deadline: two judgements that are late only together are denied" {
+  mk_stub; mk_project
+  printf 'sleep 2.5\n' > "$STUB/behave"
+  timed_ad guard-edit.sh "$(at copilot-write-main '.tool_input.file_path="/elsewhere"')"
+  [ "$(calls guard-edit.sh)" = 2 ]
+  budget_deny tr
+}
+
+@test "deadline: the adapter's own split step stalled is denied" {
+  mk_stub; mk_project
+  jq_shim 3 'sleep 8'
+  PATH="$SHIM:$PATH" timed_ad guard-edit.sh "$(patch_payload "$(patch_of src/a src/b)" "+ {cwd:\"$PROJ\"}")"
+  [ "$(calls guard-edit.sh)" = 0 ]
+  budget_deny tr
+}
+
+@test "deadline: a stalled root lookup is denied within 5 s" {
+  mk_stub; mk_project "$EN_CONFIG"
+  local bin dir
+  bin="$(mktemp -d "${MK_FIXTMP}/gitbin.XXXXXX")"
+  printf '#!/bin/bash\nexec /bin/sleep 8\n' > "$bin/git"
+  chmod +x "$bin/git"
+  for dir in "" "$PROJ/src"; do
+    if [ -n "$dir" ]; then export CLAUDE_PROJECT_DIR="$dir"; else unset CLAUDE_PROJECT_DIR; fi
+    PATH="$bin:$PATH" timed_ad guard-edit.sh "$(shell_payload)"
+    budget_deny en
+  done
+}
+
+@test "deadline: one that fires once the answer is ready adds no second one" {
+  mk_stub; mk_project
+  printf "printf '%%s\\n' '%s'\n" "$DENY" > "$STUB/behave"
+  # late2 holds the answer back, past the wall, once it is decided
+  MEMOKIT_TEST_BURN=late2 timed_ad guard-edit.sh "$(shell_payload)"
+  [ "$took" -ge 3600 ]
+  [ "$rc" -eq 0 ]
+  [ "$(cat "$STUB/out")" = "$DENY" ]
+}
+
+@test "deadline: in time, a child's exit code, output and the split's exit 2 come through" {
+  mk_stub; mk_project
+  printf '%s\n' 'echo "child ş"; echo boom >&2; exit 2' > "$STUB/behave"
+  ad guard-edit.sh "$(shell_payload)"
+  [ "$rc" -eq 2 ]
+  [ "$(cat "$STUB/out")" = "child ş" ]
+  [ "$(cat "$STUB/err")" = boom ]
+  mk_stub
+  files=""; for i in $(seq 1 21); do files="$files src/f$i"; done
+  # the fifth jq call of the adapter builds the split deny
+  jq_shim 5
+  PATH="$SHIM:$PATH" ad guard-edit.sh "$(patch_payload "$(patch_of $files)" "+ {cwd:\"$PROJ\"}")"
+  [ "$rc" -eq 2 ]
+  [ ! -s "$STUB/out" ]
+  case "$(cat "$STUB/err")" in *DMO*21*) ;; *) cat "$STUB/err"; false ;; esac
+}
+
+# sleep_log -- a PATH dir whose sleep logs "pid seconds": the adapter's
+# watchdog is the only one here that calls it (the stubs use /bin/sleep).
+sleep_log() {
+  SHIM="$(mktemp -d "${MK_FIXTMP}/sleepbin.XXXXXX")"
+  cat > "$SHIM/sleep" <<EOF
+#!/bin/bash
+echo "\$\$ \$1" >> "$SHIM/log"
+exec /bin/sleep "\$@"
+EOF
+  chmod +x "$SHIM/sleep"
+}
+# armed HOOK PAYLOAD -- runs the adapter; prints what its watchdog slept.
+armed() {
+  sleep_log
+  PATH="$SHIM:$PATH" ad "$@"
+  cat "$SHIM/log" 2>/dev/null || true
+}
+
+@test "deadline: armed for a guard in a memokit project, and no sleep is left behind" {
+  mk_stub; mk_project
+  printf '/bin/sleep 0.5\n' > "$STUB/behave"
+  local h got
+  for h in guard-edit.sh guard-destructive.sh guard-subagent-authority.sh; do
+    got="$(armed "$h" "$(shell_payload)")"
+    case "$got" in *" 3."*) ;; *) echo "$h not armed: $got"; false ;; esac
+    /bin/sleep 0.3
+    if kill -0 "${got%% *}" 2>/dev/null; then echo "$h: sleep left: $got"; false; fi
+  done
+}
+
+@test "deadline: armed for a subagent judged by the snapshot after the config is gone" {
+  mk_project
+  local sid
+  sid="$(fx copilot-write-subagent | jq -r .parent_agent_id)"
+  real session-start.sh "$(at copilot-session-start ".session_id=\"$sid\" | .cwd=\"$PROJ\"")"
+  rm "$PROJ/.claude/memokit.json"
+  mk_stub
+  printf '/bin/sleep 0.5\n' > "$STUB/behave"
+  [ -n "$(armed guard-edit.sh "$(at copilot-write-subagent)")" ]
+  # and it is kept: the deadline is started before anything is known
+  printf '/bin/sleep 8\n' > "$STUB/behave"
+  timed_ad guard-edit.sh "$(at copilot-write-subagent)"
+  budget_deny tr
+}
+
+@test "deadline: not kept without memokit; not armed when switched off, for Claude Code or another hook" {
+  mk_stub
+  mk_project none
+  # it is armed for a moment there: a hook slower than the wall is not denied,
+  # and no watchdog sleep stays behind
+  printf '%s\n' '/bin/sleep 4; echo slow; exit 2' > "$STUB/behave"
+  local got
+  ad guard-edit.sh "$(shell_payload)"
+  [ "$rc" -eq 2 ]
+  [ "$(cat "$STUB/out")" = slow ]
+  # a fast hook, so the watchdog is not over by itself; its sleep may be ended
+  # before it logs, the time bound holds then too
+  printf ':\n' > "$STUB/behave"
+  sleep_log
+  PATH="$SHIM:$PATH" timed_ad guard-edit.sh "$(shell_payload)"
+  [ "$took" -lt 3000 ] || { echo "took $took ms"; false; }
+  got="$(cat "$SHIM/log" 2>/dev/null || true)"
+  if [ -n "$got" ] && kill -0 "${got%% *}" 2>/dev/null; then echo "sleep left: $got"; false; fi
+  printf '/bin/sleep 0.5\n' > "$STUB/behave"
+  mk_project
+  got="$(MEMOKIT_GUARD_OFF=1 armed guard-edit.sh "$(shell_payload)")"; [ -z "$got" ] || { echo "guard off: $got"; false; }
+  got="$(MEMOKIT_CAREFUL_OFF=1 armed guard-destructive.sh "$(shell_payload)")"; [ -z "$got" ] || { echo "careful off: $got"; false; }
+  got="$(MEMOKIT_GUARD_OFF=1 armed guard-destructive.sh "$(shell_payload)")"; [ -z "$got" ] || { echo "careful, guard off: $got"; false; }
+  got="$(armed guard-edit.sh "$(bash_payload ls)")"; [ -z "$got" ] || { echo "claude: $got"; false; }
+  got="$(armed session-start.sh "$(at copilot-session-start)")"; [ -z "$got" ] || { echo "no guard: $got"; false; }
+  # the careful switch is for guard-destructive.sh only
+  got="$(MEMOKIT_CAREFUL_OFF=1 armed guard-edit.sh "$(shell_payload)")"; [ -n "$got" ] || { echo "careful off disarmed guard-edit"; false; }
 }
