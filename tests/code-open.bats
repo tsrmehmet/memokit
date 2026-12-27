@@ -173,11 +173,15 @@ external_line() {
 }
 
 @test "no external role: the opening does not say it" {
-  printf '%s' '{"version":1,"project":{"name":"Demo","tag":"DMO"},"roles":{"codex":{"analyst":{"model":"gpt-a"},"coder":{"model":"gpt-c"},"reviewer":{"model":"gpt-r"}}}}' > "$PROJ/.claude/memokit.json"
-  open
-  has_out 'reviewer: codex gpt-r'
-  lacks "$output" 'A role of another tool'
-  lacks "$output" 'external.md'
+  local t
+  for t in codex antigravity; do
+    printf '{"version":1,"project":{"name":"Demo","tag":"DMO"},"roles":{"%s":{"analyst":{"model":"gpt-a"},"coder":{"model":"gpt-c"},"reviewer":{"model":"gpt-r"}}}}' "$t" > "$PROJ/.claude/memokit.json"
+    open "$t"
+    [ "$status" -eq 0 ]
+    has_out "reviewer: $t gpt-r"
+    lacks "$output" 'A role of another tool'
+    lacks "$output" 'external.md'
+  done
 }
 
 @test "an external role with the longest inputs: at most 10,000 bytes, the line whole" {

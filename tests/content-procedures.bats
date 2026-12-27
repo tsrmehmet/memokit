@@ -685,7 +685,7 @@ PY
   wr="$(grep -nF -m1 'Write the file only after the yes.' "$f" | cut -d: -f1)"
   [ -n "$ask" ] && [ -n "$wr" ] && [ "$ask" -lt "$wr" ] || { echo "ask $ask write $wr"; false; }
   flat code/codex-git.md 'before the first commit, worktree or merge of a code project'
-  flat code/codex-git.md 'already holds the profile, ask nothing.'
+  flat code/codex-git.md 'already holds the profile, skip the profile question.'
   flat code/codex-git.md 'An existing `.codex/config.toml` is never overwritten: show the lines to add'
   flat code/codex-git.md 'above the first `[table]` line, else Codex ignores it without a word'
   flat code/codex-git.md 'must not be combined'
@@ -696,12 +696,26 @@ PY
   flat code/codex-git.md 'never an empty commit'
   flat code/codex-git.md 'A running session does not read a profile written during it (measured)'
   flat code/codex-git.md 'so the commit right after the yes is refused at `.git`'
-  flat code/codex-git.md 'Say so and go on by approvals in this session; the profile counts from the next one.'
+  flat code/codex-git.md 'Say so and go on by approvals in this session with the user'\''s yes to local git operations. The profile counts from the next session.'
   flat code/codex-git.md 'A task that says to commit or merge, and an answer about the user'\''s own approval setting, are no answer to this question: ask it all the same.'
-  flat code/codex-git.md 'In a session that started with it, do steps 2 and 3 of "Yes" once.'
+  flat code/codex-git.md 'In a session that started with the profile, ask neither question and do steps 2 and 3 of "Yes" once.'
   flat code/codex-git.md 'After that commit in the new session (before it all of `.git` is refused, so a refusal proves nothing), from the main project root:'
   flat code/codex-git.md 'do not ask again in this session'
   flat code/codex-git.md '`git branch --list`'
+}
+
+@test "codex-git.md: the profile question also asks for local git authorization" {
+  local f=code/codex-git.md
+  flat "$f" 'In the same message, ask for the user'\''s yes to local commits, worktrees and merges in this flow for this session. Name the branch and say that there will be no push.'
+  flat "$f" 'Until the profile counts, each of these operations needs an approval. Codex may grant it itself (`auto_review`) or refuse it if the user has not clearly authorized the operation. In a trial it refused a commit once, and all three commits passed after an explicit yes.'
+  flat "$f" 'A yes to either question answers only that question. If the user answers only one, ask for the other. Go on with local git writes only after the user says yes to them.'
+  flat "$f" 'If the profile is already on disk but this session started without it, ask only for the yes to local git operations.'
+}
+
+@test "codex-git.md: declining the profile still uses the local git yes and a refusal goes to the user" {
+  local f=code/codex-git.md
+  sed -n '/^## No$/,/^## /p' "$PROCS/$f" | grep -qF 'Go on by approvals with the user'\''s yes to local git operations and do not ask again in this session about the profile.'
+  flat "$f" 'If Codex refuses an approval despite that yes, show the user the refusal and **ask the user** how to proceed. Do not work around the refusal.'
 }
 
 @test "codex-git.md: an own setting stops the write, and the hooks probe asks for no approval" {
@@ -722,6 +736,10 @@ PY
 @test "tools.md: the Codex git writes point to codex-git.md" {
   row="$(grep -E '^\| git writes \|' "$PROCS/tools.md" | awk -F'|' '{ print $4 }')"
   case "$row" in *'`<core>/procedures/code/codex-git.md`'*) ;; *) echo "$row"; false ;; esac
+}
+
+@test "tools.md: Codex can refuse a git write approval" {
+  grep -E '^\| git writes \|' "$PROCS/tools.md" | awk -F'|' '{ print $4 }' | grep -qF 'or refuse it'
 }
 
 @test "the Codex switch: the line stands above the first table" {

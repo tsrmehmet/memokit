@@ -52,10 +52,10 @@ load helpers
 }
 @test "changelog: the entry matches plugin.json version, core manifests agree and are not ahead" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.17.0" ]
-  # core/ changed in 0.17.0
+  [ "$v" = "0.17.1" ]
+  # core/ changed in 0.17.1
   c="$(jq -r .version "$MK_REPO/core/.codex-plugin/plugin.json")"
-  [ "$c" = "0.17.0" ]
+  [ "$c" = "0.17.1" ]
   [ "$(jq -r .version "$MK_REPO/core/.antigravity-plugin/plugin.json")" = "$c" ]
   [ "$(printf '%s\n%s\n' "$c" "$v" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$c" ]
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
@@ -64,6 +64,14 @@ load helpers
     'approval of the hooks' 'adapter'; do
     printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
   done
+}
+@test "changelog: 0.17.1 announces both fixes and new Codex hook approval" {
+  local sec
+  grep -m 1 '^## ' "$MK_REPO/CHANGELOG.md" | grep -Eq '^## 0\.17\.1 — [0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  sec="$(awk '/^## 0\.17\.1 /{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  holds "$sec" 'asks for approval of local commits in that session' \
+    'Only subagent reports end with `temp left: <size>`.' \
+    '`core/` changed, so Codex asks for a new approval of the hooks after this update.'
 }
 @test "changelog: the 0.17.0 entry says what a user of code projects must know" {
   sec="$(awk '/^## 0\.17\.0/{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
@@ -361,6 +369,13 @@ holds() {
     'approvals_reviewer = "user"' 'ilk `[table]` satırının üstünde' '`.memokit/runs/`' 'yalnız git yakalar' \
     'hiçbir koruma' 'Denenmeyenler' '`sandbox_mode`' \
     'ekransız (headless)' 'Claude Code'\''un başlattığı' 'başlangıcından kapanışına kadar' 'kurulu eklenti hiç' 'becerilerinin kopyalarıyla' 'profili okumaz (ölçüldü)' 'sonraki oturumdan itibaren'
+}
+
+@test "README 0.17.1: Codex asks for approval of local commits in both languages" {
+  holds "$(readme_sec 'Code projects in Codex and Antigravity' | grep -F '**Commits in Codex.**')" \
+    'and in the same question asks you to approve local commits in that session.'
+  holds "$(tr_part | grep -F '**Codex ve Antigravity'\''de kod projeleri.**')" \
+    've aynı soruda o oturumdaki yerel commit'\''ler için de onayınızı ister.'
 }
 
 @test "README 0.17.0: no sentence that this version makes wrong" {

@@ -258,10 +258,12 @@ why() { MKC_WHY=1 root "$1"; }
     config "$filter"
     cfg
     has "rc=1"; has "ERR=$key"
+    has "CLAUDE=300000"; has "CODEX=175000"; has "ANTIGRAVITY=175000"
   done
   printf '{' > "$PROJ/.memokit/config.json"
   cfg
   has "rc=1"; has "ERR=parse"
+  has "CLAUDE=300000"; has "CODEX=175000"; has "ANTIGRAVITY=175000"
 }
 
 @test "the antigravity limit: default, set value, and the other tools keep theirs" {

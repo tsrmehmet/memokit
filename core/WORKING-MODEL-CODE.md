@@ -19,7 +19,7 @@ Say done, passing or fixed only after a command shows it. A subagent's report is
 `docs/STATE.md` says where the work stands; a handoff rewrites and commits it (the handoff procedure). On "devam et" or "continue", follow the resume procedure. When memokit warns about the context size, reach a safe point and hand off.
 
 ## §7 Temp space and disk
-Temp files go in a folder from `mktemp -d`, named in your report; delete only a folder you created. Never `cp -R` a repo folder. End every report with `temp left: <size>`.
+Temp files go in a folder from `mktemp -d`, named in your report; delete only a folder you created. Never `cp -R` a repo folder. End each subagent report with `temp left: <size>`. The orchestrator omits that line from answers to the user.
 
 ## §8 Design quality
 SOLID, balanced by KISS and YAGNI: no abstraction without a second real use, no unrequested option. `docs/PATTERNS.md` wins.

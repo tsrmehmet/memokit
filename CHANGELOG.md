@@ -2,6 +2,12 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.17.1 — 2026-12-27
+
+- Codex's permission-profile question also asks for approval of local commits in that session.
+- Only subagent reports end with `temp left: <size>`.
+- `core/` changed, so Codex asks for a new approval of the hooks after this update.
+
 ## 0.17.0 — 2026-12-27
 
 ### Code projects in Codex and Antigravity

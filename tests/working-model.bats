@@ -125,6 +125,12 @@ SHORT="$MK_REPO/core/WORKING-MODEL-CODE.md"
   [ "$(LC_ALL=C wc -c < "$SHORT" | tr -d ' ')" -le 3000 ]
   [ "$(grep '^## ' "$SHORT")" = "$(grep -E '^## §([1-4]|7|8|9|10) ' "$MK_REPO/WORKING-MODEL.md")" ] || { grep '^## ' "$SHORT"; false; }
 }
+@test "short model: only subagent reports end with temp left" {
+  local sec
+  sec="$(sed -n '/^## §7/,/^## §8/p' "$SHORT")"
+  grep -qF 'End each subagent report with `temp left: <size>`.' <<< "$sec"
+  grep -qF 'The orchestrator omits that line from answers to the user.' <<< "$sec"
+}
 @test "short model: the sentences the trials proved necessary" {
   grep -qF 'The user has chosen these subagents and explicitly requests them' "$SHORT"
   grep -qF 'Wait for the coder, then start the reviewer' "$SHORT"

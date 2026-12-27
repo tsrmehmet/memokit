@@ -202,6 +202,7 @@ code_project() {
   printf '{' > "$code/.claude/memokit.json"
   hook open "$(payload session-start "$code")"
   context_of SessionStart | grep -qF 'memokit.json cannot be read'
+  [ "$(sm)" = none ]
   usage_record 250000 > "$TR"
   silent context "$(payload post-tool-use "$code")"
 }
@@ -383,6 +384,22 @@ ext_config() {
   [ "$status" -eq 0 ]
   [ "$(sm)" = none ]
   want="$("$MK_BASH" "$d/core/bin/memokit-state.sh" open --tool codex --dir "$PROJ" --session "$(payload session-start | jq -r .session_id)")"
+  [ "$(context_of SessionStart)" = "$want" ]
+  lacks "$output" junk
+  lacks "$output" boom
+}
+
+@test "code project: a failing notice changes neither the opening nor the exit code" {
+  local code d want
+  code_project '{"tool":"claude","model":"opus","fallback":"gpt-c"}'
+  d="$(mktemp -d "${MK_FIXTMP}/plug.XXXXXX")"
+  cp -R "$CORE" "$d/core"
+  mv "$d/core/bin/memokit-roles.sh" "$d/core/bin/real-roles.sh"
+  printf '#!/usr/bin/env bash\nif [ "$1" = notice ]; then echo junk; echo boom >&2; exit 9; fi\nexec bash "${0%%/*}/real-roles.sh" "$@"\n' > "$d/core/bin/memokit-roles.sh"
+  run "$MK_BASH" "$d/core/codex/hook.sh" open <<< "$(payload session-start "$code")"
+  [ "$status" -eq 0 ]
+  [ "$(sm)" = none ]
+  want="$("$MK_BASH" "$d/core/bin/memokit-code-open.sh" --tool codex --dir "$code")"
   [ "$(context_of SessionStart)" = "$want" ]
   lacks "$output" junk
   lacks "$output" boom
