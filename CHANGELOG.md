@@ -2,6 +2,14 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.19.0 — 2026-12-28
+
+- Upkeep, a new skill (`/memokit:upkeep`, `$memokit:upkeep` in Codex, `/upkeep` in Antigravity, or say "bakım yap"): it checks the rules and skills that a project loads, proposes what to delete, change or move, and changes nothing without your yes. It never starts by itself.
+- A script measures: the loaded files and their size, dead references, exact repeats, skills with their description size and use, a skill that is there twice. Where a tool keeps no record of use it says "unknown".
+- A rule that the model may no longer need is removed only on trial, with its text kept in a record, so that it can be put back. Records are in `docs/upkeep/`; text that git does not track (in a project without git: text outside its folder) is recorded in `~/.memokit/upkeep/`. A skill is moved aside, not deleted.
+- Resume says in one line when an upkeep is due (this project has no record with the current model, or the last one is 60 days old). "Later" silences it for 14 days.
+- `core/` changed, so Codex asks for a new approval of the hooks after this update.
+
 ## 0.18.0 — 2026-12-28
 
 - Companion skills: a procedure and a list (`core/procedures/skills.md`, `skill-list.md`) for the skills that fit a project; they are switched on in the project only, and only after your yes; a project that is already set up is offered them by init too.

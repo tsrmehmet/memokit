@@ -1515,3 +1515,19 @@ pin() {
   p="${l%%"$a"*}"; q="${l%%"$b"*}"; r="${l%%"$c"*}"
   [ "${#p}" -lt "${#q}" ] && [ "${#q}" -lt "${#r}" ] || { echo "order: list ${#p}, asked ${#q}, role step ${#r}"; false; }
 }
+
+# --- upkeep -------------------------------------------------------------------
+@test "upkeep entry: resume's frontmatter, gated on either config, one pointer" {
+  local f="$MK_REPO/skills/upkeep/SKILL.md" g p
+  [ "$(sed -n 1p "$f")" = '---' ]
+  [ "$(sed -n 2p "$f")" = 'name: upkeep' ]
+  sed -n 3p "$f" | grep -qF "description: $BOTH_DESC"
+  sed -n 3p "$f" | grep -qF 'bakım yap'
+  [ "$(sed -n 4p "$f")" = '---' ]
+  g="$(line_of "$f" 'no `.claude/memokit.json` and no `.memokit/config.json`')"
+  p="$(line_of "$f" '${CLAUDE_PLUGIN_ROOT}/core/procedures/upkeep.md')"
+  [ -n "$g" ] && [ -n "$p" ] && [ "$g" -lt "$p" ] || { echo "gate $g, pointer $p"; false; }
+  [ "$(grep -c 'procedures/upkeep\.md' "$f")" -eq 1 ]
+  [ -f "$MK_REPO/core/procedures/upkeep.md" ]
+  [ "$(wc -l < "$f" | tr -d ' ')" -le 15 ]
+}

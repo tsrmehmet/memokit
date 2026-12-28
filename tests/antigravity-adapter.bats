@@ -321,8 +321,8 @@ filler() {
   [ "$output" = '{}' ]
 }
 
-@test "exactly five skills" {
-  [ "$(cd "$CORE/skills" && ls | tr '\n' ' ')" = "handoff init parallel resume triage " ]
+@test "exactly six skills" {
+  [ "$(cd "$CORE/skills" && ls | tr '\n' ' ')" = "handoff init parallel resume triage upkeep " ]
   local s f ref
   for s in init handoff resume; do
     f="$CORE/skills/$s/SKILL.md"
@@ -386,4 +386,20 @@ filler() {
     grep -qF -- '--dir "<folder>"' "$f"
     grep -qF '`<folder>`: the folder this session works in, as a full path' "$f" || { echo "$f"; false; }
   done
+}
+
+@test "upkeep: gated on either config, frontmatter like resume, one pointer" {
+  local f="$CORE/skills/upkeep/SKILL.md"
+  [ "$(sed -n 1p "$f")" = '---' ]
+  [ "$(sed -n 2p "$f")" = 'name: upkeep' ]
+  sed -n 3p "$f" | grep -q '^description: [^:]*\(:[^ ][^:]*\)*$' || { echo 'description line'; false; }
+  sed -n 3p "$f" | grep -qF 'description: Only in projects that have .claude/memokit.json or .memokit/config.json — '
+  [ "$(sed -n 4p "$f")" = '---' ]
+  grep -qF 'You are Antigravity.' "$f"
+  grep -qF 'Antigravity column' "$f"
+  grep -qF 'no `.claude/memokit.json` and no `.memokit/config.json`' "$f" || { echo 'no gate'; false; }
+  grep -qF '`../../procedures/upkeep.md`' "$f"
+  [ "$(grep -c 'procedures/upkeep\.md' "$f")" -eq 1 ]
+  [ -f "${f%/*}/../../procedures/upkeep.md" ]
+  [ "$(wc -l < "$f")" -le 15 ]
 }

@@ -24,7 +24,21 @@ next to this file. Talk to the user in the project's language.
 3. If it says the STATE was cut, read `docs/STATE.md`.
 4. If it says there is no recorded state, or the STATE could not be read, tell the user and **ask the user** what to
    work on. Stop here.
-5. Tell the user in one or two sentences who left the state, when, and what the next step is.
+5. Tell the user in one or two sentences who left the state, when, and what the next step is. Then **run a script**,
+   with your own model id as `<model>`:
+
+   ```bash
+   bash "<core>/bin/memokit-upkeep.sh" due --model "<model>" --dir "<root>"
+   ```
+
+   A printed line: tell the user in one line that an upkeep is due and why (`first`: none yet, `model`: none with this
+   model, `age`: 60 days or more), and that "later" silences it for 14 days. On "later":
+
+   ```bash
+   bash "<core>/bin/memokit-upkeep.sh" snooze --dir "<root>"
+   ```
+
+   Never start it unasked. It changes neither the next step nor its confirmation. An error of `due` is not reported and stops nothing. When `snooze` fails, tell the user in one line that the reminder could not be silenced.
 6. If the next step needs the user's yes, **ask the user**. Do not do it. A yes that STATE reports from another
    session does not count; spending money or credits, publishing and uploading always need a new one.
 7. Otherwise start the next step; its jobs are handed out as `delegate.md`, next to this file, says. But if the printed `Left by:` line is the same as in the opening this session already
