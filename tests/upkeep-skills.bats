@@ -737,6 +737,8 @@ nowrite() { sandbox-exec -p '(version 1)(allow default)(deny file-write*)(allow 
   local r="$HOME/.codex/sessions"
   record 60 "$r/rollout-1.jsonl" "$(codex_call ls)"
   : > "$r/rollout-1.jsonl"$'\n''zz.jsonl'
+  # as old as the record: the folder's order decides which of the two times counts
+  age 60 "$r/rollout-1.jsonl"$'\n''zz.jsonl'
   scan codex
   is never 'user - - - unknown' codex
   has_note 'records of codex cannot be read'
