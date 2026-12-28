@@ -403,8 +403,12 @@ cmd_begin_write() {
     state_backup="$backup"
     back_up "$draft" "$drafted"
     kept="$backup"; backup="$state_backup"
+    if [ -n "$state" ]; then
+      printf "memokit: this session's earlier draft is kept as .memokit/backup/%s; docs/STATE.md may be newer: read both and write a new draft that carries over what is still true.\n" "$kept"
+    else
+      printf "memokit: this session's earlier draft is kept as .memokit/backup/%s; read it and write a new draft that carries over what is still true.\n" "$kept"
+    fi
     rm -f "$draft" 2>/dev/null || fail "cannot remove $draft. Nothing is marked."
-    printf "memokit: this session's earlier draft is kept as .memokit/backup/%s; docs/STATE.md may be newer: read both and write a new draft that carries over what is still true.\n" "$kept"
   fi
   put_file "$root/.memokit/session/$key.writing" "$sum
 $backup" || fail 'cannot write .memokit/session. Nothing is marked.'
@@ -463,7 +467,7 @@ uncommitted() {
   repo_filter
   case $? in
     0)
-      printf "The list of uncommitted files is skipped: this repository's git config defines a content filter, which git status would run.\n"
+      printf "The list of uncommitted files is skipped: this repository's git config defines a content filter or a git-lfs extension command, which git status would run.\n"
       return 0
       ;;
     1) ;;

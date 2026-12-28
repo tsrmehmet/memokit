@@ -51,10 +51,9 @@
 #   MK_TEMP_SCRATCH stays the old <session dir>/scratchpad. s/* is never
 #   scanned, so no other session's dir is picked up by guessing. The record is
 #   agent-writable transcript content, though: a forged record can still name
-#   another session's scratchpad of the same user (accepted residual, see
-#   docs/DECISIONS.md 2026-12-06; narrower than the earlier mtime-staleness
-#   trust). Consumers use $MK_TEMP_SCRATCH, never
-#   $MK_TEMP_SESSION_DIR/scratchpad.
+#   another session's scratchpad of the same user (accepted residual;
+#   narrower than the earlier mtime-staleness trust). Consumers use
+#   $MK_TEMP_SCRATCH, never $MK_TEMP_SESSION_DIR/scratchpad.
 # - Birth time: BSD `stat -f %B` works on APFS (e.g. B=1792286705 for a live
 #   session dir). Old session dirs have mtime refreshed to ~00:00 by a system
 #   cleaner (measured: B=1791470085 [11 Oct] but m=1792270807 [18 Oct 00:00]),

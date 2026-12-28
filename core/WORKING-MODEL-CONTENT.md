@@ -18,3 +18,5 @@ This project has no code guards. These rules hold in every tool that opens it.
    overflow state: `docs/HISTORY.md` (not read at the start).
 9. **Orchestrate.** This session plans, hands out, checks and talks to the user; subagents do the work, as the
    delegate procedure named above says.
+10. **Skills.** A new kind of work that no available skill covers: go by "Search" of memokit's `skills.md` (next to
+    the delegate procedure named above); never install a skill unasked or at user level.

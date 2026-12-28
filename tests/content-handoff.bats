@@ -775,6 +775,7 @@ skipped() {
   git config --global filter.evil.clean cat
   git -C "$PROJ" config lfs.extension.x.clean "touch '$RAN'; cat"
   skipped
+  says 'git-lfs extension command'
 }
 
 @test "git repo: a git-lfs extension with an upper-case key skips the list" {
@@ -1264,6 +1265,33 @@ one_tool() { mk_content_project; mk_open claude aaaa1111; rc 0; mk_open claude c
   says 'docs/STATE.md may be newer'
   [ ! -e "$(draft)" ]
   cmp "$PROJ/.memokit/backup/$(draft_kept)" "$BATS_TEST_TMPDIR/draft"
+}
+
+@test "begin-write without a STATE names the draft's backup and does not say STATE is newer" {
+  mk_content_project
+  rm "$PROJ/docs/STATE.md"
+  mk_open
+  state "yarım"
+  cp "$(draft)" "$BATS_TEST_TMPDIR/draft"
+  begin; rc 0
+  cmp "$PROJ/.memokit/backup/$(draft_kept)" "$BATS_TEST_TMPDIR/draft"
+  says 'carries over what is still true'
+  lacks "$output" 'may be newer'
+}
+
+@test "a draft that cannot be removed -> exit 6, its backup is named, no mark" {
+  mk_content_project
+  mk_open
+  state "yarım"
+  cp "$(draft)" "$BATS_TEST_TMPDIR/draft"
+  fake_bin rm 'case "$*" in *.draft.md) exit 1 ;; esac
+exec /bin/rm "$@"'
+  begin
+  rc 6
+  says 'cannot remove'
+  cmp "$(draft)" "$BATS_TEST_TMPDIR/draft"
+  cmp "$PROJ/.memokit/backup/$(draft_kept)" "$BATS_TEST_TMPDIR/draft"
+  [ ! -e "$PROJ/.memokit/session/$KEY.writing" ]
 }
 
 @test "a successful verify leaves no draft and no mark" {

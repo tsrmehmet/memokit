@@ -358,6 +358,13 @@ unreadable_state() {
   done
 }
 
+@test "working model: a new kind of work leads to a skill search, never to an unasked install, once" {
+  local m="$MK_REPO/core/WORKING-MODEL-CONTENT.md" want
+  want='10. **Skills.** A new kind of work that no available skill covers: go by "Search" of memokit'\''s `skills.md` (next to the delegate procedure named above); never install a skill unasked or at user level.'
+  tr '\n' ' ' < "$m" | tr -s ' ' | grep -qF -- "$want" || { echo "rule 10 missing"; false; }
+  [ "$(grep -c 'skills\.md' "$m")" -eq 1 ]
+}
+
 @test "working model file is at most 3072 bytes" {
   [ "$(wc -c < "$MK_REPO/core/WORKING-MODEL-CONTENT.md")" -le 3072 ]
 }

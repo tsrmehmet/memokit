@@ -113,6 +113,10 @@ load helpers
   done
   printf '%s' "$sec" | grep -F 'superpowers:subagent-driven-development' | grep -qF '/memokit:parallel' || { echo map; false; }
 }
+@test "companion skills: §1 says init offers superpowers per project; the short model has the new-kind-of-work sentence once" {
+  holds "$(grep -F 'is the base practice' "$MK_REPO/WORKING-MODEL.md")" '(init offers it per project)'
+  [ "$(grep -cF 'A new kind of work without a fitting skill: go by `procedures/skills.md` (Search) of the memokit folder; never install a skill unasked or at user level.' "$MK_REPO/core/WORKING-MODEL-CODE.md")" -eq 1 ]
+}
 @test "0.9.2: §2 carries the push-on-wait rule" {
   sec="$(sed -n '/^## §2/,/^## §3/p' "$MK_REPO/WORKING-MODEL.md")"
   for s in 'Push on wait' '`PushNotification`' 'status: "proactive"' 'under 200 characters' 'no retry, no mention to the user' 'before its final text' 'write the line `PushNotification unavailable`' 'A Stop check enforces it'; do

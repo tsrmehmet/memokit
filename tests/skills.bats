@@ -562,6 +562,12 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   f="$MK_REPO/skills/init/SKILL.md"
   has_all "$f" 'is unreadable' 'a broken or unreadable link' 'fix its permissions' 'adopt without it' '"kept in place: unreadable, not adopted"' 'never edited or removed' 'skips memokit'"'"'s CLAUDE.md edit'
 }
+@test "init adopt: the clean-tree check and an unreadable source name what to fix" {
+  f="$MK_REPO/skills/init/SKILL.md"
+  has_all "$f" 'A tracked file that cannot be read also shows up there, so file permissions may be the cause' \
+    'fix its permissions (for a broken link: restore the target or remove the link)'
+  holds "$(grep '^- Other-tool sources' "$f")" 'Windsurf, Devin, Cline'
+}
 @test "init adopt: scoped rules go to .claude/rules with paths" {
   f="$MK_REPO/skills/init/SKILL.md"
   has_all "$f" '.claude/rules/' 'paths:'
@@ -695,10 +701,36 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   printf '%s' "$c" | grep -qF 'docs/BACKLOG.md' || { echo collect; false; }
   printf '%s' "$t" | grep -qF 'docs/BACKLOG.md' || { echo table; false; }
   printf '%s' "$t" | grep -qF 'added/closed' || { echo closed; false; }
-  printf '%s' "$v" | grep -qF 'every deferred item has a backlog row' || { echo verify; false; }
+  printf '%s' "$v" | grep -qF 'Every deferred item has a backlog row' || { echo verify; false; }
   printf '%s' "$d" | grep -F 'docs/BACKLOG.md' | grep -qF 'first need' || { echo create; false; }
   printf '%s' "$v" | grep -qF 'count them, do not recall' || { echo count; false; }
   printf '%s' "$t" | grep -qF 'answered by its trigger, not stamped' || { echo nostamp; false; }
+}
+@test "0.17.2: handoff step 4 prints a four-column table with every item kind and the stamp" {
+  t="$(sed -n '/^4\. \*\*PRINT/,/^5\. /p' "$HAN")"
+  for s in '| # | Work item | Next session can start without asking? | Written where |' '|---|---|---|---|' \
+    'in the reply, before trimming and committing' 'One row per handed-over item' \
+    'unfinished work' 'uncommitted changes' 'pending subagent results' 'pending council syntheses' \
+    'unwritten decisions from step 2' 'rows added/closed this session' 'A row is NO when' 'Stamp every NO row' \
+    'would have to ask' 'an option is unchosen' 'the user did not approve its cost/time' \
+    'TALK FIRST, NO CODE' 'ÖNCE KONUŞ, KOD YAZMA' 'with costs and your recommendation' 'docs/HISTORY.md' \
+    'referenced from STATE' 'With nothing to hand over, one row says so'; do
+    printf '%s' "$t" | grep -qF -- "$s" || { echo "missing: $s"; false; }
+  done
+  run grep -F -e 'Unambiguous?' -e 'Missing decision' -e 'all clear' "$HAN"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+}
+@test "0.17.2: the final text begins with the handoff table; no self-reported table question" {
+  l="$(grep -F '**Order of the final turn.**' "$HAN")"
+  a='write the final text: it begins with the handoff table of step 4, updated (copied there again)'
+  [[ "$l" == *"$a"*'then the summary of the outputs'*'the closing summary'*'the closing sentence below as the very last line of the reply. Nothing follows it.'* ]] || { echo "$l"; false; }
+  run grep -F 'Table printed' "$HAN"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  q="$(sed -n '/^10\. \*\*VERIFY/,/^11\. /p' "$HAN" | grep -F 'answer YES/NO for each')"
+  [ -n "$q" ]
+  # one question per line: none may ask whether the table was printed
+  bad="$(printf '%s\n' "$q" | tr '?' '\n' | grep -i 'table' | grep -i 'printed' || true)"
+  [ -z "$bad" ] || { echo "self-reported: $bad"; false; }
 }
 @test "0.9.0: resume routes discovery/design/tech-decision to /memokit:discover and mentions backlog rows" {
   f="$RESP"
@@ -710,11 +742,11 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   printf '%s' "$s6" | grep -qF 'docs/BACKLOG.md' || { echo backlog; false; }
   printf '%s' "$s6" | grep -qF 'trigger date has passed' || { echo trigger; false; }
 }
-@test "0.9.0 init new-project: asks only name, tag, language, then offers discovery" {
+@test "0.9.0 init new-project: asks only name, tag, language and what will be made, then offers discovery" {
   f="$MK_REPO/skills/init/SKILL.md"
   sec="$(awk '/^## 1\. New project/{p=1;next} /^### Questions asked/{p=0} p' "$f")"
   [ -n "$sec" ]
-  for s in 'Ask only these three' 'Project name' 'Language:' '`/memokit:discover`'; do
+  for s in 'Ask only these four' 'Project name' 'Language:' 'What will be made? (one sentence)' '`/memokit:discover`'; do
     printf '%s' "$sec" | grep -qF -- "$s" || { echo "missing: $s"; false; }
   done
   for s in 'Guarded dirs' 'Code graph' 'Team —'; do
@@ -736,7 +768,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   f="$MK_REPO/skills/init/SKILL.md"
   for s in '$INIT scaffold "$ROOT" <lang> new-project' '"guardedDirs": ["src","tests"]' 'an empty list is invalid' \
            '`/memokit:discover` revises the guarded dirs' 'Artifact is denied by default' '$INIT deny-tools "$ROOT" Artifact' \
-           'End by offering `/memokit:discover`'; do
+           'ask for a new session before `/memokit:discover`'; do
     grep -qF -- "$s" "$f" || { echo "missing: $s"; false; }
   done
 }
@@ -747,6 +779,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   grep -qF 'as in §2 skip path step 3' "$f"
   grep -qF '(§2 skip path step 4)' "$f"
   grep -qF '(§2 skip path step 5)' "$f"
+  grep -qF '(§2 skip path step 6)' "$f"
   sec="$(awk '/^### Questions asked/{p=1;next} /^## /{p=0} p' "$f")"
   for s in 'Guarded dirs' 'Docs to show' 'Code graph (graphify)' 'Artifact tool' 'convert.markitdown' 'Team —'; do
     printf '%s' "$sec" | grep -qF -- "$s" || { echo "missing: $s"; false; }
@@ -764,6 +797,9 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
     printf '%s' "$l" | grep -qF -- "$s" || { echo "missing: $s"; false; }
   done
   ! printf '%s' "$l" | grep -qF 'stop: already set up' || { echo 'the path only stops'; false; }
+  holds "$l" 'and offer the skill proposal of `${CLAUDE_PLUGIN_ROOT}/core/procedures/skills.md` ("Propose", "Install", "Record"' \
+    'without graphify, which only the graph question offers' 'no commit unless the user says so' \
+    'no role step and no skill proposal'
 }
 @test "init: git decides the kind, the user can correct it, without git init asks" {
   f="$MK_REPO/skills/init/SKILL.md"
@@ -827,14 +863,82 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
 @test "discover: phases, exit conditions, files" {
   f="$MK_REPO/skills/discover/SKILL.md"
   for s in '`discovery`' '`design`' '`tech-decision`' '`coding`' 'docs/PRODUCT.md' 'docs/DECISION-LIST.md' \
-           'docs/BACKLOG.md' 'docs/design/' 'superpowers:brainstorming' 'ui-ux-pro-max' 'impeccable' \
-           'review-animations' 'llm-council' 'superpowers:writing-plans' 'the orchestrator writes the mockups' \
-           'never added to `guardedDirs`' 'only if it is available' \
-           '`oil-motion`' 'built from generated or existing video/frames' \
+           'docs/BACKLOG.md' 'docs/design/' 'superpowers:brainstorming' 'the design skills that are available' \
+           'llm-council' 'superpowers:writing-plans' 'the orchestrator writes the mockups' \
+           'never added to `guardedDirs`' 'core/procedures/skill-list.md' \
            'offer `jury` on the served mockup' 'never a gate' 'only on the user'"'"'s word' \
            'server stopped afterwards' '<scratchpad>/jury-<screen>/' 'say in the offer that its first run downloads a headless browser' 'production-only items'; do
     grep -qF "$s" "$f" || { echo "missing: $s"; false; }
   done
+}
+@test "companion skills: init names the procedure on every path" {
+  local f="$MK_REPO/skills/init/SKILL.md" skip line
+  holds "$(grep '^- Discovery:' "$f")" 'core/procedures/skills.md` (Propose)' 'graphify is left to the graph question'
+  line="$(grep '^Start path with an answer' "$f")"
+  holds "$line" 'core/procedures/skills.md` (Propose)' 'before anything is written' 'without graphify' \
+    'unless the user answered it in the first message'
+  line="$(grep '^4\. The ignore lines' "$f")"
+  holds "$line" 'core/procedures/skills.md` (Install, Record)' 'ask for a new session before `/memokit:discover`'
+  skip="$(sed -n '/^\*\*Skip path (discovery skipped)/,/^## 3\./p' "$f")"
+  holds "$(grep '^5\. ' <<< "$skip")" 'The chosen skills, graphify included when the user said yes to its skill or its missing program in the graph question' \
+    'core/procedures/skills.md` (Install, Record)'
+  holds "$(grep '^6\. ' <<< "$skip")" 'Code graph'
+  line="$(grep '^2\. Ask once' "$f")"
+  holds "$line" 'core/procedures/skills.md` (Propose)' 'graphify is left to the graph question' 'the skill choice is a row of the table'
+  line="$(grep '^   5\. The ignore lines' "$f")"
+  holds "$line" 'then the chosen skills (§2 skip path step 5), then the code graph if the user said yes (§2 skip path step 6)' \
+    'core/procedures/skills.md` (Install, Record)'
+}
+@test "companion skills: the graph question offers the program and the project skill, without a command" {
+  local l
+  l="$(grep '^- Code graph (graphify)' "$MK_REPO/skills/init/SKILL.md")"
+  holds "$l" 'the program on the machine' "graphify's skill" 'core/procedures/skills.md'
+  holds "$l" "graphify's skill in the project whenever the project lacks it" \
+    'the program on the machine only when it is missing'
+  lacks "$l" 'graphify install'
+  holds "$(grep '^- Apply the answers:' "$MK_REPO/skills/discover/SKILL.md")" \
+    'or the project lacks graphify'"'"'s skill and the user said yes to it'
+}
+@test "companion skills: discover offers jury and llm-council only when available" {
+  local f="$MK_REPO/skills/discover/SKILL.md"
+  holds "$(grep -F 'offer `jury`' "$f")" 'offer `jury` on the served mockup, if it is available'
+  holds "$(grep -F 'offer `llm-council`' "$f")" 'offer `llm-council`, if it is available'
+}
+@test "companion skills: adopt may write the plugin entry of an approved installation, nothing else" {
+  holds "$(grep '^- Personal files' "$MK_REPO/skills/init/SKILL.md")" \
+    'the plugin entry that an installation the user approved writes' 'nothing else in that file'
+}
+@test "companion skills: discover installs before the graph build, asks for a new session, commits what an installation changed" {
+  local f="$MK_REPO/skills/discover/SKILL.md" l
+  holds "$(grep '^- Apply the answers:' "$f")" 'graphify is missing and the user said yes' \
+    'core/procedures/skills.md` (Install, Record) first' 'as in §2 skip path step 6'
+  holds "$(grep '^2\. ' "$f")" 'not listed in this session' 'ask the user for a new session before the phase goes on' 'docs/STATE.md'
+  l="$(grep '^- Commit the discovery outputs' "$f")"
+  holds "$l" 'if an installation changed them' 'skills-lock.json' '.gitignore' 'what the installed rows say they write'
+  holds "$(grep '^- On entering this phase' "$f" | tail -n 1)" 'graphify is left to the graph question'
+}
+@test "companion skills: README says where things are written, in both languages" {
+  local f="$MK_REPO/README.md" en tr
+  en="$(awk '/^## Companion skills/{p=1;next} /^## /{p=0} p' "$f")"
+  holds "$en" 'switched on in this project only' 'your user plugin folder' 'a yes of its own' \
+    'Content projects get the same offer at init' 'offered the installed skills once'
+  lacks "$en" 'never at user level'
+  holds "$(grep -F 'On a configured project `/memokit:init`' "$f")" 'offers to change the roles and the skill proposal' 'it does not scaffold'
+  tr="$(sed -n '/^\*\*Yardımcı skill/,/^\*\*İçerik projeleri/p' "$f")"
+  holds "$tr" 'yalnız bu projede etkin' 'kullanıcı eklenti klasörünüzde' 'ayrıca onay' \
+    'İçerik projeleri init sırasında aynı öneriyi alır' 'kurulu skill'"'"'ler bir kez önerilir'
+  lacks "$(cat "$f")" 'Eşlikçi'
+  lacks "$(cat "$f")" 'eşlikçi'
+}
+@test "companion skills: discover proposes on design and tech-decision only what is new, and names no skill of the list" {
+  local f="$MK_REPO/skills/discover/SKILL.md" sec s
+  for s in design tech-decision; do
+    sec="$(awk -v h="## Phase \`$s\`" '$0==h{p=1;next} /^## /{p=0} p' "$f")"
+    holds "$sec" 'core/procedures/skills.md' 'only what the discovery has added since init'
+  done
+  for s in review-animations animate ui-ux-pro-max impeccable oil-motion choreograph; do lacks "$(cat "$f")" "$s"; done
+  holds "$(grep 'superpowers:brainstorming' "$f")" 'if it is available'
+  holds "$(grep 'superpowers:writing-plans' "$f")" 'if it is available'
 }
 @test "discover: config edited directly, init questions read via plugin root, Artifact yes re-enables" {
   f="$MK_REPO/skills/discover/SKILL.md"
@@ -872,7 +976,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   l="$(grep -F '`docsSite` non-null' "$f")"
   for w in 'BACKLOG.md' 'PRODUCT.md' 'DECISION-LIST.md' 'design/' 'Docusaurus, VitePress and Sphinx match globs, so there the directory pattern is `design/**`' 'mkdocs `exclude_docs` and Jekyll `exclude` take `design/`'; do printf '%s' "$l" | grep -qF -- "$w" || { echo "$w"; false; }; done
 }
-@test "0.9.0 batch fix: discover matches the backticked key, describes only new-project phases, graph yes runs init step 5, commits outputs, guard wording" {
+@test "0.9.0 batch fix: discover matches the backticked key, describes only new-project phases, graph yes runs init step 6, commits outputs, guard wording" {
   f="$MK_REPO/skills/discover/SKILL.md"
   d="$(grep '^description:' "$f")"
   printf '%s' "$d" | grep -qF 'STATE phase `discovery`, `design` or `tech-decision`'
@@ -880,7 +984,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   s1="$(grep '^1\. ' "$f")"
   printf '%s' "$s1" | grep -qF 'No phase key (an adopted or pre-0.9.0 project)'
   printf '%s' "$s1" | grep -qF 'backticked key on its own'
-  grep -qF 'as in §2 skip path step 5' "$f"
+  grep -qF 'as in §2 skip path step 6' "$f"
   grep -qF 'graphify-out/' "$f"
   tr="$(sed -n '/^## Transition to/,$p' "$f")"
   printf '%s' "$tr" | grep -qF 'git add -- '

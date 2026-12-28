@@ -463,10 +463,12 @@ _ss_wt_autoclean() {
   WT_REPORT=0
 }
 # 0.8.1: state files of sessions older than 7 days go, at most once a day,
-# at a fresh start only (never resume/clear/compact), same detached job.
-if [ "$AUTOCLEAN" -eq 1 ] && [ "$TEMP_LIB" -eq 1 ] \
-   && [ "$(printf '%s' "$PAYLOAD" | jq -r '.source // ""' 2>/dev/null)" = startup ]; then
-  _ss_bg mk_state_prune
+# at a fresh opening only (never resume/clear/compact), same detached job.
+# .source is "startup" there, "new" in Copilot.
+if [ "$AUTOCLEAN" -eq 1 ] && [ "$TEMP_LIB" -eq 1 ]; then
+  case "$(printf '%s' "$PAYLOAD" | jq -r '.source // ""' 2>/dev/null)" in
+    startup|new) _ss_bg mk_state_prune ;;
+  esac
 fi
 WT_AUTO_TXT=""; WT_REPORT=1
 # shellcheck source-path=SCRIPTDIR source=lib/worktrees.sh

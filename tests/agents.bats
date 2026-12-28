@@ -226,13 +226,20 @@ GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
 @test "reviewer: design check against the design file, REJECT on divergence" {
   f="$MK_REPO/agents/reviewer.md"
   l="$(grep -F '9. **Design conformance' "$f")"
-  for s in 'docs/design/' 'REJECT' 'file:line' '`review-animations`' 'when that skill is available' \
+  for s in 'docs/design/' 'REJECT' 'file:line' '`improve-animations`' 'when that skill is available' \
     'a divergence the user approved is a `docs/DECISIONS.md` row'; do
     printf '%s' "$l" | grep -qF -- "$s" || { echo "missing: $s"; false; }
   done
   n8="$(grep -n '^8\. \*\*Design quality' "$f" | cut -d: -f1)"; n9="$(grep -n '^9\. \*\*Design conformance' "$f" | cut -d: -f1)"
   [ "$n9" -eq $((n8 + 1)) ]
   grep -F 'Overall verdict' "$f" | grep -qF 'design conformance' || { echo verdict; false; }
+}
+@test "companion skills: both reviewer texts name improve-animations, not the removed skill" {
+  local f
+  for f in "$MK_REPO/agents/reviewer.md" "$MK_REPO/core/agents/reviewer.md"; do
+    holds "$(grep -F '9. **Design conformance' "$f")" '`improve-animations`' 'when that skill is available'
+    lacks "$(cat "$f")" 'review-animations'
+  done
 }
 @test "0.9.0: coder follows superpowers TDD when available" {
   grep -F 'superpowers:test-driven-development' "$MK_REPO/agents/coder.md" | grep -qF 'otherwise' || { echo tdd; false; }

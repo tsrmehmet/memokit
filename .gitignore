@@ -6,3 +6,5 @@
 /.codex/config.toml
 
 .claude/memokit/runs/
+
+.memokit/runs/

@@ -34,6 +34,8 @@ review the reviewer's. Principles:
   and show what it lists.
 - `antigravity`: `detect` lists ids only. `agy models` prints per line the id, a tab, the display name; no rule turns
   one into the other. The level is part of the display name, so such a row has no `effort`.
+  In an `antigravity` session `agy models` fails inside the sandbox (it writes its log under `~/.gemini`):
+  run it outside the sandbox (`BypassSandbox: true`).
   A command-line id runs through the script, not as an own subagent.
   A Claude model cannot be an own subagent there: say so.
 - `copilot`: name the families.

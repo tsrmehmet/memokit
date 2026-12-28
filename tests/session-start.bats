@@ -483,7 +483,15 @@ sp_old_file() { : > "$1"; touch -t 202001010000 "$1"; }
   [ -e "$TMPDIR/memokit-123-fresh" ]
   [ -e "$TMPDIR/memokit-prune-stamp" ]
 }
-@test "prune: only for source startup" {
+# Copilot opens a fresh session with .source = new.
+@test "prune: source new (Copilot's fresh opening) removes old state files" {
+  mk_project
+  sp_old_file "$TMPDIR/memokit-123-old"
+  MEMOKIT_AUTOCLEAN_OFF=0 MEMOKIT_AUTOCLEAN_SYNC=1 run_hook session-start.sh "$(ss_payload s1 new)"
+  [ "$status" -eq 0 ]
+  [ ! -e "$TMPDIR/memokit-123-old" ]
+}
+@test "prune: not for resume, clear or compact" {
   mk_project
   for s in resume clear compact; do
     sp_old_file "$TMPDIR/memokit-123-old"

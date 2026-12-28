@@ -487,7 +487,16 @@ guard_stub() {
   local stub="$BATS_TEST_TMPDIR/stub-$1"
   mkdir -p "$stub"
   printf '#!/bin/sh\n%s\n' "$2" > "$stub/$1"; chmod +x "$stub/$1"
-  run env PATH="$stub:$PATH" "$MK_BASH" -c 'printf "%s" "$2" | "$0" "$1"' "$MK_BASH" "$HOOKS/guard-destructive.sh" "$3"
+  # only stdout is the guard's answer: a stub's stderr goes into a file
+  run env PATH="$stub:$PATH" "$MK_BASH" -c 'printf "%s" "$2" | "$0" "$1" 2>"$3"' "$MK_BASH" "$HOOKS/guard-destructive.sh" "$3" "$BATS_TEST_TMPDIR/stub.err"
+  cat "$BATS_TEST_TMPDIR/stub.err"
+}
+
+@test "guard_stub keeps a stub's stderr apart from the guard's JSON" {
+  mk_project
+  guard_stub awk 'echo stub-noise >&2; exit 2' "$(bash_payload 'git reset --hard')"
+  [ "$(decision)" = "deny" ] || { echo "allowed: [$output]"; false; }
+  case "$output" in *stub-noise*) echo "stderr in the output: [$output]"; false ;; esac
 }
 
 @test "0.5.2 fix 3: a broken awk, sed, grep, tr or jq never lets the guard allow" {

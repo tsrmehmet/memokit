@@ -1,6 +1,6 @@
 {
   "name": "memokit",
-  "version": "0.17.1",
+  "version": "0.18.0",
   "description": "Session rituals (handoff/resume) and a context warning for content projects; code projects set up in Claude Code go on here. Shared with Claude Code and Codex.",
   "author": { "name": "Mehmet Taşar" },
   "license": "MIT",

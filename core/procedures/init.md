@@ -26,6 +26,8 @@ Rules for the whole run:
      changes or removes an existing file; otherwise there is no `<backup folder>` and step 9 is skipped.
    - `configured` true otherwise: it is already set up. Say so and
      offer to change the roles (`roles.md`, next to this file); change nothing without the user's yes.
+     Also offer the skill proposal of `skills.md` (propose, install, record; no graphify), unless the config is
+     invalid. Commit only if the user asks.
    - Otherwise, unless the kind is already answered:
      `git` true: say in one line that you take a folder with git as a code project and that the user can correct this.
      `git` false: **ask the user** which kind it is, and recommend `recommend`.
@@ -93,4 +95,6 @@ Rules for the whole run:
    `file:line: text` is lost, so put it in its new file, or drop it only with the user's yes. For any other line, fix
    what it says. Then run the check again.
 10. Remove an old file only if the approved table says so and the check passed.
-11. Tell the user what was created, changed and dropped, and where the backup is, if there is one.
+11. First do "Propose", "Install" and "Record" of `skills.md`, next to this file; a command that fails there does not
+    stop init. Then tell the user what was created, changed, installed and dropped, and where the backup is, if there is
+    one.

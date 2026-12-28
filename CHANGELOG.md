@@ -2,6 +2,24 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.18.0 — 2026-12-28
+
+- Companion skills: a procedure and a list (`core/procedures/skills.md`, `skill-list.md`) for the skills that fit a project; they are switched on in the project only, and only after your yes; a project that is already set up is offered them by init too.
+- Code projects: `/memokit:init` proposes them on every path (the start path also asks what will be made and ends by asking for a new session), `/memokit:discover` for what the discovery adds; the graph question offers graphify's program and its project skill.
+- Content projects: init proposes them after the approved files are written, the content working model (rule 10) sends a new kind of work to the skill search, and a tool that joins a project later is offered the installed skills once.
+- A new kind of work without a fitting skill: the rule on every prompt and the short working model point to `skills.md` instead of `find-skills`; the rule on every prompt names the full path of `skills.md`.
+- The design review names `improve-animations` (`review-animations` no longer exists at its source). superpowers is offered by init per project; README lists Node 22.20 for companion skills.
+- Adopt says that file permissions may be why the working tree is not clean, and what to do about a broken link; Devin stands in its list of tools. In Antigravity, `agy models` is run outside the sandbox.
+- Content projects: `begin-write` names the backup of an earlier draft before it removes the draft, and says that `docs/STATE.md` may be newer only when there is one; the message about the skipped list of uncommitted files also names git-lfs extension commands.
+- The daily removal of old session state files also runs in Copilot.
+- README: only lower-case `.env*` names are closed to external models; the automatic removal of leftover worktrees does not see that another tool still uses one.
+- `core/` changed, so Codex asks for a new approval of the hooks after this update.
+
+## 0.17.2 — 2026-12-27
+
+- In code projects, the final text of a handoff begins with the handoff table; the self-reported "table printed" answer is gone and the table step is shorter.
+- `core/` changed, so Codex asks for a new approval of the hooks after this update.
+
 ## 0.17.1 — 2026-12-27
 
 - Codex's permission-profile question also asks for approval of local commits in that session.

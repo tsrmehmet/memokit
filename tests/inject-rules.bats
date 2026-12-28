@@ -491,3 +491,58 @@ snap_of() { "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; mk_resolve_root '{}'; mk_co
   MK_TOOL=cursor run_hook inject-rules.sh "$(prompt_payload 'merhaba' none)"
   [ -z "$output" ]
 }
+
+@test "companion skills: the rule line points to skills.md, not to find-skills, within 60 more characters" {
+  local l old v c utf8=''
+  # characters, not bytes: en_US.UTF-8 is not installed everywhere (ubuntu 24.04)
+  for c in en_US.UTF-8 C.UTF-8 en_US.utf8 C.utf8; do
+    if LC_ALL="$c" locale charmap 2>/dev/null | grep -qx 'UTF-8'; then utf8="$c"; break; fi
+  done
+  [ -n "$utf8" ] || { echo "no UTF-8 locale (tried en_US.UTF-8 C.UTF-8): cannot count characters"; false; }
+  for l in en tr; do
+    # lengths before 0.18.0
+    case "$l" in en) old=997 ;; tr) old=913 ;; esac
+    v="$(. "$HOOKS/messages/$l.sh"; printf '%s' "$MK_T_IR_RULES_BASE")"
+    holds "$v" '%s (Search)'
+    lacks "$v" 'find-skills'
+    [ "$(printf '%s' "$v" | LC_ALL="$utf8" wc -m | tr -d ' ')" -le "$((old + 60))" ] || { echo "$l too long"; false; }
+  done
+  v="$(. "$HOOKS/messages/en.sh"; printf '%s' "$MK_T_IR_RULES_BASE")"
+  holds "$v" '6) First-time kind of work (payment, animation …): first %s (Search); never install unasked or at user level.'
+  v="$(. "$HOOKS/messages/tr.sh"; printf '%s' "$MK_T_IR_RULES_BASE")"
+  holds "$v" '6) İlk kez yapılan iş türü (ödeme, animasyon …): önce %s (Search); sormadan/kullanıcı düzeyinde kurma.'
+}
+
+# rule6_path LANG -- the path point 6 names in the hook's real output
+rule6_path() {
+  local word='first '
+  [ "$1" = en ] || word='önce '
+  ctx | sed -n "s/.* 6) [^:]*: ${word}\(.*\) (Search);.*/\1/p"
+}
+
+@test "companion skills: point 6 names the plugin's skills.md by its absolute path, in both languages" {
+  local l p
+  for l in en tr; do
+    mk_project "{\"version\":1,\"project\":{\"name\":\"D\",\"tag\":\"DMO\"},\"language\":\"$l\"}"
+    run_hook inject-rules.sh "$(prompt_payload 'merhaba')"
+    p="$(rule6_path "$l")"
+    [ "${p#/}" != "$p" ] || { echo "$l not absolute: '$p'"; false; }
+    [ -f "$p" ] || { echo "$l no file: $p"; false; }
+    [ "$p" = "$MK_REPO/core/procedures/skills.md" ] || { echo "$l: $p"; false; }
+  done
+}
+
+@test "companion skills: point 6 holds in a plugin folder with a space, a % and an umlaut, under another tool too" {
+  local plugin="$BATS_TEST_TMPDIR/eklenti klasörü 100%s" p t
+  mkdir -p "$plugin/core/procedures"
+  cp -R "$HOOKS" "$plugin/hooks"
+  : > "$plugin/core/procedures/skills.md"
+  plugin="$(cd "$plugin" && pwd)"
+  HOOKS="$plugin/hooks"
+  mk_project
+  for t in claude copilot cursor; do
+    MK_TOOL="$t" run_hook inject-rules.sh "$(prompt_payload 'merhaba')"
+    p="$(rule6_path tr)"
+    [ "$p" = "$plugin/core/procedures/skills.md" ] || { echo "$t: '$p'"; false; }
+  done
+}

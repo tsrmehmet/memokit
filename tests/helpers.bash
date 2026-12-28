@@ -86,6 +86,15 @@ tool_payload() {
 }
 prompt_payload() { jq -nc --arg p "$1" --arg cwd "$PROJ" --arg s "${2-sess5}" '{prompt:$p,cwd:$cwd,session_id:$s}'; }
 
+# holds TEXT WORD...: TEXT contains each WORD.
+holds() {
+  local text="$1" w
+  shift
+  for w in "$@"; do
+    printf '%s' "$text" | grep -qF -- "$w" || { echo "missing: $w"; return 1; }
+  done
+}
+
 # Negative assertion. Never start a bats line with `!` -- set -e ignores it.
 lacks() { if printf '%s' "$1" | grep -qF -- "$2"; then echo "unexpected: $2"; return 1; fi; }
 

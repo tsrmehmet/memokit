@@ -24,12 +24,12 @@ Goal: the next session reads `docs/STATE.md` and, when the user only says "devam
 
 3. **Rewrite `docs/STATE.md`**, keeping its template and order: last updated date (its "last updated" line also names the tool that wrote it: the name in the value table row "tool name in the `Left by:` line of STATE" of `<core>/procedures/tools.md`, for the opening's "Tool:" line, else `claude`) · active phase/slice · **the single next step** (one sentence; if unclear write "decision pending: …") · open questions/blockers · recent work commits · environment (test counts from a real run, branch) · where things are (short). No narrative history — that goes to `docs/HISTORY.md` (create it if missing). Rule: while the phase is `discovery`, `design` or `tech-decision`, keep the backticked phase key under "Active phase/slice" / "Aktif faz/dilim" and the talk-first stamp in "Next step": resume and `/memokit:discover` route on them.
 
-4. **PRINT THE HANDOFF TABLE — in full, before trimming and before committing, visible to the user.** This step must produce output; "checked, all clear" is not a check.
+4. **PRINT THE HANDOFF TABLE** in the reply, before trimming and committing.
 
-   | # | Work item | Unambiguous? | Missing decision | Written where |
-   |---|---|---|---|---|
+   | # | Work item | Next session can start without asking? | Written where |
+   |---|---|---|---|
 
-   One row per handed-over item: unfinished work, uncommitted changes, pending subagent results, pending council syntheses, unwritten decisions from step 2, and the `docs/BACKLOG.md` rows added/closed this session (a backlog row is answered by its trigger, not stamped). For each: can the next session start without asking? does it hide an unchosen option? was its cost/time approved by the user? Every "NO" row gets the stamp **"TALK FIRST, NO CODE" / "ÖNCE KONUŞ, KOD YAZMA"** in STATE, and its options — with costs and your recommendation — go to `docs/HISTORY.md`, referenced from STATE.
+   One row per handed-over item: unfinished work, uncommitted changes, pending subagent results, pending council syntheses, unwritten decisions from step 2, `docs/BACKLOG.md` rows added/closed this session (a backlog row is answered by its trigger, not stamped). A row is NO when the next session would have to ask, an option is unchosen, or the user did not approve its cost/time. Stamp every NO row **"TALK FIRST, NO CODE" / "ÖNCE KONUŞ, KOD YAZMA"** in STATE; its options, with costs and your recommendation, go to `docs/HISTORY.md`, referenced from STATE. With nothing to hand over, one row says so.
 
 5. **Enforce the ceiling.** `docs/STATE.md` ≤ 150 lines and ≤ 5 KB (`wc -l -c docs/STATE.md`). Move overflow to the end of `docs/HISTORY.md`; no handoff-table row may lose its trace. If `sessionStart.healthScript` is set in `.claude/memokit.json`, also run it with `--full`, unless the session start reported it outside the project root (then tell the user instead).
 
@@ -53,7 +53,7 @@ Goal: the next session reads `docs/STATE.md` and, when the user only says "devam
    git log --oneline -5                             # STATE's commit list is not stale
    git log -3 --format='%an %s' -- docs/STATE.md    # no unexpected author
    ```
-   plus the health script with `--full` and `echo "exit=$?"` if configured, and the `graph-exit` line from step 9 if it ran (a warning, not a failed check). Then answer YES/NO for each: live background agents or shells left? (must be NO; only shells the user asked to keep, each with its `kept running at user's request` reply line, do not count). Table printed? every deferred item has a backlog row? (must be YES: every "deferred"/"ertelendi" in this session's decisions and every `deferred` decision-list row is in `docs/BACKLOG.md`; count them, do not recall); every NO row stamped and its options in HISTORY? every unwritten decision from step 2 now in a file? next step unambiguous when read with fresh eyes? test numbers from a real run, not an agent claim? any red test / half-done work / unexplained finding hidden? (must be NO).
+   plus the health script with `--full` and `echo "exit=$?"` if configured, and the `graph-exit` line from step 9 if it ran (a warning, not a failed check). Then answer YES/NO for each: live background agents or shells left? (must be NO; only shells the user asked to keep, each with its `kept running at user's request` reply line, do not count). Every deferred item has a backlog row? (must be YES: every "deferred"/"ertelendi" in this session's decisions and every `deferred` decision-list row is in `docs/BACKLOG.md`; count them, do not recall); every NO row stamped and its options in HISTORY? every unwritten decision from step 2 now in a file? next step unambiguous when read with fresh eyes? test numbers from a real run, not an agent claim? any red test / half-done work / unexplained finding hidden? (must be NO).
 
    **Stats and saving line are Claude Code only:** both read Claude Code's transcripts. When the opening's "Tool:" line names another tool, leave out both (the stats script would print another session's numbers).
 
@@ -67,7 +67,7 @@ Goal: the next session reads `docs/STATE.md` and, when the user only says "devam
    ```
    The line is context kept out of the session, never tokens saved. Show it as printed; STATE.md gets none of it. When it prints nothing, say nothing about it; it is not one of the measurements above.
 
-   **Order of the final turn.** When the measurements and the stats line are done, do step 11 first (the push, or the no-tool line), then write the final text: the summary of the outputs, the closing summary, and the closing sentence below as the very last line of the reply. Nothing follows it.
+   **Order of the final turn.** When the measurements and the stats line are done, do step 11 first (the push, or the no-tool line), then write the final text: it begins with the handoff table of step 4, updated (copied there again), then the summary of the outputs, the closing summary, and the closing sentence below as the very last line of the reply. Nothing follows it.
 
    **Only if every measurement passes**, say exactly (project language): tr — *"Handoff güncel, sonraki oturumda 'devam et' demen yeterli."*; en — *"Handoff is up to date — just say 'continue' in the next session."* It is the last line of the reply, after the closing summary. No hedging ("probably", "I think"). If anything fails, do **not** say it is up to date: state what is missing, fix it, re-measure; a handoff that stays incomplete ends the final text with `Handoff TAMAMLANAMADI: <what failed>` (tr) / `Handoff NOT complete: <what failed>` (en) instead of the sentence.
 

@@ -111,7 +111,7 @@ EOF
     fi
   fi
 fi
-TEXT="$(mk_msg IR_RULES_BASE "$DIRS")"
+TEXT="$(mk_msg IR_RULES_BASE "$DIRS" "${MK_HOOKS_DIR%/*}/core/procedures/skills.md")"
 if [ -n "$_ir_snap" ]; then
   _ir_a="$(cksum < "$_ir_snap" 2>/dev/null)"; _ir_b="$(cksum < "$MK_CONFIG_LIVE" 2>/dev/null)"
   if [ "$_ir_a" = "$_ir_b" ]; then

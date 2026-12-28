@@ -52,10 +52,10 @@ load helpers
 }
 @test "changelog: the entry matches plugin.json version, core manifests agree and are not ahead" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.17.1" ]
-  # core/ changed in 0.17.1
+  [ "$v" = "0.18.0" ]
+  # core/ changed in 0.18.0
   c="$(jq -r .version "$MK_REPO/core/.codex-plugin/plugin.json")"
-  [ "$c" = "0.17.1" ]
+  [ "$c" = "0.18.0" ]
   [ "$(jq -r .version "$MK_REPO/core/.antigravity-plugin/plugin.json")" = "$c" ]
   [ "$(printf '%s\n%s\n' "$c" "$v" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$c" ]
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
@@ -65,9 +65,25 @@ load helpers
     printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
   done
 }
+@test "changelog: 0.18.0 announces companion skills and new Codex hook approval" {
+  local sec
+  grep -m 1 '^## ' "$MK_REPO/CHANGELOG.md" | grep -Eq '^## 0\.18\.0 — [0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  sec="$(awk '/^## 0\.18\.0 /{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  holds "$sec" 'switched on in the project only, and only after your yes' \
+    'a project that is already set up is offered them by init too' \
+    'the rule on every prompt names the full path of `skills.md`' \
+    '`core/` changed, so Codex asks for a new approval of the hooks after this update.'
+}
+@test "changelog: 0.17.2 announces the handoff table fix and new Codex hook approval" {
+  local sec
+  grep -Eq '^## 0\.17\.2 — [0-9]{4}-[0-9]{2}-[0-9]{2}$' "$MK_REPO/CHANGELOG.md"
+  sec="$(awk '/^## 0\.17\.2 /{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  holds "$sec" 'the final text of a handoff begins with the handoff table' \
+    '`core/` changed, so Codex asks for a new approval of the hooks after this update.'
+}
 @test "changelog: 0.17.1 announces both fixes and new Codex hook approval" {
   local sec
-  grep -m 1 '^## ' "$MK_REPO/CHANGELOG.md" | grep -Eq '^## 0\.17\.1 — [0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  grep -Eq '^## 0\.17\.1 — [0-9]{4}-[0-9]{2}-[0-9]{2}$' "$MK_REPO/CHANGELOG.md"
   sec="$(awk '/^## 0\.17\.1 /{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
   holds "$sec" 'asks for approval of local commits in that session' \
     'Only subagent reports end with `temp left: <size>`.' \
