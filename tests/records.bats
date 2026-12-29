@@ -65,7 +65,7 @@ P3='Index, written by memokit from `patterns/`. Do not edit; search here, open o
     '' '## Guards' '- [Guard layer frozen](decisions/2026-02-01-c.md) 2026-02-01' \
     '' '## Release' '- [Newest](decisions/2026-03-01-a.md) 2026-03-01' '- [Second](decisions/2026-01-05-b.md) 2026-01-05'
   [ ! -e "$PIDX" ]
-  [ "$(ls -A "$PROJ/docs")" = "$(printf 'DECISIONS.md\ndecisions')" ]
+  docs_holds DECISIONS.md decisions
 }
 
 @test "index: patterns, a gone one left out; decisions untouched when only patterns exist" {
@@ -391,7 +391,7 @@ stubbed_index() {
   stubbed_index
   refused 5 'memokit: docs/decisions: cannot be sorted'
   cmp "$IDX" "$BATS_TEST_TMPDIR/idx"
-  [ "$(ls -A "$PROJ/docs")" = "$(printf 'DECISIONS.md\ndecisions')" ]
+  docs_holds DECISIONS.md decisions
 }
 
 @test "a write that fails half way: exit 5, the old index, no temporary file, no other output" {
@@ -407,7 +407,7 @@ stubbed_index() {
     printf '%s' "${output:+$output$'\n'}" > "$BATS_TEST_TMPDIR/out"
     refused 5 'docs/DECISIONS.md: cannot be written'
     cmp "$IDX" "$BATS_TEST_TMPDIR/idx"
-    [ "$(ls -A "$PROJ/docs")" = "$(printf 'DECISIONS.md\ndecisions')" ]
+    docs_holds DECISIONS.md decisions
   done
 }
 
