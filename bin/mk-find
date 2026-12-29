@@ -1,0 +1,14 @@
+#!/bin/bash
+# mk-find [--dir DIR] WORD... -- look up decision and pattern records. memokit
+# plugin command (the plugin's bin/ is on the Bash tool's PATH while the plugin
+# is enabled). It only finds its own plugin folder and hands every argument to
+# core/bin/memokit-find.sh. bash 3.2-safe.
+
+_mkf_self="${BASH_SOURCE[0]}"
+while [ -L "$_mkf_self" ]; do
+  _mkf_l="$(readlink "$_mkf_self")"
+  case "$_mkf_l" in /*) _mkf_self="$_mkf_l" ;; *) _mkf_self="${_mkf_self%/*}/$_mkf_l" ;; esac
+done
+_mkf_root="$(CDPATH='' cd -P -- "${_mkf_self%/*}/.." 2>/dev/null && pwd -P)" || {
+  echo "mk-find: cannot locate the memokit plugin dir" >&2; exit 2; }
+exec "$BASH" "$_mkf_root/core/bin/memokit-find.sh" "$@"

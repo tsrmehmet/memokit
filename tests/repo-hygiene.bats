@@ -52,10 +52,10 @@ load helpers
 }
 @test "changelog: the entry matches plugin.json version, core manifests agree and are not ahead" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.20.0" ]
-  # core/ changed in 0.20.0
+  [ "$v" = "0.21.0" ]
+  # core/ changed in 0.21.0
   c="$(jq -r .version "$MK_REPO/core/.codex-plugin/plugin.json")"
-  [ "$c" = "0.20.0" ]
+  [ "$c" = "0.21.0" ]
   [ "$(jq -r .version "$MK_REPO/core/.antigravity-plugin/plugin.json")" = "$c" ]
   [ "$(printf '%s\n%s\n' "$c" "$v" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$c" ]
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
@@ -65,9 +65,25 @@ load helpers
     printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
   done
 }
-@test "changelog: 0.20.0 heads the file and announces the records" {
+@test "changelog: 0.21.0 heads the file and announces the lookup command" {
   local sec
-  grep -m 1 '^## ' "$MK_REPO/CHANGELOG.md" | grep -Eq '^## 0\.20\.0 — [0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  grep -m 1 '^## ' "$MK_REPO/CHANGELOG.md" | grep -Eq '^## 0\.21\.0 — [0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  sec="$(awk '/^## 0\.21\.0 /{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  holds "$sec" '`mk-find`' 'core/bin/memokit-find.sh' '129,000' '37,000' 'five questions, one agent each' \
+    'docs/archive/' 'still works' \
+    '`core/` changed, so Codex asks for a new approval of the hooks after this update.'
+}
+@test "README 0.21.0: both languages and the component table name mk-find" {
+  local t lang
+  for lang in en tr; do
+    t="$(${lang}_part)"
+    holds "$t" '`mk-find`' '`docs/archive/`'
+  done
+  grep -qF '| Command | `mk-find` |' "$MK_REPO/README.md"
+}
+@test "changelog: 0.20.0 announces the records" {
+  local sec
+  grep -Eq '^## 0\.20\.0 — [0-9]{4}-[0-9]{2}-[0-9]{2}$' "$MK_REPO/CHANGELOG.md"
   sec="$(awk '/^## 0\.20\.0 /{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
   holds "$sec" 'docs/decisions/' 'docs/patterns/' 'Existing projects are not converted' \
     'search the index' '7 %' '137 decisions, one run per question' \

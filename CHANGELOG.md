@@ -2,6 +2,14 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.21.0 — 2026-12-29
+
+- A lookup command for decisions and traps: `mk-find <word> …` (the script is `core/bin/memokit-find.sh`). It prints a short list of the records that fit, each with the later records that change or replace it. It reads the records and writes nothing.
+- The agents run it first when `docs/DECISIONS.md` or `docs/PATTERNS.md` is an index, then open only the records that fit. Codex, Antigravity and external models have no `mk-find`; their texts say what to do instead. In Copilot CLI, VS Code and Grok Build it was not tried; where it is missing, the agents search the index.
+- Trial (five questions, one agent each): the search took 129,000 tokens with one old file and 37,000 with a prototype of the command.
+- An old whole file that was taken apart into records belongs in `docs/archive/`, not in the record folder. A file left in the old place still works.
+- `core/` changed, so Codex asks for a new approval of the hooks after this update.
+
 ## 0.20.0 — 2026-12-29
 
 - Decisions and code traps are small records: one file each in `docs/decisions/` and `docs/patterns/`. A script (`core/bin/memokit-records.sh`) writes `docs/DECISIONS.md` and `docs/PATTERNS.md` from them as an index by topic of the records that still count. The rules are in `core/procedures/records.md`: what counts as a decision, how one replaces another, and that the agent searches the index, never reads it whole, then opens only the files that fit.

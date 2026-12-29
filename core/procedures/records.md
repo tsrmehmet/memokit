@@ -44,7 +44,8 @@ The date is the one in the file name. The topic is free text: take one the index
 
 A record is replaced, not deleted: give the old one `status: replaced` and `replaced-by: <file name of the new one>`.
 A decision that a later one changes only in part stays `valid` and gets one line at its end:
-`Changed in part by: <file name>`.
+`Changed in part by: <file name>`. Readers rely on the `Changed in part by` line, so write it in the same commit as the
+later decision.
 
 ## Traps
 
@@ -74,7 +75,27 @@ the other index has its `wrote` line, go on. For a merge conflict in an index, t
 
 ## Reading
 
+When `docs/DECISIONS.md` or `docs/PATTERNS.md` is an index, look up first, with 2 to 4 short words of your task or a
+decision number. `mk-find` where it is on the PATH, else the second line:
+
+```bash
+mk-find <word> <word>
+bash "<core>/bin/memokit-find.sh" <word> <word>
+```
+
+Then open only the records that fit, in one call. A record with no line under it ("changed in part by",
+"replaced by", "gone") is what holds today: do not search on for later changes.
+Do not grep or list `docs/archive/` or the record folder of an index; a `docs/decisions/` or `docs/patterns/`
+without an index is the project's own: search it. No fit: once more with other words.
+
+Without a shell:
 Search the index, never read it whole, then open only the files that fit.
+
+## Old whole files
+
+A file that was taken apart into records goes to `docs/archive/decisions-<date>.md` or
+`docs/archive/patterns-<date>.md`, not into the record folder. A project that keeps `docs/decisions/` out of its
+published site keeps `docs/archive/` out too.
 
 ## Deferred work
 

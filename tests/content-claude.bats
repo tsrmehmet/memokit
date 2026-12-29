@@ -205,9 +205,9 @@ open_cli() {
   mv "$old/wm.new" "$old/WORKING-MODEL.md"
   # 0.20.0: two lines added to §4 and one changed in §8. They are written out
   # here: the old hooks get exactly these, so today's file must say the same.
-  A='- Decisions and traps are written and read as memokit'\''s `core/procedures/records.md` says.' \
+  A='- Decisions and traps are written and read as memokit'\''s `core/procedures/records.md` says; `mk-find <word> …` looks one up.' \
     B='- Work put off in a design, a plan or a decision gets its `docs/BACKLOG.md` row in the same commit.' \
-    C='- The project'\''s `docs/PATTERNS.md` wins over all of this; when it is an index, search it and open only the files that fit.' \
+    C='- The project'\''s `docs/PATTERNS.md` wins over all of this; when it is an index, run `mk-find <word> …` and open only the files that fit.' \
     LC_ALL=C awk 'index($0, "- The project'\''s `docs/PATTERNS.md` wins") == 1 { print ENVIRON["C"]; next }
       { print }
       index($0, "- `docs/STATE.md` is the single source") == 1 { print ENVIRON["A"]; print ENVIRON["B"] }' \

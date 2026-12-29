@@ -1041,6 +1041,9 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
 # --- 0.15.0: role models and external analyst/reviewer -----------------------
 EXT="$MK_REPO/core/procedures/code/external.md"
 OVR="$MK_REPO/core/procedures/code/external-override.md"
+@test "external: the override says how to look a record up without mk-find" {
+  grep -qF 'There is no `mk-find` and the memokit folder is closed to you: search the index and open only the files that fit.' "$OVR"
+}
 # ext_line PATTERN -- the one command line of external.md that matches.
 ext_line() {
   local l
@@ -1606,6 +1609,10 @@ pin() {
   site="$(grep -F '`docsSite` non-null' "$f")"
   holds "$site" '`docs/decisions/`' '`docs/patterns/`' '`docs/PATTERNS.md`' \
     '`decisions/`, `patterns/`, `PATTERNS.md`' '`decisions/**`' '`patterns/**`'
+  holds "$site" '`docs/archive/`' '`archive/`, `decisions/`' '`archive/**`' \
+    '`archive/` likewise, only when the folder does not hold the project'"'"'s own pages.'
+  holds "$site" 'mkdocs `exclude_docs` and Jekyll `exclude` take `design/` (likewise `decisions/`, `patterns/` and `archive/`).' \
+    'In mkdocs start each pattern with `/` (`/archive/`, `/STATE.md`): without it the pattern also drops pages of that name in deeper folders.'
 }
 @test "records: the decision list and the AGENTS.md template name the records" {
   local lang

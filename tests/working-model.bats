@@ -155,6 +155,13 @@ SHORT="$MK_REPO/core/WORKING-MODEL-CODE.md"
   grep -qF 'You and your subagents do not open secrets (`.env`, `secrets/`).' "$SHORT"
   lacks "$(cat "$SHORT")" 'stay closed'
 }
+@test "records: the working models name the lookup command" {
+  local f="$MK_REPO/WORKING-MODEL.md"
+  sed -n '/^## §4/,/^## §5/p' "$f" | grep -qF '`mk-find <word> …` looks one up.'
+  sed -n '/^## §8/,/^## §9/p' "$f" | grep -qF 'when it is an index, run `mk-find <word> …` and open only the files that fit.'
+  sed -n '/^## §4/,/^## §7/p' "$SHORT" | grep -qF '`bin/memokit-find.sh` there looks one up.'
+  grep -qF '`bin/memokit-find.sh` of memokit looks one up.' "$MK_REPO/core/WORKING-MODEL-CONTENT.md"
+}
 @test "records: deferred work gets its BACKLOG row, code models only; §4 names records.md" {
   local f sec s='Work put off in a design, a plan or a decision gets its `docs/BACKLOG.md` row in the same commit.'
   for f in "$MK_REPO/WORKING-MODEL.md" "$MK_REPO/core/WORKING-MODEL-CODE.md"; do

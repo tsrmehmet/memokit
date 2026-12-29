@@ -68,10 +68,10 @@ draft() {
 @test "every script call is a whole command line of the tested shape" {
   run grep -h '<core>/bin/' "$PROCS"/*.md
   rc 0
-  bad="$(printf '%s\n' "$output" | grep -vE '^ *bash "<core>/bin/memokit-(state|content-init|roles|worker|saving|upkeep|records)\.sh" [a-z-]+( |$)' || true)"
+  bad="$(printf '%s\n' "$output" | grep -vE '^ *bash "<core>/bin/memokit-(state|content-init|roles|worker|saving|upkeep|records)\.sh" [a-z-]+( |$)|^ *bash "<core>/bin/memokit-find\.sh" <word>( <word>)*$' || true)"
   [ -z "$bad" ] || { echo "$bad"; false; }
   # one test below runs each of these; a new line needs a run of its own
-  [ "${#lines[@]}" -eq 18 ] || { echo "${#lines[@]} command lines: $output"; false; }
+  [ "${#lines[@]}" -eq 19 ] || { echo "${#lines[@]} command lines: $output"; false; }
 }
 
 # flags_known DIR -- every flag in DIR's procedures is one a core script takes.
@@ -1031,6 +1031,34 @@ configured() {
   run_command records.md index
   rc 0
   grep -qF -- '- [First](decisions/2026-01-02-first.md) 2026-01-02' "$P_DIR/docs/DECISIONS.md"
+}
+
+# The script has its own tests (tests/find.bats); here the line of records.md is
+# run against a stand-in that prints what it was given.
+@test "records.md: the lookup line hands the words to memokit-find.sh" {
+  local line stub="$BATS_TEST_TMPDIR/yedek çekirdek"
+  mkdir -p "$stub/bin"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@"\n' > "$stub/bin/memokit-find.sh"
+  line="$(grep -E '^ *bash "<core>/bin/memokit-find\.sh"' "$PROCS/records.md")"
+  line="${line//<core>/$stub}"
+  line="${line/<word>/first}"
+  line="${line/<word>/second}"
+  run "$MK_BASH" -c "$line"
+  rc 0
+  [ "$output" = $'first\nsecond' ] || { echo "$output"; false; }
+}
+
+@test "records.md: look up first, the later change in the same commit, old whole files" {
+  local s
+  for s in 'mk-find <word> <word>' 'A record with no line under it ("changed in part by", "replaced by", "gone") is what holds today: do not search on for later changes.' \
+    'No fit: once more with other words.' \
+    'Do not grep or list `docs/archive/` or the record folder of an index; a `docs/decisions/` or `docs/patterns/` without an index is the project'\''s own: search it.' \
+    'Readers rely on the `Changed in part by` line, so write it in the same commit as the later decision.' \
+    '## Old whole files' '`docs/archive/decisions-<date>.md`' '`docs/archive/patterns-<date>.md`' \
+    'A project that keeps `docs/decisions/` out of its published site keeps `docs/archive/` out too.'; do
+    flat records.md "$s"
+  done
+  lacks "$(tr '\n' ' ' < "$PROCS/records.md" | tr -s ' ')" 'Do not grep or list `docs/decisions/`'
 }
 
 @test "records.md: the rules in their order" {

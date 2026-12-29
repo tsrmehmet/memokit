@@ -303,12 +303,19 @@ OVERRIDE="$MK_REPO/core/procedures/code/agent-override.md"
   s11="$(sed -n '/^11\. /,/^## /p' "$MK_REPO/core/procedures/code/handoff.md")"
   printf '%s' "$s11" | grep -qF 'Where the row says `skip`, write nothing for this step.'
 }
-@test "records: every agent searches a pattern index, in both copies" {
-  local a d
+@test "records: every agent looks a record up with mk-find first, in both copies" {
+  local a d rule='Decisions and traps: when `docs/DECISIONS.md` or `docs/PATTERNS.md` is an index, run `mk-find <word> <word> …` first (2 to 4 short words of your task, or a decision number; no such command: search the index), then open only the records that fit, in one call. A record with no line under it ("changed in part by", "replaced by", "gone") is what holds today: do not search on for later changes. Do not grep or list `docs/archive/` or the record folder of an index; a `docs/decisions/` or `docs/patterns/` without an index is the project'\''s own: search it. No fit: once more with other words.'
   for a in coder reviewer analyst; do
     for d in agents core/agents; do
-      grep -qF 'When `docs/PATTERNS.md` is an index, search it and open only the files of the areas you touch.' "$MK_REPO/$d/$a.md" || { echo "$d/$a"; false; }
+      grep -qF -- "$rule" "$MK_REPO/$d/$a.md" || { echo "$d/$a"; false; }
+      lacks "$(cat "$MK_REPO/$d/$a.md")" 'When `docs/PATTERNS.md` is an index'
+      lacks "$(cat "$MK_REPO/$d/$a.md")" 'Do not grep or list `docs/decisions/`'
     done
+  done
+}
+@test "records: the agent override says how to look a record up without mk-find" {
+  for w in 'There is no `mk-find`' 'bash "<core>/bin/memokit-find.sh" <word> …' 'An agent without a shell searches the index and opens the files that fit.'; do
+    grep -qF -- "$w" "$OVERRIDE" || { echo "missing: $w"; false; }
   done
 }
 @test "records: a coder reports a new trap and writes no record, in both copies" {

@@ -41,7 +41,7 @@ A subagent report is a **claim**, not evidence. Reports to the user carry the cl
 
 ## §4 State and handoff
 - `docs/STATE.md` is the single source of "where are we"; update and commit it when work finishes (`/memokit:handoff`).
-- Decisions and traps are written and read as memokit's `core/procedures/records.md` says.
+- Decisions and traps are written and read as memokit's `core/procedures/records.md` says; `mk-find <word> …` looks one up.
 - Work put off in a design, a plan or a decision gets its `docs/BACKLOG.md` row in the same commit.
 - When the context-budget hook fires you decide the timing yourself: finish the current work first if it closes within a few turns or leaving it half-done would be costly to re-orient; otherwise hand off now. Tell the user your choice in one line. Then run `/memokit:handoff` fully and verify it per §3. Send the phone push (or the skill's no-tool line) before the final text. Only when every check passes end the final text, with the measurement output, with: "Handoff is up to date — just say 'continue' in the next session." (in the project language). If a check fails, fix and re-measure; if you cannot, do not call it up to date — end the final text with `Handoff NOT complete: <what failed>` (tr: `Handoff TAMAMLANAMADI: <what failed>`).
 - New session: `/memokit:resume` (or the user says "devam et"/"continue").
@@ -70,7 +70,7 @@ git -C "$REPO" ls-files -z -co --exclude-standard -- <paths> | (cd "$REPO" && xa
 - Apply SOLID pragmatically, balanced by KISS and YAGNI: no complex structure for a simple job.
 - No abstraction (interface, layer, indirection) without a second real use.
 - No unrequested option, flag or configurability, and no error handling for a case that cannot happen.
-- The project's `docs/PATTERNS.md` wins over all of this; when it is an index, search it and open only the files that fit.
+- The project's `docs/PATTERNS.md` wins over all of this; when it is an index, run `mk-find <word> …` and open only the files that fit.
 - Reviewers reject both SOLID violations that matter and over-engineering.
 
 ## §9 Test tiers
