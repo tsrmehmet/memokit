@@ -263,6 +263,15 @@ mk_scaffold_one() {
   printf 'created %s\n' "$rel"
 }
 
+# mk_has_files DIR -- DIR holds an entry whose name does not begin with a dot.
+mk_has_files() {
+  local f
+  for f in "$1"/*; do
+    if [ -e "$f" ] || [ -L "$f" ]; then return 0; fi
+  done
+  return 1
+}
+
 cmd_scaffold() {
   local root="$1" lang="$2" mode="${3:-}" name name_esc state_tpl
 
@@ -288,7 +297,12 @@ cmd_scaffold() {
 
   mk_scaffold_one "$TEMPLATES_DIR/CLAUDE.md" "$root" "CLAUDE.md" "$name_esc" "$lang"
   mk_scaffold_one "$TEMPLATES_DIR/$state_tpl" "$root" "docs/STATE.md" "$name_esc" "$lang"
-  mk_scaffold_one "$TEMPLATES_DIR/DECISIONS.md" "$root" "docs/DECISIONS.md" "$name_esc" "$lang"
+  # no index over a docs/decisions/ that already holds files (records.md, "Which form")
+  if [ ! -e "$root/docs/DECISIONS.md" ] && mk_has_files "$root/docs/decisions"; then
+    printf 'kept docs/decisions/ (no index written)\n'
+  else
+    mk_scaffold_one "$TEMPLATES_DIR/DECISIONS.md" "$root" "docs/DECISIONS.md" "$name_esc" "$lang"
+  fi
   if [ "$mode" = new-project ]; then
     mk_scaffold_one "$TEMPLATES_DIR/DECISION-LIST.$lang.md" "$root" "docs/DECISION-LIST.md" "$name_esc" "$lang"
     mk_scaffold_one "$TEMPLATES_DIR/BACKLOG.$lang.md" "$root" "docs/BACKLOG.md" "$name_esc" "$lang"

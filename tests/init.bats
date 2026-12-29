@@ -457,3 +457,45 @@ EOF
   run INIT detect "$PROJ"
   printf '%s' "$output" | jq -e 'has("unreadableDirs") and .unreadableDirs == []'
 }
+
+# ---- records: new projects start with the index -----------------------------
+
+# rec_first ROOT -- one record, then the index script; the index lists it.
+rec_first() {
+  mkdir -p "$1/docs/decisions"
+  printf -- '---\ndate: 2026-01-02\ntopic: T\nstatus: valid\n---\n# First\n' > "$1/docs/decisions/2026-01-02-first.md"
+  run "$MK_BASH" "$MK_REPO/core/bin/memokit-records.sh" index --dir "$1"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qxF -- '- [First](decisions/2026-01-02-first.md) 2026-01-02' "$1/docs/DECISIONS.md"
+}
+
+@test "scaffold: a new code project holds the bare index, and the script accepts it after the first record" {
+  local mode
+  for mode in '' new-project; do
+    mk_project none
+    run INIT scaffold "$PROJ" en $mode; [ "$status" -eq 0 ]
+    printf '%s\n' "$output" | grep -qx 'created docs/DECISIONS.md'
+    cmp "$MK_REPO/core/templates/DECISIONS.md" "$PROJ/docs/DECISIONS.md"
+    rec_first "$PROJ"
+  done
+}
+
+@test "scaffold: an existing decision table is kept byte for byte" {
+  mk_project none
+  printf '| Date | Decision |\r\n|---|---|\r\n| 2026-01-01 | eski karar ş |' > "$PROJ/docs/DECISIONS.md"
+  cp "$PROJ/docs/DECISIONS.md" "$BATS_TEST_TMPDIR/table"
+  run INIT scaffold "$PROJ" en new-project; [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -qx 'kept docs/DECISIONS.md'
+  cmp "$PROJ/docs/DECISIONS.md" "$BATS_TEST_TMPDIR/table"
+}
+
+@test "scaffold: no index over a project's own docs/decisions/; an empty folder or a dot file is no hindrance" {
+  mk_project none; mkdir -p "$PROJ/docs/decisions"
+  printf '# ADR 1\n' > "$PROJ/docs/decisions/0001-adr.md"
+  run INIT scaffold "$PROJ" en; [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -qx 'kept docs/decisions/ (no index written)'
+  [ ! -e "$PROJ/docs/DECISIONS.md" ]
+  mk_project none; mkdir -p "$PROJ/docs/decisions"; : > "$PROJ/docs/decisions/.gitkeep"
+  run INIT scaffold "$PROJ" en; [ "$status" -eq 0 ]
+  cmp "$MK_REPO/core/templates/DECISIONS.md" "$PROJ/docs/DECISIONS.md"
+}

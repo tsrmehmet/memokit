@@ -2,7 +2,7 @@
 
 Her satırın bir durumu olur. Hiçbir satır boş kalmayınca liste kapanır.
 
-- `decided`: karar ve gerekçesi `docs/DECISIONS.md` dosyasına yazılır; bağlantıyı Karar sütununa koy.
+- `decided`: karar ve gerekçesi `docs/decisions/` altında bir dosyaya yazılır ve `docs/DECISIONS.md` onu listeler (`docs/DECISIONS.md` ya da `docs/decisions/` altında kendi karar kaydı olan projede onunla devam edilir); bağlantıyı Karar sütununa koy.
 - `deferred`: neden ve ne zamana kadar ertelendiğini yaz; `docs/BACKLOG.md` dosyasına da satır ekle.
 - `n/a`: tek satır gerekçe.
 

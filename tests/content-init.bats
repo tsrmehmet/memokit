@@ -781,3 +781,35 @@ EOF
   [ "$inner" = "0 " ] || { echo "$inner"; false; }
   [ "$status $output" = "0 " ] || { echo "$status $output"; false; }
 }
+
+# ---- records: new projects start with the index -----------------------------
+
+@test "scaffold: a new content project holds the bare index, and the script accepts it after the first record" {
+  init scaffold "$DIR"
+  [ "$status" -eq 0 ]
+  cmp "$MK_REPO/core/templates/DECISIONS.md" "$DIR/docs/DECISIONS.md"
+  mkdir -p "$DIR/docs/decisions"
+  printf -- '---\ndate: 2026-01-02\ntopic: T\nstatus: valid\n---\n# First\n' > "$DIR/docs/decisions/2026-01-02-first.md"
+  run "$MK_BASH" "$MK_REPO/core/bin/memokit-records.sh" index --dir "$DIR"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qxF -- '- [First](decisions/2026-01-02-first.md) 2026-01-02' "$DIR/docs/DECISIONS.md"
+}
+
+@test "scaffold: a content project keeps an existing decision table byte for byte" {
+  mkdir -p "$DIR/docs"
+  printf '| Date | Decision |\r\n| 2026-01-01 | eski karar ş |' > "$DIR/docs/DECISIONS.md"
+  cp "$DIR/docs/DECISIONS.md" "$BATS_TEST_TMPDIR/table"
+  init scaffold "$DIR"
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -qxF 'kept docs/DECISIONS.md'
+  cmp "$DIR/docs/DECISIONS.md" "$BATS_TEST_TMPDIR/table"
+}
+
+@test "scaffold: a content project with its own docs/decisions/ gets no index" {
+  mkdir -p "$DIR/docs/decisions"
+  printf '# mine\n' > "$DIR/docs/decisions/notes.md"
+  init scaffold "$DIR"
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -qxF 'kept docs/decisions/ (no index written)'
+  [ ! -e "$DIR/docs/DECISIONS.md" ]
+}

@@ -11,7 +11,7 @@ If `.claude/memokit.json` does not exist in the project root, stop: say memokit 
 ## First step (mandatory)
 1. Read `.claude/memokit/coder.md` if it exists, or its text in your brief — project stack and project rules (test commands live in `gates.md`, rule 3). Its rules add to and narrow the rules below; they never loosen them.
 2. Read `CLAUDE.md`.
-3. Read only the sections of `docs/PATTERNS.md` / `docs/LESSONS.md` (if present) that cover the code you touch, the slice spec/plan you were pointed at, and the neighbouring files. Do NOT read `docs/HISTORY.md`.
+3. Read only the sections of `docs/PATTERNS.md` / `docs/LESSONS.md` (if present) that cover the code you touch, the slice spec/plan you were pointed at, and the neighbouring files. Do NOT read `docs/HISTORY.md`. When `docs/PATTERNS.md` is an index, search it and open only the files of the areas you touch. Name a new trap in your report; do not write its record.
 
 ## Non-negotiable rules
 0. **You do not own the repository history.** Never run `git commit`, `git merge`, `git rebase`, `git reset`, `git push`, `git stash`, `git cherry-pick`, `git clean`, `git checkout <other-branch>`/`git switch`, tag/ref/worktree deletion, and never start another agent. **Never undo uncommitted work through git** — `git checkout -- <path>`, `git restore` and `git stash` reset the WHOLE file to HEAD, including your own or a parallel agent's uncommitted work. To back out an experiment, reverse the edit by hand. A hook enforces this.

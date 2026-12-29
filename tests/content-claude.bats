@@ -192,7 +192,7 @@ open_cli() {
   ctx | grep -qF 'handoff'
 }
 
-@test "code project: session-start.sh and session-start-wm.sh output is byte-identical to 0.12.0 but for the role section and §1" {
+@test "code project: session-start.sh and session-start-wm.sh output is byte-identical to 0.12.0 but for the role section, §1 and the record lines" {
   git -C "$MK_REPO" cat-file -e '79f46fb^{commit}' 2>/dev/null || skip "the 0.12.0 commit is not in this clone"
   old="$BATS_TEST_TMPDIR/v0.12.0"
   mkdir -p "$old"
@@ -202,6 +202,16 @@ open_cli() {
   { sed '/^## §1 /,$d' "$old/WORKING-MODEL.md"
     sed -n '/^## §1 /,/^## §2 /p' "$MK_REPO/WORKING-MODEL.md" | sed '$d'
     sed -n '/^## §2 /,$p' "$old/WORKING-MODEL.md"; } > "$old/wm.new"
+  mv "$old/wm.new" "$old/WORKING-MODEL.md"
+  # 0.20.0: two lines added to §4 and one changed in §8. They are written out
+  # here: the old hooks get exactly these, so today's file must say the same.
+  A='- Decisions and traps are written and read as memokit'\''s `core/procedures/records.md` says.' \
+    B='- Work put off in a design, a plan or a decision gets its `docs/BACKLOG.md` row in the same commit.' \
+    C='- The project'\''s `docs/PATTERNS.md` wins over all of this; when it is an index, search it and open only the files that fit.' \
+    LC_ALL=C awk 'index($0, "- The project'\''s `docs/PATTERNS.md` wins") == 1 { print ENVIRON["C"]; next }
+      { print }
+      index($0, "- `docs/STATE.md` is the single source") == 1 { print ENVIRON["A"]; print ENVIRON["B"] }' \
+    "$old/WORKING-MODEL.md" > "$old/wm.new"
   mv "$old/wm.new" "$old/WORKING-MODEL.md"
   export MEMOKIT_SCRATCH_OFF=1 MEMOKIT_DISK_OFF=1 CLAUDE_CODE_CHILD_SESSION=1
 

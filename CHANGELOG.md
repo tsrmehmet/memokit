@@ -2,6 +2,15 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.20.0 — 2026-12-29
+
+- Decisions and code traps are small records: one file each in `docs/decisions/` and `docs/patterns/`. A script (`core/bin/memokit-records.sh`) writes `docs/DECISIONS.md` and `docs/PATTERNS.md` from them as an index by topic of the records that still count. The rules are in `core/procedures/records.md`: what counts as a decision, how one replaces another, and that the agent searches the index, never reads it whole, then opens only the files that fit.
+- The flow writes these records (handoff, parallel runs, triage, the skill record, discover, adopt). The agents search the index and name new traps in their report. A new project, code or content, starts with the empty index; none is written over a `docs/decisions/` that already holds files.
+- Deferred work: what a design, a plan or a decision puts off gets its `docs/BACKLOG.md` row in the same commit (code projects). The handoff goes through the committed designs, plans and decisions, and resume names the rows whose trigger, a date or an event, has come.
+- Existing projects are not converted: a `docs/DECISIONS.md` or `docs/PATTERNS.md` that is not an index goes on as it is.
+- Trial in this repository (137 decisions, one run per question): with the rule "search the index" all five questions were answered right with 7 % fewer tokens than with the old table. Reading the whole index cost more than the table.
+- `core/` changed, so Codex asks for a new approval of the hooks after this update.
+
 ## 0.19.0 — 2026-12-28
 
 - Upkeep, a new skill (`/memokit:upkeep`, `$memokit:upkeep` in Codex, `/upkeep` in Antigravity, or say "bakım yap"): it checks the rules and skills that a project loads, proposes what to delete, change or move, and changes nothing without your yes. It never starts by itself.

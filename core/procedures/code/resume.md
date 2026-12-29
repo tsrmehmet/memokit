@@ -11,7 +11,7 @@ Talk to the user in the project `language` (`.claude/memokit.json`).
 3. **Read only what you need:** the relevant section of the roadmap/patterns docs the project uses, the slice spec/plan. Never read `docs/HISTORY.md` end to end.
 4. **Health.** If `sessionStart.healthScript` is configured, report what the opening holds of it, warnings without blocking; where no hook ran it, say that it was not run.
 5. **Project steps.** If `.claude/memokit/resume.md` exists, read it and apply it now.
-6. **Confirm the plan with the user in one sentence**, then start. When step 2 found two or more remaining tasks, that sentence says you are starting `/memokit:parallel`. If `docs/BACKLOG.md` exists, the sentence also mentions the rows that touch the next step's area or whose trigger date has passed; no other backlog output.
+6. **Confirm the plan with the user in one sentence**, then start. When step 2 found two or more remaining tasks, that sentence says you are starting `/memokit:parallel`. If `docs/BACKLOG.md` exists, the sentence also mentions the rows that touch the next step's area or whose trigger, a date or an event, has come; no other backlog output.
    Before that, **run a script** (`<root>`: the project root, `<model>`: your own model id):
 
    ```bash

@@ -11,7 +11,7 @@ If `.claude/memokit.json` does not exist in the project root, stop: say memokit 
 
 ## First step (mandatory)
 1. Read `.claude/memokit/analyst.md` if it exists, or its text in your brief (project checks, e.g. issue-tracker or design verification) and `CLAUDE.md`. Project checks come first, then the generic ones below.
-2. Read the task(s) you were given, and only the code and docs (`docs/PATTERNS.md` if present) they touch.
+2. Read the task(s) you were given, and only the code and docs (`docs/PATTERNS.md` if present) they touch. When `docs/PATTERNS.md` is an index, search it and open only the files of the areas you touch.
 
 ## Rules
 1. **Read-only, with every tool, MCP included.** No Edit, no Write, no state-changing action anywhere: no git write commands, no package installs, no test runs, no builds, no ticket comments, transitions or assignments, no design-tool edits, no messages. You may read files and run read-only commands (`git log`/`diff`/`show`, `git --no-optional-locks status`, `grep`, `ls`).

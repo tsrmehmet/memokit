@@ -13,7 +13,7 @@ Rules:
 ## Propose
 
 1. Read what the project is (`docs/PRODUCT.md`, the user's words, the files) and take the list's rows that fit.
-2. Leave out what the project already has and what `docs/DECISIONS.md` says was declined, unless there is a new reason.
+2. Leave out what the project already has and what the decisions (`docs/DECISIONS.md`, read as `records.md` says) say was declined, unless there is a new reason.
 3. A skill at user level counts only for the tool that reads it there: for `claude` `~/.claude/skills` or an enabled
    entry with scope user in `claude plugin list`, for `codex` `~/.agents/skills`; count none for the other tools.
    Leave the row out, and say so, only when every tool of the project has it that way. Otherwise propose it as usual
@@ -54,16 +54,16 @@ Steps 1 and 2 for every chosen skill, then step 3 once for all of them, then ste
 
 ## Record
 
-One row in `docs/DECISIONS.md`: what was installed and what was offered but declined. A skill that
-`skills-lock.json` does not hold is named in the row with its command.
+One decision, written as `records.md` says: what was installed and what was offered but declined. A skill that
+`skills-lock.json` does not hold is named in it with its command.
 
 With git, `skills-lock.json`, `.gitignore` and what a row says it writes outside the ignored folders are committed with
-that row. Skill folders from `npx -y skills` and
+that decision. Skill folders from `npx -y skills` and
 those copied by hand are ignored by git; `npx -y skills install -a <agents> --no-telemetry` brings back the former.
 With `claude`, this also links superpowers' five into `.claude/skills` (the plugin has them, and `.gitignore` does
 not list the links): delete those five links, never the folders in `.agents/skills`.
 
-Without git nothing is ignored or committed; the row still goes to `docs/DECISIONS.md`.
+Without git nothing is ignored or committed; the decision is still written.
 
 ## Search
 

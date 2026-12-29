@@ -52,8 +52,8 @@ the draft into `docs/STATE.md`. Do not write the draft before step 3 has succeed
    - If the next step needs the user's yes, say so in the `Next step:` line.
    - Write an approval with its date and scope. Write that an approval to spend money, publish or upload must be
      asked again.
-6. Add a row for each new durable decision to `docs/DECISIONS.md` (date, decision, why) and for each lesson of this
-   project to `docs/LESSONS.md` (date, lesson).
+6. Write each new durable decision (`docs/DECISIONS.md`) as `records.md`, next to this file, says. Add a row for each
+   lesson of this project to `docs/LESSONS.md` (date, lesson).
 7. If the opening named a brain folder and a lesson would help other projects too, **ask the user** whether it
    belongs there. On yes, follow the rules in the brain folder's `AGENTS.md`. Write no secrets there.
 8. **Run a script**:

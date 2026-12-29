@@ -227,7 +227,7 @@ GATE_STEP='If `.claude/memokit.json` does not exist in the project root, stop'
   f="$MK_REPO/agents/reviewer.md"
   l="$(grep -F '9. **Design conformance' "$f")"
   for s in 'docs/design/' 'REJECT' 'file:line' '`improve-animations`' 'when that skill is available' \
-    'a divergence the user approved is a `docs/DECISIONS.md` row'; do
+    'a divergence the user approved, recorded as a decision of the project, is not a finding'; do
     printf '%s' "$l" | grep -qF -- "$s" || { echo "missing: $s"; false; }
   done
   n8="$(grep -n '^8\. \*\*Design quality' "$f" | cut -d: -f1)"; n9="$(grep -n '^9\. \*\*Design conformance' "$f" | cut -d: -f1)"
@@ -302,4 +302,18 @@ OVERRIDE="$MK_REPO/core/procedures/code/agent-override.md"
 @test "handoff: where the phone row says skip, nothing is written" {
   s11="$(sed -n '/^11\. /,/^## /p' "$MK_REPO/core/procedures/code/handoff.md")"
   printf '%s' "$s11" | grep -qF 'Where the row says `skip`, write nothing for this step.'
+}
+@test "records: every agent searches a pattern index, in both copies" {
+  local a d
+  for a in coder reviewer analyst; do
+    for d in agents core/agents; do
+      grep -qF 'When `docs/PATTERNS.md` is an index, search it and open only the files of the areas you touch.' "$MK_REPO/$d/$a.md" || { echo "$d/$a"; false; }
+    done
+  done
+}
+@test "records: a coder reports a new trap and writes no record, in both copies" {
+  local d
+  for d in agents core/agents; do
+    grep -qF 'Name a new trap in your report; do not write its record.' "$MK_REPO/$d/coder.md" || { echo "$d"; false; }
+  done
 }

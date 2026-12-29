@@ -236,6 +236,15 @@ orchestrator_block() {
   printf '%s the orchestrator block in AGENTS.md\n' "$said"
 }
 
+# has_files DIR -- DIR holds an entry whose name does not begin with a dot.
+has_files() {
+  local f
+  for f in "$1"/*; do
+    if [ -e "$f" ] || [ -L "$f" ]; then return 0; fi
+  done
+  return 1
+}
+
 cmd_scaffold() {
   local f line added=0 ignore="$DIR/.memokit/.gitignore"
   if code_project "$DIR"; then die 2 "this is a code project (.claude/memokit.json)"; fi
@@ -243,7 +252,14 @@ cmd_scaffold() {
   plain_dir "$DIR/.memokit"
   mkdir -p "$DIR/docs" "$DIR/.memokit" || die 6 "cannot create the folders"
   for f in AGENTS.md CLAUDE.md; do create "$CORE_DIR/templates/$f" "$f"; done
-  for f in STATE.md HISTORY.md DECISIONS.md LESSONS.md; do create "$CORE_DIR/templates/$f" "docs/$f"; done
+  for f in STATE.md HISTORY.md DECISIONS.md LESSONS.md; do
+    # no index over a docs/decisions/ that already holds files (records.md, "Which form")
+    if [ "$f" = DECISIONS.md ] && [ ! -e "$DIR/docs/$f" ] && has_files "$DIR/docs/decisions"; then
+      printf 'kept docs/decisions/ (no index written)\n'
+      continue
+    fi
+    create "$CORE_DIR/templates/$f" "docs/$f"
+  done
 
   if [ ! -e "$ignore" ] && [ ! -L "$ignore" ]; then
     printf 'backup/\nsession/\nwork/\n' | write_new - "$ignore" || die 6 "cannot write .memokit/.gitignore"

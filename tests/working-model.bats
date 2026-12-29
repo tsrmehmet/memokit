@@ -155,3 +155,12 @@ SHORT="$MK_REPO/core/WORKING-MODEL-CODE.md"
   grep -qF 'You and your subagents do not open secrets (`.env`, `secrets/`).' "$SHORT"
   lacks "$(cat "$SHORT")" 'stay closed'
 }
+@test "records: deferred work gets its BACKLOG row, code models only; §4 names records.md" {
+  local f sec s='Work put off in a design, a plan or a decision gets its `docs/BACKLOG.md` row in the same commit.'
+  for f in "$MK_REPO/WORKING-MODEL.md" "$MK_REPO/core/WORKING-MODEL-CODE.md"; do
+    sec="$(sed -n '/^## §4/,/^## §[5-9]/p' "$f")"
+    printf '%s' "$sec" | grep -qF -- "$s" || { echo "${f##*/}"; false; }
+    printf '%s' "$sec" | grep -qF 'procedures/records.md' || { echo "${f##*/}: records.md"; false; }
+  done
+  lacks "$(cat "$MK_REPO/core/WORKING-MODEL-CONTENT.md")" 'BACKLOG'
+}

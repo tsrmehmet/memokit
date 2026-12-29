@@ -64,7 +64,7 @@ In Codex and Antigravity every brief to a subagent here also carries the text of
     Status:
     ```
 
-    A recurring trap goes to `docs/PATTERNS.md` or `docs/LESSONS.md`, if the project uses them.
+    A recurring trap is written as `<core>/procedures/records.md` says (`docs/PATTERNS.md`), or goes to `docs/LESSONS.md` if the project uses it.
 
 ## Don't
 - Classify without a measurement; call a cluster FLAKY because "it is usually flaky".

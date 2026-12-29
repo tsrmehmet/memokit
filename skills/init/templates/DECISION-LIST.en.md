@@ -2,7 +2,7 @@
 
 Every row gets a status. The list is closed when no row is empty.
 
-- `decided`: the decision and its rationale go to `docs/DECISIONS.md`; put the link in the Decision column.
+- `decided`: the decision and its rationale are recorded in a file in `docs/decisions/`, listed in `docs/DECISIONS.md` (a project with its own decision log, in `docs/DECISIONS.md` or `docs/decisions/`, goes on with it); put the link in the Decision column.
 - `deferred`: say why and until when; add a row to `docs/BACKLOG.md` too.
 - `n/a`: one-line reason.
 

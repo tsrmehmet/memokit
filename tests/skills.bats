@@ -740,7 +740,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   printf '%s' "$s2" | grep -qF 'means "do not code", not "stop"' || { echo stamp; false; }
   printf '%s' "$s2" | grep -qF 'No other STATE gets this routing' || { echo scope; false; }
   printf '%s' "$s6" | grep -qF 'docs/BACKLOG.md' || { echo backlog; false; }
-  printf '%s' "$s6" | grep -qF 'trigger date has passed' || { echo trigger; false; }
+  printf '%s' "$s6" | grep -qF "the rows that touch the next step's area or whose trigger, a date or an event, has come" || { echo trigger; false; }
 }
 @test "0.9.0 init new-project: asks only name, tag, language and what will be made, then offers discovery" {
   f="$MK_REPO/skills/init/SKILL.md"
@@ -1530,4 +1530,108 @@ pin() {
   [ "$(grep -c 'procedures/upkeep\.md' "$f")" -eq 1 ]
   [ -f "$MK_REPO/core/procedures/upkeep.md" ]
   [ "$(wc -l < "$f" | tr -d ' ')" -le 15 ]
+}
+
+# ---- records: one decision, one file (core/procedures/records.md) ------------
+
+@test "records: every flow text that names the decision or pattern file names records.md" {
+  local f n=0
+  for f in "$MK_REPO/WORKING-MODEL.md" "$MK_REPO"/core/WORKING-MODEL-*.md "$MK_REPO"/core/procedures/*.md \
+    "$MK_REPO"/core/procedures/code/*.md "$HOOKS/messages/en.sh" "$HOOKS/messages/tr.sh"; do
+    case "${f##*/}" in records.md|roles.md) continue ;; esac
+    grep -qE 'docs/(DECISIONS|PATTERNS)\.md' "$f" || continue
+    n=$((n + 1))
+    grep -qF 'records.md' "$f" || { echo "no records.md: ${f#"$MK_REPO"/}"; false; }
+  done
+  [ "$n" -ge 9 ] || { echo "only $n files"; false; }
+}
+@test "records: no flow text writes a row into the decision or pattern file" {
+  run grep -rnE 'DECISIONS\.md`? row|[Rr]ow (in|to) `docs/(DECISIONS|PATTERNS)|(DECISIONS|PATTERNS)\.md`? \((date|row)|row for each [a-z ]*decision' \
+    "$MK_REPO/WORKING-MODEL.md" "$MK_REPO"/core/WORKING-MODEL-*.md "$MK_REPO/core/procedures" "$MK_REPO/agents" "$MK_REPO/core/agents"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+}
+@test "records: the handoff goes through the committed designs, plans and decisions" {
+  local s10
+  s10="$(sed -n '/^10\. /,/^11\. /p' "$HAN")"
+  holds "$s10" 'Every deferred item has a backlog row' \
+    'Go through the designs, plans and decisions committed since the "last updated" date that STATE had at the opening, not only through the conversation.'
+}
+@test "records: the decision hint names the records text in both languages" {
+  for l in en tr; do
+    grep '^MK_T_IR_HINT_DECISION=' "$HOOKS/messages/$l.sh" | grep -qF 'core/procedures/records.md' || { echo "$l"; false; }
+  done
+}
+@test "records: handoff step 6 sends decisions and traps to records.md; only LESSONS waits for use" {
+  local s6
+  s6="$(sed -n '/^6\. /,/^7\. /p' "$HAN")"
+  holds "$s6" 'Decisions (`docs/DECISIONS.md`) and new code traps (`docs/PATTERNS.md`) are written as `<core>/procedures/records.md` says.' \
+    'Create `docs/LESSONS.md` only if the project already uses it; `docs/BACKLOG.md` is created on first need.'
+  lacks "$s6" 'Only create these files'
+}
+@test "records: triage writes a recurring trap as records.md says, a lesson only where the file is used" {
+  grep -qF 'A recurring trap is written as `<core>/procedures/records.md` says (`docs/PATTERNS.md`), or goes to `docs/LESSONS.md` if the project uses it.' "$TRI"
+}
+@test "records: the handoff names what counts as deferred after the BACKLOG columns" {
+  grep -qF '(date | item | why deferred | until when / trigger | source; what counts as deferred: `<core>/procedures/records.md`)' "$HAN"
+}
+@test "records: the skill record is one decision, written as records.md says" {
+  local sec
+  sec="$(sed -n '/^## Record/,/^## Search/p' "$MK_REPO/core/procedures/skills.md")"
+  holds "$sec" 'One decision, written as `records.md` says'
+}
+@test "records: parallel keeps every answer, and lanes write no record" {
+  local shared sweep never
+  shared="$(grep -F 'never count as shared files' "$PAR")"
+  holds "$shared" '`docs/DECISIONS.md`' '`docs/decisions/`' '`docs/PATTERNS.md`' '`docs/patterns/`' 'lanes never touch them' \
+    'a coder names a new trap in its report and you write the record after the merge'
+  sweep="$(grep -F '**Decision sweep.**' "$PAR")"
+  holds "$sweep" 'Record each answer in the ledger and in the lane'\''s brief files; one that counts as a decision also goes into the decision log'
+  never="$(grep '^- Let a lane write' "$PAR")"
+  holds "$never" '`docs/DECISIONS.md`' '`docs/decisions/`' '`docs/PATTERNS.md`' '`docs/patterns/`' \
+    'a coder names a new trap in its report and you write the record after the merge'
+}
+
+@test "records: discover records a decided row as records.md says and commits docs/decisions/" {
+  local f="$MK_REPO/skills/discover/SKILL.md" walk tr_
+  walk="$(grep '^- Walk `docs/DECISION-LIST.md`' "$f")"
+  holds "$walk" '`${CLAUDE_PLUGIN_ROOT}/core/procedures/records.md`'
+  lacks "$walk" 'row in `docs/DECISIONS.md`'
+  tr_="$(grep -F 'git add -- ' "$f")"
+  holds "$tr_" 'docs/DECISIONS.md docs/decisions/ '
+}
+@test "records: init sends adopted decisions to records.md and keeps the records out of a docs site" {
+  local f="$MK_REPO/skills/init/SKILL.md" mem site
+  mem="$(grep '^- Memory sources' "$f")"
+  holds "$mem" 'still-current decisions to the decision log, written as `${CLAUDE_PLUGIN_ROOT}/core/procedures/records.md` says'
+  site="$(grep -F '`docsSite` non-null' "$f")"
+  holds "$site" '`docs/decisions/`' '`docs/patterns/`' '`docs/PATTERNS.md`' \
+    '`decisions/`, `patterns/`, `PATTERNS.md`' '`decisions/**`' '`patterns/**`'
+}
+@test "records: the decision list and the AGENTS.md template name the records" {
+  local lang
+  for lang in en tr; do
+    holds "$(grep -F -- '- `decided`' "$MK_REPO/skills/init/templates/DECISION-LIST.$lang.md")" \
+      '`docs/decisions/`' '`docs/DECISIONS.md`'
+  done
+  grep -qxF -- '- `docs/DECISIONS.md`: durable decisions and why; search it, never read it whole.' "$MK_REPO/core/templates/AGENTS.md"
+}
+@test "records: parallel commits the trap record it writes after a merge, in both places" {
+  local l
+  for l in "$(grep -F 'never count as shared files' "$PAR")" "$(grep '^- Let a lane write' "$PAR")"; do
+    holds "$l" 'you write the record after the merge and commit it with a pathspec'
+  done
+}
+@test "records: the answer to a lane's NEEDS_DECISION is recorded as step 4 says" {
+  holds "$(grep -F '`NEEDS_DECISION` → state `needs-decision`' "$PAR")" 'Record the answer (as step 4 says), resume the same coder'
+}
+@test "records: a docs site keeps the project's own decisions/ and patterns/ pages" {
+  holds "$(grep -F '`docsSite` non-null' "$MK_REPO/skills/init/SKILL.md")" \
+    'Name and propose `decisions/` and `patterns/` only when the folder does not hold the project'"'"'s own pages.' \
+    'Likewise `PATTERNS.md`, only when it is not the project'"'"'s own page.'
+}
+@test "records: the decision list's exception covers a log in docs/decisions/ too" {
+  holds "$(grep -F -- '- `decided`' "$MK_REPO/skills/init/templates/DECISION-LIST.en.md")" \
+    '(a project with its own decision log, in `docs/DECISIONS.md` or `docs/decisions/`, goes on with it)'
+  holds "$(grep -F -- '- `decided`' "$MK_REPO/skills/init/templates/DECISION-LIST.tr.md")" \
+    '(`docs/DECISIONS.md` ya da `docs/decisions/` altında kendi karar kaydı olan projede onunla devam edilir)'
 }

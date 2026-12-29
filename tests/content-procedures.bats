@@ -57,7 +57,7 @@ draft() {
 }
 
 @test "the procedures exist, stay small and say what <core> is" {
-  for f in delegate init handoff resume roles tools skills skill-list upkeep; do
+  for f in delegate init handoff resume roles tools skills skill-list upkeep records; do
     [ -f "$PROCS/$f.md" ] || { echo "no $f.md"; false; }
     n="$(wc -c < "$PROCS/$f.md" | tr -d ' ')"
     [ "$n" -le 6144 ] || { echo "$f.md is $n bytes"; false; }
@@ -68,10 +68,10 @@ draft() {
 @test "every script call is a whole command line of the tested shape" {
   run grep -h '<core>/bin/' "$PROCS"/*.md
   rc 0
-  bad="$(printf '%s\n' "$output" | grep -vE '^ *bash "<core>/bin/memokit-(state|content-init|roles|worker|saving|upkeep)\.sh" [a-z-]+( |$)' || true)"
+  bad="$(printf '%s\n' "$output" | grep -vE '^ *bash "<core>/bin/memokit-(state|content-init|roles|worker|saving|upkeep|records)\.sh" [a-z-]+( |$)' || true)"
   [ -z "$bad" ] || { echo "$bad"; false; }
   # one test below runs each of these; a new line needs a run of its own
-  [ "${#lines[@]}" -eq 17 ] || { echo "${#lines[@]} command lines: $output"; false; }
+  [ "${#lines[@]}" -eq 18 ] || { echo "${#lines[@]} command lines: $output"; false; }
 }
 
 # flags_known DIR -- every flag in DIR's procedures is one a core script takes.
@@ -127,7 +127,7 @@ flags_known() {
 @test "skills.md: where to look after an install, and a folder without git" {
   has skills.md '`.agents/skills/<name>/SKILL.md`'
   has skills.md '`.claude/skills/<name>/SKILL.md`'
-  flat skills.md 'Without git nothing is ignored or committed; the row still goes to `docs/DECISIONS.md`.'
+  flat skills.md 'Without git nothing is ignored or committed; the decision is still written.'
 }
 
 @test "skill-list.md: exactly these rows, every column filled" {
@@ -190,7 +190,7 @@ flags_known() {
   flat skills.md 'a plugin or a skill is there at the latest from the next session.'
   flat skills.md 'With `claude`, this also links superpowers'\'' five into `.claude/skills`'
   flat skills.md 'delete those five links, never the folders in `.agents/skills`.'
-  flat skills.md 'With git, `skills-lock.json`, `.gitignore` and what a row says it writes outside the ignored folders are committed with that row.'
+  flat skills.md 'With git, `skills-lock.json`, `.gitignore` and what a row says it writes outside the ignored folders are committed with that decision.'
 }
 
 @test "skill-list.md: what superpowers, graphify, impeccable and llm-council really do" {
@@ -1020,4 +1020,111 @@ configured() {
     'latest date and, on one day, the highest number'; do
     case "$flat" in *"$s"*) ;; *) echo "lacks: $s"; false ;; esac
   done
+}
+
+@test "records.md: the command line writes the index" {
+  P_DIR="$(mktemp -d "${MK_FIXTMP}/mk kayıt.XXXXXX")"
+  P_DIR="$(cd -P "$P_DIR" && pwd -P)"
+  export P_DIR
+  mkdir -p "$P_DIR/docs/decisions"
+  printf -- '---\ndate: 2026-01-02\ntopic: Release\nstatus: valid\n---\n# First\n' > "$P_DIR/docs/decisions/2026-01-02-first.md"
+  run_command records.md index
+  rc 0
+  grep -qF -- '- [First](decisions/2026-01-02-first.md) 2026-01-02' "$P_DIR/docs/DECISIONS.md"
+}
+
+@test "records.md: the rules in their order" {
+  local s flat_text order prev=0 n
+  flat_text="$(tr '\n' ' ' < "$PROCS/records.md" | tr -s ' ')"
+  for s in '## Which form' '## What counts as a decision' '## The record' '## Replacing' '## Traps' '## Write the index' '## Reading' '## Deferred work'; do
+    n="$(grep -n -m1 -F -- "$s" "$PROCS/records.md" | cut -d: -f1)"
+    [ -n "$n" ] || { echo "missing heading: $s"; false; }
+    [ "$n" -gt "$prev" ] || { echo "out of order: $s"; false; }
+    prev="$n"
+  done
+  for s in 'Index, written by memokit from `decisions/`' 'no such file' 'goes on in its own way' \
+    'It binds later work, or the question would come up again without it.' \
+    'docs/decisions/YYYY-MM-DD-<slug>.md' 'docs/patterns/<slug>.md' 'status: replaced' 'replaced-by' \
+    'Changed in part by: <file name>' 'Never edit the index by hand.' \
+    'Search the index, never read it whole, then open only the files that fit.' \
+    'search it, never read it whole' \
+    'Exit 4' 'Exit 5' 'move it into a record file of its own' 'only then remove it from the index' \
+    'compare both with the record' 'renamed or deleted' \
+    'and its topic heading when no line is left under it' \
+    'there is no such file and `docs/decisions/` is missing or holds only records of this form' \
+    'The same holds for `docs/PATTERNS.md` and `docs/patterns/`.' \
+    'do not run the script there' \
+    'Fix only records of this form; never change a file that memokit did not write, and tell the user when one is named.' 'docs/BACKLOG.md' 'same commit'; do
+    case "$flat_text" in *"$s"*) ;; *) echo "lacks: $s"; false ;; esac
+  done
+  lacks "$flat_text" 'Read the index first'
+}
+
+@test "records.md: the form is per folder" {
+  flat records.md 'Each folder has its own form: a project with its own `docs/patterns/` still runs the script for its decisions.'
+}
+
+@test "records.md: what is named in a folder that goes on in its own way stays" {
+  flat records.md 'Leave what it names in a folder that goes on in its own way, or in that folder'\''s index; when the other index has its `wrote` line, go on.'
+  flat records.md 'Unless the exit is 0, an index without a `wrote` line may be old'
+}
+
+@test "records.md: a merge conflict in an index" {
+  flat records.md 'For a merge conflict in an index, take either side and run the script again.'
+}
+
+@test "init.md: an old decisions file takes the empty index's place" {
+  flat init.md '7. Carry out the approved table. Copy old lines word for word; do not rephrase them. An old decisions file takes the place of the empty index as a whole and goes on in its own way.'
+}
+
+@test "content init: a root DECISIONS.md takes the index's place byte for byte, and no line is lost" {
+  local d bk
+  d="$(mktemp -d "${MK_FIXTMP}/mk karar.XXXXXX")"
+  d="$(cd -P "$d" && pwd -P)"
+  printf '# Kararlar\r\n\r\n| Tarih | Karar |\r\n|---|---|\r\n| 2026-01-01 | eski karar ş |' > "$d/DECISIONS.md"
+  cp "$d/DECISIONS.md" "$BATS_TEST_TMPDIR/old"
+  run "$MK_BASH" "$MK_REPO/core/bin/memokit-content-init.sh" backup "$d" DECISIONS.md
+  rc 0
+  bk="$output"
+  run "$MK_BASH" "$MK_REPO/core/bin/memokit-content-init.sh" scaffold "$d"
+  rc 0
+  cmp "$MK_REPO/core/templates/DECISIONS.md" "$d/docs/DECISIONS.md"
+  cp "$d/DECISIONS.md" "$d/docs/DECISIONS.md"
+  rm "$d/DECISIONS.md"
+  cmp "$BATS_TEST_TMPDIR/old" "$d/docs/DECISIONS.md"
+  run "$MK_BASH" "$MK_REPO/core/bin/memokit-content-init.sh" check-lines "$d" "$bk"
+  rc 0
+  [ -z "$output" ] || { echo "$output"; false; }
+}
+
+@test "init.md: a missing index is no unfinished work where docs/decisions/ holds files" {
+  flat init.md '`AGENTS.md` or a `docs/` file of step 6 is missing (not `docs/DECISIONS.md` when `docs/decisions/` holds files: `records.md`), or old files of the table still there'
+}
+
+@test "init.md: old decision lines from another file become records" {
+  flat init.md 'State, lessons and history go to the same names under `docs/`; decisions as step 7 says.'
+  flat init.md 'goes on in its own way. Other old decision lines are written as `records.md` says.'
+}
+
+@test "content init: a decision line of an old CLAUDE.md stands in a record, and no line is lost" {
+  local d bk
+  d="$(mktemp -d "${MK_FIXTMP}/mk kayit.XXXXXX")"
+  d="$(cd -P "$d" && pwd -P)"
+  printf '## Decisions\n\n- 2026-01-02: we ship PDF only, the user decided.\n' > "$d/CLAUDE.md"
+  run "$MK_BASH" "$MK_REPO/core/bin/memokit-content-init.sh" backup "$d" CLAUDE.md
+  rc 0
+  bk="$output"
+  run "$MK_BASH" "$MK_REPO/core/bin/memokit-content-init.sh" scaffold "$d"
+  rc 0
+  printf '@AGENTS.md\n' > "$d/CLAUDE.md"
+  mkdir -p "$d/docs/decisions" "$d/.memokit"
+  printf -- '---\ndate: 2026-01-02\ntopic: Output\nstatus: valid\n---\n# Ship PDF only\n\n- 2026-01-02: we ship PDF only, the user decided.\n' \
+    > "$d/docs/decisions/2026-01-02-pdf-only.md"
+  printf '## Decisions\n' > "$d/.memokit/init-dropped.txt"
+  run "$MK_BASH" "$MK_REPO/core/bin/memokit-records.sh" index --dir "$d"
+  rc 0
+  grep -qxF -- '- [Ship PDF only](decisions/2026-01-02-pdf-only.md) 2026-01-02' "$d/docs/DECISIONS.md"
+  run "$MK_BASH" "$MK_REPO/core/bin/memokit-content-init.sh" check-lines "$d" "$bk" "$d/.memokit/init-dropped.txt"
+  rc 0
+  [ -z "$output" ] || { echo "$output"; false; }
 }

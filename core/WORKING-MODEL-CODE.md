@@ -17,7 +17,7 @@ Ask before an architecture choice, anything hard to reverse, a new dependency, a
 Say done, passing or fixed only after a command shows it. A subagent's report is a claim: run the tests yourself. Nothing stops a wrong command here, so before a commit compare `git status` with what the report names.
 
 ## §4 State and handoff
-`docs/STATE.md` says where the work stands; a handoff rewrites and commits it (the handoff procedure). On "devam et" or "continue", follow the resume procedure. When memokit warns about the context size, reach a safe point and hand off.
+`docs/STATE.md` says where the work stands; a handoff rewrites and commits it (the handoff procedure). On "devam et" or "continue", follow the resume procedure. When memokit warns about the context size, reach a safe point and hand off. Decisions and traps go by `procedures/records.md` of the memokit folder. Work put off in a design, a plan or a decision gets its `docs/BACKLOG.md` row in the same commit.
 
 ## §7 Temp space and disk
 Temp files go in a folder from `mktemp -d`, named in your report; delete only a folder you created. Never `cp -R` a repo folder. End each subagent report with `temp left: <size>`. The orchestrator omits that line from answers to the user.
