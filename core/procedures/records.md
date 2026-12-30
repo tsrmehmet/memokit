@@ -38,7 +38,9 @@ Why: <the reason, and what was rejected>
 Council: <folder; only when there was one>
 ```
 
-The date is the one in the file name. The topic is free text: take one the index already has when it fits.
+The date is the one in the file name. The topic is free text: take one the index already has when it fits. The heading
+says the rule itself, in the words somebody with that problem would search for, not what was done that day: the lookup
+counts the heading most.
 
 ## Replacing
 
@@ -75,8 +77,9 @@ the other index has its `wrote` line, go on. For a merge conflict in an index, t
 
 ## Reading
 
-When `docs/DECISIONS.md` or `docs/PATTERNS.md` is an index, look up first, with 2 to 4 short words of your task or a
-decision number. `mk-find` where it is on the PATH, else the second line:
+When `docs/DECISIONS.md` or `docs/PATTERNS.md` is an index, look up first, alone in its call, with 2 to 4 short words
+of your task or a decision number, and never print an index whole. `mk-find` where it is on the PATH, else the second
+line:
 
 ```bash
 mk-find <word> <word>
@@ -86,7 +89,8 @@ bash "<core>/bin/memokit-find.sh" <word> <word>
 Then open only the records that fit, in one call. A record with no line under it ("changed in part by",
 "replaced by", "gone") is what holds today: do not search on for later changes.
 Do not grep or list `docs/archive/` or the record folder of an index; a `docs/decisions/` or `docs/patterns/`
-without an index is the project's own: search it. No fit: once more with other words.
+without an index is the project's own: search it. No fit: once more with rarer words or neighbouring words in quotes
+(`mk-find "leave request"`), before you say that no decision exists.
 
 Without a shell:
 Search the index, never read it whole, then open only the files that fit.
@@ -95,7 +99,8 @@ Search the index, never read it whole, then open only the files that fit.
 
 A file that was taken apart into records goes to `docs/archive/decisions-<date>.md` or
 `docs/archive/patterns-<date>.md`, not into the record folder. A project that keeps `docs/decisions/` out of its
-published site keeps `docs/archive/` out too.
+published site keeps `docs/archive/` out too. Every part that still holds a rule becomes a record, also when its work is
+finished; only what no longer applies stays in the archive alone, because a search seldom gets there.
 
 ## Deferred work
 

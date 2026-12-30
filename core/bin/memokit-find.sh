@@ -49,15 +49,18 @@ function words(   i, n, raw, w, seen) {
     digit[nw] = (w ~ /[0-9]$/)
   }
 }
-# a word that ends in a digit fits only where no digit follows
-function holds(line, i,   p) {
-  if (!digit[i]) return index(line, word[i]) > 0
+# where the word first stands in the line, or 0; a word that ends in a digit
+# fits only where no digit follows
+function place(line, i,   p, off) {
+  if (!digit[i]) return index(line, word[i])
   while ((p = index(line, word[i])) > 0) {
-    if (substr(line, p + length(word[i]), 1) !~ /[0-9]/) return 1
+    if (substr(line, p + length(word[i]), 1) !~ /[0-9]/) return off + p
     line = substr(line, p + 1)
+    off += p
   }
   return 0
 }
+function holds(line, i) { return place(line, i) > 0 }
 function clean(s) { gsub(/[\001-\037\177]/, " ", s); return s }
 '
 
@@ -141,23 +144,63 @@ END {
 # shellcheck disable=SC2016 # awk, not shell
 AWK_ARCHIVE='
 BEGIN { words() }
-# at most 160 bytes, never inside a UTF-8 character
-function cut(s,   n) {
-  if (length(s) <= 160) return s
-  n = 160
+# at most max bytes, never inside a UTF-8 character
+function cut(s, max,   n) {
+  if (length(s) <= max) return s
+  n = max
   while (n > 0 && substr(s, n + 1, 1) ~ /^[\200-\277]/) n--
   return substr(s, 1, n)
 }
+# the byte of the line that became byte p of fold(line): a combining dot is
+# dropped there and a Turkish letter of two bytes is one
+function origin(line, p,   n, m, i, j, part, piece, len, at, done) {
+  n = split(line, part, /\314\207/)
+  for (i = 1; i <= n; i++) {
+    m = split(part[i], piece, /\304\260|\304\261|\305\236|\305\237|\304\236|\304\237|\303\207|\303\247|\303\226|\303\266|\303\234|\303\274/)
+    for (j = 1; j <= m; j++) {
+      len = length(piece[j])
+      if (done + len >= p) return at + p - done
+      done += len
+      at += len
+      if (j == m) break
+      if (++done >= p) return at + 1
+      at += 2
+    }
+    at += 2
+  }
+  return at
+}
+# the text of an archive line: its start, or a window that holds the whole match
+function shown(line, low, i,   p, first, last, from) {
+  p = place(low, i)
+  first = origin(line, p)
+  last = origin(line, p + length(word[i]) - 1)
+  while (substr(line, last + 1, 1) ~ /^[\200-\277]/) last++
+  if (last <= length(cut(line, 160))) return clean(cut(line, 160))
+  from = first - 40
+  if (from < last - 159) from = last - 159
+  if (from > first) from = first
+  while (substr(line, from, 1) ~ /^[\200-\277]/) from++
+  return "\342\200\246" clean(cut(substr(line, from), 160))
+}
+FNR == 1 { section = "" }
 {
   line = $0
   sub(/\r$/, "", line)
   low = fold(line)
+  heading = (line ~ /^#/)
   for (i = 1; i <= nw; i++) {
     if (!holds(low, i)) continue
-    out = FILENAME ":" FNR ": " cut(clean(line))
-    if (line ~ /^#/) { if (nh[i] < 3) h[i, ++nh[i]] = out }
-    else if (nt[i] < 3) t[i, ++nt[i]] = out
+    # only the lines that are kept are worth the work
+    if ((heading ? nh[i] : nt[i]) >= 3) continue
+    under = (heading || section == "") ? "" : " (" clean(cut(section, 80)) ")"
+    out = FILENAME ":" FNR under ": " shown(line, low, i)
+    if (heading) h[i, ++nh[i]] = out
+    else t[i, ++nt[i]] = out
   }
+  bare = line
+  if (FNR == 1) sub(/^\357\273\277/, "", bare)
+  if (bare ~ /^#+[ \t]+[^ \t]/) section = bare
 }
 END {
   for (i = 1; i <= nw; i++) {
@@ -314,6 +357,11 @@ if [ "$total" -gt 0 ]; then
     printf '%s records fit:\n' "$total"
   fi
   printf '%s' "$shown"
+  if [ "$total" -gt 10 ]; then
+    example=""
+    if [ $# -ge 2 ]; then example=", such as \"$1 $2\""; fi
+    printf 'None of these fits? Search again with a rarer word or with neighbouring words in quotes%s: the archive is searched only for what no record holds.\n' "$example"
+  fi
 fi
 if [ -n "$missing" ]; then
   if MK_WORDS="$missing" awk "$AWK_LIB$AWK_ARCHIVE" ${archives[@]+"${archives[@]}"} /dev/null; then code=0; fi

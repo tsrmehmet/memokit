@@ -1051,14 +1051,18 @@ configured() {
 @test "records.md: look up first, the later change in the same commit, old whole files" {
   local s
   for s in 'mk-find <word> <word>' 'A record with no line under it ("changed in part by", "replaced by", "gone") is what holds today: do not search on for later changes.' \
-    'No fit: once more with other words.' \
+    'look up first, alone in its call' 'never print an index whole' 'Then open only the records that fit, in one call.' \
+    'No fit: once more with rarer words or neighbouring words in quotes (`mk-find "leave request"`), before you say that no decision exists.' \
     'Do not grep or list `docs/archive/` or the record folder of an index; a `docs/decisions/` or `docs/patterns/` without an index is the project'\''s own: search it.' \
     'Readers rely on the `Changed in part by` line, so write it in the same commit as the later decision.' \
     '## Old whole files' '`docs/archive/decisions-<date>.md`' '`docs/archive/patterns-<date>.md`' \
-    'A project that keeps `docs/decisions/` out of its published site keeps `docs/archive/` out too.'; do
+    'A project that keeps `docs/decisions/` out of its published site keeps `docs/archive/` out too.' \
+    'The heading says the rule itself, in the words somebody with that problem would search for, not what was done that day: the lookup counts the heading most.' \
+    'Every part that still holds a rule becomes a record, also when its work is finished; only what no longer applies stays in the archive alone, because a search seldom gets there.'; do
     flat records.md "$s"
   done
   lacks "$(tr '\n' ' ' < "$PROCS/records.md" | tr -s ' ')" 'Do not grep or list `docs/decisions/`'
+  lacks "$(tr '\n' ' ' < "$PROCS/records.md" | tr -s ' ')" 'No fit: once more with other words.'
 }
 
 @test "records.md: the rules in their order" {

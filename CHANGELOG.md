@@ -2,6 +2,15 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.21.1 — 2026-12-30
+
+- `mk-find`: when more than 10 records fit, one line follows the list and says how to search again (a rarer word, or neighbouring words in quotes). With 10 records or fewer the output is as before.
+- `mk-find`: an archive line now shows the match (when it stands far in a long line, the text starts with `…` shortly before it) and names the section it stands in. In a second check the command had found the right line but printed only its start.
+- The rule for the agents: run the lookup alone in its call, never print an index whole, and before saying that no decision exists, search once more with rarer words or a quoted phrase.
+- Why: the check of 0.21.0 with new questions did not pass. 4 of 5 answers were right, and the search took 27 % fewer tokens than with the old file, not the 71 % of the first trial. With the new line and rule a second check with new questions gave 4 of 5 right and 30 % fewer tokens. Answers that a record holds were right in 8 of 8 cases over both checks; an answer that stands only in an archive is still found by chance (1 of 4).
+- The rule for records: a heading says the rule itself, in the words you would search for, and when an old file is taken apart, every part that still holds a rule becomes a record, also when its work is finished.
+- `core/` changed, so Codex asks for a new approval of the hooks after this update.
+
 ## 0.21.0 — 2026-12-29
 
 - A lookup command for decisions and traps: `mk-find <word> …` (the script is `core/bin/memokit-find.sh`). It prints a short list of the records that fit, each with the later records that change or replace it. It reads the records and writes nothing.

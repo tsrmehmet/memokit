@@ -304,12 +304,13 @@ OVERRIDE="$MK_REPO/core/procedures/code/agent-override.md"
   printf '%s' "$s11" | grep -qF 'Where the row says `skip`, write nothing for this step.'
 }
 @test "records: every agent looks a record up with mk-find first, in both copies" {
-  local a d rule='Decisions and traps: when `docs/DECISIONS.md` or `docs/PATTERNS.md` is an index, run `mk-find <word> <word> …` first (2 to 4 short words of your task, or a decision number; no such command: search the index), then open only the records that fit, in one call. A record with no line under it ("changed in part by", "replaced by", "gone") is what holds today: do not search on for later changes. Do not grep or list `docs/archive/` or the record folder of an index; a `docs/decisions/` or `docs/patterns/` without an index is the project'\''s own: search it. No fit: once more with other words.'
+  local a d rule='Decisions and traps: when `docs/DECISIONS.md` or `docs/PATTERNS.md` is an index, run `mk-find <word> <word> …` first, alone in its call (2 to 4 short words of your task, or a decision number; no such command: search the index), and never print an index whole. Then open only the records that fit, in one call. A record with no line under it ("changed in part by", "replaced by", "gone") is what holds today: do not search on for later changes. Do not grep or list `docs/archive/` or the record folder of an index; a `docs/decisions/` or `docs/patterns/` without an index is the project'\''s own: search it. No fit: once more with rarer words or neighbouring words in quotes (`mk-find "leave request"`), before you say that no decision exists.'
   for a in coder reviewer analyst; do
     for d in agents core/agents; do
       grep -qF -- "$rule" "$MK_REPO/$d/$a.md" || { echo "$d/$a"; false; }
       lacks "$(cat "$MK_REPO/$d/$a.md")" 'When `docs/PATTERNS.md` is an index'
       lacks "$(cat "$MK_REPO/$d/$a.md")" 'Do not grep or list `docs/decisions/`'
+      lacks "$(cat "$MK_REPO/$d/$a.md")" 'No fit: once more with other words.'
     done
   done
 }

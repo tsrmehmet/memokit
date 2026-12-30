@@ -65,6 +65,11 @@ ran() { ends 0; same "$OUT" "$@"; same "$ERR"; }
 none() { ends 1; same "$OUT" "no record holds \"$1\""; same "$ERR"; }
 
 r() { printf -- '- %s | docs/%s' "$1" "$2"; }
+# hint [EXAMPLE] -- the line after a cut list.
+hint() {
+  printf 'None of these fits? Search again with a rarer word or with neighbouring words in quotes%s: the archive is searched only for what no record holds.' \
+    "${1:+, such as \"$1\"}"
+}
 
 @test "find: both files exist, are executable and have a bash shebang" {
   for f in "$FIND" "$MK_REPO/bin/mk-find"; do
@@ -167,7 +172,65 @@ r() { printf -- '- %s | docs/%s' "$1" "$2"; }
   for i in 01 02 03 04 05 06 07 08 09 10 11 12; do decision "2026-03-$i-w$i.md" "2026-03-$i" T "Word $i"; done
   for i in 12 11 10 09 08 07 06 05 04 03; do want[${#want[@]}]="$(r "Word $i" "decisions/2026-03-$i-w$i.md")"; done
   mf word
-  ran 'the best 10 of 12 records:' "${want[@]}"
+  ran 'the best 10 of 12 records:' "${want[@]}" "$(hint)"
+}
+
+# many N -- N records that hold "alpha" and "beta".
+many() {
+  local i
+  indexed decisions
+  for i in $(seq 1 "$1"); do decision "2026-03-01-w$i.md" 2026-03-01 T "Alpha beta $i"; done
+}
+
+@test "find: more than 10 records give the hint once, last, with the first two words as typed" {
+  many 11
+  mf ALPHA Beta alpha
+  ends 0
+  same "$ERR"
+  [ "$(wc -l < "$OUT")" -eq 12 ]
+  [ "$(tail -n 1 "$OUT")" = "$(hint 'ALPHA Beta')" ]
+  [ "$(grep -c '^None of these fits' "$OUT")" -eq 1 ]
+}
+
+@test "find: the hint prints the words as plain data, also after --dir" {
+  many 11
+  more 2026-03-01-w1.md 'alpha %s \n $(id) "q r"'
+  mf '%s \n' '$(id) "q'
+  ends 0
+  [ "$(wc -l < "$OUT")" -eq 2 ]
+  local i
+  for i in 2 3 4 5 6 7 8 9 10 11; do more "2026-03-01-w$i.md" 'alpha %s \n $(id) "q r"'; done
+  mf '%s \n' '$(id) "q'
+  ends 0
+  [ "$(tail -n 1 "$OUT")" = "$(hint '%s \n $(id) "q')" ]
+}
+
+@test "find: with one word the hint has no example" {
+  many 11
+  mf alpha
+  ends 0
+  [ "$(wc -l < "$OUT")" -eq 12 ]
+  [ "$(tail -n 1 "$OUT")" = "$(hint)" ]
+}
+
+@test "find: 10 records give no hint" {
+  many 10
+  mf alpha beta
+  ends 0
+  [ "$(wc -l < "$OUT")" -eq 11 ]
+  [ "$(grep -c 'None of these fits' "$OUT")" -eq 0 ]
+}
+
+@test "find: the archive part follows the hint for a word that no record holds" {
+  many 11
+  raw "$PROJ/docs/archive/decisions-2026-12-29.md" 'gamma in the old file'
+  mf alpha gamma
+  ends 0
+  same "$ERR"
+  [ "$(sed -n 12p "$OUT")" = "$(hint 'alpha gamma')" ]
+  [ "$(sed -n 13p "$OUT")" = 'no record holds "gamma"; in the archive:' ]
+  [ "$(sed -n 14p "$OUT")" = 'docs/archive/decisions-2026-12-29.md:1: gamma in the old file' ]
+  [ "$(wc -l < "$OUT")" -eq 14 ]
 }
 
 @test "find: capitals and missing Turkish letters find the same records" {
@@ -242,6 +305,112 @@ r() { printf -- '- %s | docs/%s' "$1" "$2"; }
   ran 'no record holds "D999"; in the archive:' \
     "docs/archive/patterns-2026-12-29.md:1: ## D999 ${long}" \
     'no record holds "zzz"'
+}
+
+# rep N TEXT -- TEXT N times.
+rep() { local i out=""; for ((i = 0; i < $1; i++)); do out="$out$2"; done; printf '%s' "$out"; }
+# in_archive WORD LINE... -- the lines shown for a word that only the archive holds.
+in_archive() {
+  local w="$1"
+  shift
+  mkdir -p "$D"
+  mf "$w"
+  ran "no record holds \"$w\"; in the archive:" "$@"
+}
+A=docs/archive/decisions-2026-12-29.md
+
+@test "find: an archive match far behind in a long line is visible and its section is named" {
+  indexed decisions
+  raw "$PROJ/$A" '# Top' '## D7 — The heading' '' "$(rep 300 a) needle tail"
+  in_archive needle "$A:4 (## D7 — The heading): …$(rep 39 a) needle tail"
+}
+
+@test "find: an archive match within the first 160 bytes gives the start of the line, one byte further a window" {
+  indexed decisions
+  raw "$PROJ/$A" '## Head' "needle $(rep 200 a)" "$(rep 154 b)needle tail" "$(rep 155 c)needle tail"
+  in_archive needle "$A:2 (## Head): needle $(rep 153 a)" \
+    "$A:3 (## Head): $(rep 154 b)needle" \
+    "$A:4 (## Head): …$(rep 40 c)needle tail"
+}
+
+@test "find: Turkish letters before the archive match do not shift the window" {
+  indexed decisions
+  local unit dot
+  dot="$(printf 'i\314\207')"
+  unit="İı${dot}ş"
+  # 90 letters in 180 bytes: folded the match stands before byte 160, in the line after it
+  raw "$PROJ/$A" "$(rep 90 ş)needle" "$(rep 40 "$unit")xx needle end" "$(rep 40 "$unit")xxİPTAL ${dot}ade"
+  in_archive needle "$A:1: …$(rep 20 ş)needle" \
+    "$A:2: …$(rep 4 "$unit")xx needle end"
+  in_archive iptal "$A:3: …ş$(rep 4 "$unit")xxİPTAL ${dot}ade"
+}
+
+@test "find: the archive line shows D13, not an earlier D137 of the same line" {
+  indexed decisions
+  raw "$PROJ/$A" "D137 $(rep 200 a) D13 here"
+  in_archive D13 "$A:1: …$(rep 39 a) D13 here"
+}
+
+@test "find: the archive cuts are never inside a character" {
+  indexed decisions
+  raw "$PROJ/$A" "## $(rep 76 h)ş tail" "$(rep 100 €)needle$(rep 100 €)"
+  in_archive needle "$A:2 (## $(rep 76 h)): …$(rep 13 €)needle$(rep 38 €)"
+}
+
+@test "find: a long word in the archive is held whole, a longer one from its beginning" {
+  indexed decisions
+  local w150 w170 tr
+  w150="$(rep 150 w)"
+  w170="START$(rep 170 v)"
+  tr="$(rep 150 u)ş"
+  raw "$PROJ/$A" "$(rep 200 a)${w150}bbbb" "$(rep 200 a)${w170}bbbb" "$(rep 200 a)${tr}bbbb"
+  in_archive "$w150" "$A:1: …$(rep 10 a)$w150"
+  in_archive "$w170" "$A:2: …START$(rep 155 v)"
+  # the match ends in a letter of two bytes: the window keeps all of it
+  in_archive "$tr" "$A:3: …$(rep 8 a)$tr"
+}
+
+@test "find: no heading above, a heading line, and the heading of another archive file" {
+  indexed decisions
+  local b=docs/archive/patterns-2026-12-29.md
+  raw "$PROJ/$A" 'needle before any heading' '## Upper heading' '## needle heading' '## Last heading'
+  raw "$PROJ/$b" 'needle in the second file'
+  in_archive needle "$A:3: ## needle heading" \
+    "$A:1: needle before any heading" \
+    "$b:1: needle in the second file"
+}
+
+@test "find: a heading behind a BOM names the section, a line such as #tag does not" {
+  indexed decisions
+  raw "$PROJ/$A" "$(printf '\357\273\277## First')" 'needle here' '## Real' '#tag' 'other here'
+  in_archive needle "$A:2 (## First): needle here"
+  in_archive other "$A:5 (## Real): other here"
+}
+
+@test "find: control characters in the section and the window are blanks, and both are plain data" {
+  indexed decisions
+  raw "$PROJ/$A" "$(printf '## A\tb %%s \\n\r')" "$(rep 200 a)$(printf '\033needle\t%%d\r')"
+  in_archive needle "$A:2 (## A b %s \\n): …$(rep 39 a) needle %d"
+}
+
+@test "find: 700 records and an archive of 1.7 MB answer within 10 seconds" {
+  indexed decisions
+  mkdir -p "$D" "$PROJ/docs/archive"
+  local i n t line
+  for i in $(seq 1 700); do
+    n="$(printf '%03d' "$i")"
+    printf -- '---\ndate: 2026-01-01\ntopic: T\nstatus: valid\n---\n# D%s — about the common word\n\nThe common text.\n' "$i" > "$D/2026-01-01-r$n.md"
+  done
+  line="$(rep 100 'ş text ') needle"
+  for i in $(seq 1 2100); do printf '## Section %s\n%s\n' "$i" "$line"; done > "$PROJ/$A"
+  [ "$(wc -c < "$PROJ/$A")" -gt 1700000 ]
+  t=$SECONDS
+  mf common needle
+  t=$((SECONDS - t))
+  echo "# 700 records and the archive: ${t}s" >&3
+  ends 0
+  [ "$(grep -c "^$A:" "$OUT")" -eq 3 ]
+  [ "$t" -lt 10 ]
 }
 
 @test "find: patterns are searched too, a gone one last on a tie" {
