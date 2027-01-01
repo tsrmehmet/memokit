@@ -290,6 +290,12 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   for s in '/parallel' 'paralel' 'toplu ticket' 'epic'; do printf '%s' "$d" | grep -qF -- "$s" || { echo "missing: $s"; false; }; done
   [ "$(wc -l < "$PAR" | tr -d ' ')" -le 155 ] || { echo "too long: $(wc -l < "$PAR")"; false; }
 }
+@test "parallel: traps and decisions are looked up once per task and named in both briefs" {
+  pin "$PAR" '**Traps and decisions in the brief.**' 'once per task' '`<core>/procedures/records.md` (Reading)' \
+    "The coder's and the reviewer's brief name the records that fit" '`lookup: <words>, none fits`' \
+    "the record's text too when the lane's worktree does not hold the file" 'Both briefs also say: open the named records'
+  pin "$PAR" '**Reviewer brief**' "the user's decisions, the records the coder's brief names"
+}
 @test "parallel: never-list" {
   n="$(grep -nE '^## Never' "$PAR" | cut -d: -f1)"; [ -n "$n" ]
   for re in '^- Proceed on an assumption' '^- Run Tier 2 without the user.s explicit approval' \

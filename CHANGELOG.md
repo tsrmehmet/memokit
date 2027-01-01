@@ -2,6 +2,12 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.21.2 — 2027-01-01
+
+- Parallel runs: when `docs/DECISIONS.md` or `docs/PATTERNS.md` is an index, the orchestrator looks up the traps and decisions once per task, and the coder's and the reviewer's brief name the records that fit, or say that none fits. The agents still search for what they meet on the way.
+- Why: measured in a real project, only 24 of 106 coders and 50 of 157 reviewers looked for traps at all, although their instructions tell them to.
+- `core/` changed, so Codex asks for a new approval of the hooks after this update.
+
 ## 0.21.1 — 2026-12-30
 
 - `mk-find`: when more than 10 records fit, one line follows the list and says how to search again (a rarer word, or neighbouring words in quotes). With 10 records or fewer the output is as before.
