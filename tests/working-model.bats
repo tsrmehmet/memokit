@@ -117,16 +117,29 @@ load helpers
   holds "$(grep -F 'is the base practice' "$MK_REPO/WORKING-MODEL.md")" '(init offers it per project)'
   [ "$(grep -cF 'A new kind of work without a fitting skill: go by `procedures/skills.md` (Search) of the memokit folder; never install a skill unasked or at user level.' "$MK_REPO/core/WORKING-MODEL-CODE.md")" -eq 1 ]
 }
-@test "0.9.2: §2 carries the push-on-wait rule" {
+@test "0.21.4: §2 says only a handoff sends a phone push" {
   sec="$(sed -n '/^## §2/,/^## §3/p' "$MK_REPO/WORKING-MODEL.md")"
-  for s in 'Push on wait' '`PushNotification`' 'status: "proactive"' 'under 200 characters' 'no retry, no mention to the user' 'before its final text' 'write the line `PushNotification unavailable`' 'A Stop check enforces it'; do
-    printf '%s' "$sec" | grep -qF -- "$s" || { echo "missing: $s"; false; }
-  done
+  printf '%s' "$sec" | grep -qF -- '**Phone push:** only a handoff sends one (`PushNotification`), as its procedure says; a question, an approval request or a long turn sends none, because the app notifies the user itself.'
+  run grep -nE 'Push on wait|push-on-wait|pushAfterSeconds|pushOnWait' "$MK_REPO/WORKING-MODEL.md"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+}
+
+@test "0.21.4: every text that lists a brief's content asks for the why and for what counts as done" {
+  grep -qF -- '- A brief holds the goal, why it is needed, what counts as done (a check that passes or fails where there is one), the inputs as paths,' "$MK_REPO/WORKING-MODEL.md"
+  grep -qF -- '- A brief holds the goal, why, what counts as done, the inputs as paths,' "$MK_REPO/core/WORKING-MODEL-CODE.md"
+  grep -qF -- '5. A brief holds the goal, why it is needed, what counts as done (a check, a length, a form or a source per claim),' "$MK_REPO/core/procedures/delegate.md"
+  grep -qF -- '(task text, why it is needed, what counts as done, the user'"'"'s decisions,' "$MK_REPO/core/procedures/code/parallel.md"
+}
+@test "0.21.4: §6 gives the order of a report to the user and leaves the fixed forms" {
+  sec="$(sed -n '/^## §6 Language and reports$/,/^## §7/p' "$MK_REPO/WORKING-MODEL.md")"
+  printf '%s\n' "$sec" | grep -qxF -- 'Reports to the user: the result in the first line; then what was not done or could not be verified, if anything; then short detail; last, in a paragraph of its own, a decision the user must make; fixed forms (the handoff'"'"'s final text with its closing sentence last, the §2 decision question) stay as they are.'
+  sed -n '/^## §1/,/^## §2/p' "$MK_REPO/core/WORKING-MODEL-CODE.md" | grep -qxF -- '- Reports to the user: result first, then what is undone or unverified, short detail, a decision last and alone; fixed forms stay.'
 }
 
 SHORT="$MK_REPO/core/WORKING-MODEL-CODE.md"
-@test "short model: at most 3000 bytes, sections 1 to 4 and 7 to 10 with the headings of the long one" {
-  [ "$(LC_ALL=C wc -c < "$SHORT" | tr -d ' ')" -le 3000 ]
+# 3000 bytes until 0.21.4; raised so the report-order line fits (the 10,000-byte opening limit still holds).
+@test "short model: at most 3200 bytes, sections 1 to 4 and 7 to 10 with the headings of the long one" {
+  [ "$(LC_ALL=C wc -c < "$SHORT" | tr -d ' ')" -le 3200 ]
   [ "$(grep '^## ' "$SHORT")" = "$(grep -E '^## §([1-4]|7|8|9|10) ' "$MK_REPO/WORKING-MODEL.md")" ] || { grep '^## ' "$SHORT"; false; }
 }
 @test "short model: only subagent reports end with temp left" {

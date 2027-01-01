@@ -42,9 +42,6 @@ elif has("parallel") and ((.parallel | type) != "object"
 elif has("review") and ((.review | type) != "object"
     or ((.review.model // "auto") | IN("auto","opus","sonnet") | not)
     or ((.review.validate // "high") | IN("high","always","never") | not)) then err("review")
-elif has("notify") and ((.notify | type) != "object"
-    or ((.notify | has("pushOnWait")) and (.notify.pushOnWait | type != "boolean"))
-    or ((.notify.pushAfterSeconds // 120) | (type != "number") or (. < 0) or (floor != .))) then err("notify")
 elif has("convert") and ((.convert | type) != "object"
     or ((.convert | keys - ["markitdown"]) | length > 0)
     or ((.convert.markitdown // false) | type != "boolean")) then err("convert")
@@ -73,8 +70,6 @@ else
     "MK_PARALLEL_MAX_CODERS=\((.parallel.maxCoders // 3) | floor | tostring | @sh)",
     "MK_PARALLEL_MAX_REVIEWERS=\((.parallel.maxReviewers // 3) | floor | tostring | @sh)",
     "MK_REVIEW_MODEL=\((.review.model // "auto") | @sh)",
-    "MK_NOTIFY_PUSH_ON_WAIT=\(if ((.notify // {}) | (.pushOnWait? == false)) then "0" else "1" end | @sh)",
-    "MK_NOTIFY_PUSH_AFTER=\((.notify.pushAfterSeconds // 120) | floor | tostring | @sh)",
     "MK_CONVERT_MARKITDOWN=\(if (.convert.markitdown // false) then "1" else "0" end | @sh)",
     "MK_CONFIG_WARN=\([keys[] | select(. as $k | known | index($k) | not)] | join(",") | @sh)"
   ] | join("\n")

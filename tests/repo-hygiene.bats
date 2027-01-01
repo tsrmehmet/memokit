@@ -52,10 +52,10 @@ load helpers
 }
 @test "changelog: the entry matches plugin.json version, core manifests agree and are not ahead" {
   v="$(jq -r .version "$MK_REPO/.claude-plugin/plugin.json")"
-  [ "$v" = "0.21.2" ]
-  # core/ changed in 0.21.2
+  [ "$v" = "0.21.4" ]
+  # core/ last changed in 0.21.4
   c="$(jq -r .version "$MK_REPO/core/.codex-plugin/plugin.json")"
-  [ "$c" = "0.21.2" ]
+  [ "$c" = "0.21.4" ]
   [ "$(jq -r .version "$MK_REPO/core/.antigravity-plugin/plugin.json")" = "$c" ]
   [ "$(printf '%s\n%s\n' "$c" "$v" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$c" ]
   sed -n '5,12p' "$MK_REPO/CHANGELOG.md" | grep -qF "## $v "
@@ -65,9 +65,23 @@ load helpers
     printf '%s' "$sec" | grep -qF -- "$w" || { echo "$w"; false; }
   done
 }
-@test "changelog: 0.21.2 heads the file and says what changed and why" {
+@test "changelog: 0.21.4 heads the file and says what changed and why" {
   local sec
-  grep -m 1 '^## ' "$MK_REPO/CHANGELOG.md" | grep -Eq '^## 0\.21\.2 — [0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  grep -m 1 '^## ' "$MK_REPO/CHANGELOG.md" | grep -Eq '^## 0\.21\.4 — [0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  sec="$(awk '/^## 0\.21\.4 /{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  holds "$sec" 'only by a handoff' 'notifies the user itself' '`notify`' 'accepted and ignored' \
+    'what counts as done' 'guesses' 'Reports to the user' 'deep in the text' \
+    '`hooks/` and `core/` changed, so Codex asks for a new approval of the hooks after this update.'
+}
+@test "changelog: 0.21.3 says what changed and why" {
+  local sec
+  grep -Eq '^## 0\.21\.3 — [0-9]{4}-[0-9]{2}-[0-9]{2}$' "$MK_REPO/CHANGELOG.md"
+  sec="$(awk '/^## 0\.21\.3 /{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
+  holds "$sec" 'at most 5 s' '5,120 bytes or 150 lines' '14.5 s'
+  lacks "$sec" '`core/` changed'
+}
+@test "changelog: 0.21.2 says what changed and why" {
+  local sec
   sec="$(awk '/^## 0\.21\.2 /{p=1;next} /^## /{p=0} p' "$MK_REPO/CHANGELOG.md")"
   holds "$sec" 'once per task' 'name the records that fit' '24 of 106 coders' '50 of 157 reviewers' \
     '`core/` changed, so Codex asks for a new approval of the hooks after this update.'

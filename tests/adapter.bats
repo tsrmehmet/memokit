@@ -13,7 +13,7 @@ mk_stub() {
   ln -s "$HOOKS/lib" "$STUB/lib"
   ln -s "$HOOKS/messages" "$STUB/messages"
   local h
-  for h in guard-edit.sh guard-destructive.sh guard-subagent-authority.sh session-start.sh inject-rules.sh check-state-stale.sh check-context-budget.sh check-handoff-close.sh check-push-wait.sh check-subagent-background.sh check-subagent-scratch.sh content-open.sh content-context.sh precompact-handoff.sh; do
+  for h in guard-edit.sh guard-destructive.sh guard-subagent-authority.sh session-start.sh inject-rules.sh check-state-stale.sh check-context-budget.sh check-handoff-close.sh check-subagent-background.sh check-subagent-scratch.sh content-open.sh content-context.sh precompact-handoff.sh; do
     cat > "$STUB/$h" <<'EOF'
 #!/usr/bin/env bash
 d="${0%/*}"; n="${0##*/}"
@@ -305,7 +305,7 @@ DENY='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"
   mk_stub
   local h p
   for p in "$(fx copilot-stop-main)" "$(fx cursor-stop-main)"; do
-    for h in check-context-budget.sh check-handoff-close.sh check-push-wait.sh check-subagent-background.sh check-subagent-scratch.sh; do
+    for h in check-context-budget.sh check-handoff-close.sh check-subagent-background.sh check-subagent-scratch.sh; do
       ad "$h" "$p"
       [ "$rc" -eq 0 ] && [ "$(calls "$h")" = 0 ] || { echo "$h ran"; false; }
     done

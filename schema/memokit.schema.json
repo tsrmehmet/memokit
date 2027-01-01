@@ -86,7 +86,7 @@
         },
         "healthScript": {
           "type": "string",
-          "description": "Repo-relative script run with --fast at session start; not run when it resolves outside the project root or is a symlink."
+          "description": "Repo-relative script run with --fast at session start for at most 5 s, then stopped; not run when it resolves outside the project root or is a symlink."
         }
       }
     },
@@ -165,10 +165,10 @@
     "notify": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Phone push when a turn ends waiting for the user (Stop check).",
+      "description": "Accepted and ignored: only a handoff sends a phone push. Kept so existing configs stay valid.",
       "properties": {
-        "pushOnWait": { "type": "boolean", "default": true, "description": "Block a turn that ends waiting for the user without a PushNotification (once per turn)." },
-        "pushAfterSeconds": { "type": "integer", "minimum": 0, "default": 120, "description": "A turn that ran at least this many seconds counts as waiting even without a question; 0 = only a question in the last paragraph counts." }
+        "pushOnWait": { "type": "boolean", "default": true, "description": "Accepted and ignored." },
+        "pushAfterSeconds": { "type": "integer", "minimum": 0, "default": 120, "description": "Accepted and ignored." }
       }
     },
     "disk": {

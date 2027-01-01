@@ -557,3 +557,40 @@ r_cmd_ts() { jq -nc --arg ts "$(ts "$1")" '{type:"user",timestamp:$ts,origin:{ki
   mark hK; silent
   stop "$TR_SENT" false "[]" hK; silent
 }
+
+@test "marker equal to the handoff-point second counts (boundary)" {
+  e=$(( $(date -u +%s) - 60 ))
+  add r_user "go"
+  jq -nc --argjson e "$e" '{type:"assistant",timestamp:($e | strftime("%Y-%m-%dT%H:%M:%S.123Z")),message:{role:"assistant",content:[{type:"tool_use",id:"t1",name:"Skill",input:{skill:"memokit:handoff"}}]}}' >> "$TR"
+  add r_result
+  mark hB; m="$(sent_marker hB)"; [ -n "$m" ]
+  printf '%s' "$e" > "$m"
+  stop "$TR_SENT" false "[]" hB; silent
+}
+
+@test "mark-push.sh writes an all-digits epoch for the payload's session" {
+  before="$(date -u +%s)"
+  mark sW; silent
+  m="$(sent_marker sW)"; [ -n "$m" ]
+  v="$(cat "$m")"
+  case "$v" in ''|*[!0-9]*) echo "$v"; false ;; esac
+  [ "$v" -ge "$before" ]
+  [ "$v" -le "$(( $(date -u +%s) + 1 ))" ]
+}
+
+@test "mark-push.sh writes nothing when memokit is not active, and never follows a symlink" {
+  mk_project none
+  mark sX; silent
+  [ -z "$(sent_marker sX)" ]
+  mk_project
+  mark sY; m="$(sent_marker sY)"; [ -n "$m" ]
+  rm -f "$m"; ln -s "$BATS_TEST_TMPDIR/elsewhere" "$m"
+  mark sY; silent
+  [ ! -e "$BATS_TEST_TMPDIR/elsewhere" ]
+}
+
+@test "mark-push.sh ignores a subagent's push (payload with agent_id)" {
+  run_hook mark-push.sh "$(jq -nc --arg cwd "$PROJ" '{hook_event_name:"PostToolUse",tool_name:"PushNotification",session_id:"sG",agent_id:"a1",cwd:$cwd}')"
+  silent
+  [ -z "$(sent_marker sG)" ]
+}

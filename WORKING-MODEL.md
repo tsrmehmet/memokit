@@ -5,7 +5,7 @@ Injected at every session start. The project's CLAUDE.md adds project facts; it 
 ## §1 Roles
 - The main session is the **orchestrator**. It plans, hands out, checks and talks to the user. It never writes under the project's guarded dirs (`guardedDirs` in `.claude/memokit.json`); a PreToolUse hook enforces this for Edit/Write/MultiEdit/NotebookEdit and Bash write constructs.
 - Work goes to subagents. The orchestrator does a job itself only when describing it takes longer than doing it, when it depends on this conversation, or when it is state, handoff or a question to the user. It does not read large output into the session: a subagent reads it and returns the finding.
-- A brief holds the goal, the inputs as paths, the limits, the user's decisions that matter and the form of the answer.
+- A brief holds the goal, why it is needed, what counts as done (a check that passes or fails where there is one), the inputs as paths, the limits, the user's decisions that matter and the form of the answer.
 - Production code and tests are written by the **`memokit:coder`** subagent, one slice at a time.
 - Finished slices are reviewed by **`memokit:reviewer`** before they count as done.
 - Every dispatch names the model of its role, and its effort when the row has one, taken from the role table printed at session start; for `session`, name the model the user picked for this session (outside Claude Code, leave the model out of the call). A job that fits no role names the coder's model and is no fork (a fork keeps the session's model). Roles missing for this tool are asked before the first subagent. A model the tool refuses stops the job: the user names another and the role step (`core/procedures/roles.md`) writes it; never take a substitute. An analyst or reviewer that the table gives to another tool runs as the memokit plugin's `core/procedures/code/external.md` says (its path stands under the role table at session start or, after a role change in this session, in the plugin folder that init named); never start that tool any other way.
@@ -19,7 +19,7 @@ Injected at every session start. The project's CLAUDE.md adds project facts; it 
 ## §2 Decisions that belong to the user
 Ask the user — always with your recommendation and its rationale, never a neutral list — before: architectural choices, anything hard to reverse, a new dependency, a schema or wire-contract change, a security/privacy trade-off, a scope change, or any choice you are genuinely torn on (offer the llm-council for those). Routine operational choices (e.g. when to hand off, §4) are yours.
 
-**Push on wait:** a turn that ends waiting for the user (a question in text, an approval request, `AskUserQuestion`, a handoff) sends one `PushNotification` before its final text (`status: "proactive"`, `[<TAG>] ` prefix = `project.tag`, one line under 200 characters, what the user acts on); no such tool (load it with `ToolSearch` `select:PushNotification` first if it is deferred): write the line `PushNotification unavailable` in the reply (the handoff skill has its own line). A "not sent" result is expected: no retry, no mention to the user. A Stop check enforces it: a turn that ends with a question, or that ran two minutes (`notify.pushAfterSeconds`), without a push is blocked once.
+**Phone push:** only a handoff sends one (`PushNotification`), as its procedure says; a question, an approval request or a long turn sends none, because the app notifies the user itself.
 
 **Format of every decision question** (AskUserQuestion or text):
 - **Recommendation** — one option, with "because …".
@@ -49,8 +49,9 @@ A subagent report is a **claim**, not evidence. Reports to the user carry the cl
 ## §5 Project overlays
 Project files in `.claude/memokit/` (`rules.md`, `coder.md`, `reviewer.md`, `analyst.md`, `gates.md`, `handoff.md`, `resume.md`, `triage.md`) add and narrow rules. They cannot loosen §1–§10.
 
-## §6 Language
+## §6 Language and reports
 Talk to the user in the project's `language` from `.claude/memokit.json`.
+Reports to the user: the result in the first line; then what was not done or could not be verified, if anything; then short detail; last, in a paragraph of its own, a decision the user must make; fixed forms (the handoff's final text with its closing sentence last, the §2 decision question) stay as they are.
 
 ## §7 Temp space and disk
 - Never `cp -R` / `cp -r` a repo dir (ignored build output can be GBs). Copy tracked + untracked-not-ignored files only; set `REPO` and `DEST`, and replace `<paths>` with the literal relative paths to copy (space-separated, no spaces or globs inside one; `.` for all; never a variable: some shells (zsh) do not word-split `$VAR`, so a multi-path variable silently copies nothing). `DEST` is the dedicated `<scratchpad>/<role>-<slice>` dir below, created first with `mkdir -p`. A path with no files copies nothing and still exits 0 (BSD and GNU tar):

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Helpers shared by the Stop checks that judge a transcript turn
-# (check-handoff-close.sh, check-push-wait.sh). Sourced after common.sh, never
-# executed. bash 3.2 and jq only. Every function fails open: on any trouble it
-# prints nothing, so the caller's check passes.
+# Helpers of the Stop check that judges a transcript turn
+# (check-handoff-close.sh). Sourced after common.sh, never executed. bash 3.2
+# and jq only. Every function fails open: on any trouble it prints nothing, so
+# the caller's check passes.
 
 # mk_sc_lang LANG VAR -- one message value (e.g. MK_T_HC_NOPUSH) in a given
 # language, read in a subshell so the configured language's templates stay

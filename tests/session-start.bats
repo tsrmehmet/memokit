@@ -982,3 +982,176 @@ assert_path() {
     lacks "$(ctx)" "$old2"
   done
 }
+
+# ---- health script time limit (0.21.3) --------------------------------------
+# mk_health BODY: a project (en) whose health script is BODY; STATE is the fixture's.
+mk_health() {
+  mk_project '{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en","sessionStart":{"healthScript":"scripts/kh.sh"}}'
+  mkdir -p "$PROJ/scripts"; printf '#!/bin/sh\n%s\n' "$1" > "$PROJ/scripts/kh.sh"; chmod +x "$PROJ/scripts/kh.sh"
+}
+# gone PID: not there any more (a moment for init to collect it).
+gone() {
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    kill -0 "$1" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  return 1
+}
+timed_out_text() {
+  ctx | grep -qF 'Health script scripts/kh.sh did not finish in 5 s and was stopped'
+  ctx | grep -qF 'bash scripts/kh.sh --full'
+}
+
+@test "health limit: a script that sleeps is stopped and the opening is complete" {
+  mk_health 'exec sleep 60 3>&-'
+  t0=$SECONDS; run_hook session-start.sh '{}'; took=$((SECONDS - t0))
+  echo "took ${took}s"
+  [ "$status" -eq 0 ]; [ "$took" -lt 12 ]
+  ctx | grep -qF '[D — session start]'
+  ctx | grep -qF 'Sıradaki adım: demo'
+  ctx | grep -qF '/memokit:resume'
+  timed_out_text
+  # no job message of the shell in the output
+  printf '%s' "$output" | jq -e . >/dev/null
+  run find "$TMPDIR" -name 'memokit-health.*'; [ -z "$output" ]
+}
+@test "health limit: output from before the limit is shown" {
+  mk_health 'echo PART-ONE; sleep 60 3>&-'
+  t0=$SECONDS; run_hook session-start.sh '{}'; [ $((SECONDS - t0)) -lt 12 ]
+  ctx | grep -qF '[knowledge-health] PART-ONE'
+  timed_out_text
+}
+@test "health limit: TERM ignored, the script and its child are gone all the same" {
+  mk_health 'trap "" TERM; echo $$ > self.pid; sleep 60 3>&- & echo $! > child.pid; wait'
+  t0=$SECONDS; run_hook session-start.sh '{}'; took=$((SECONDS - t0))
+  echo "took ${took}s"
+  [ "$status" -eq 0 ]; [ "$took" -lt 12 ]
+  timed_out_text
+  gone "$(cat "$PROJ/self.pid")"
+  gone "$(cat "$PROJ/child.pid")"
+}
+@test "health limit: a background child of a finished script is not waited for and not killed" {
+  mk_health 'sleep 30 3>&- & echo $! > child.pid; echo HEALTH-OK'
+  t0=$SECONDS; run_hook session-start.sh '{}'; took=$((SECONDS - t0))
+  echo "took ${took}s"
+  [ "$status" -eq 0 ]; [ "$took" -lt 4 ]
+  ctx | grep -qF '[knowledge-health] HEALTH-OK'
+  lacks "$(ctx)" 'did not finish'
+  child="$(cat "$PROJ/child.pid")"
+  kill -0 "$child"
+  kill "$child"
+}
+@test "health limit: a child that keeps writing does not hold the opening" {
+  # 5 MB at once (more than jq takes as an argument), then a line every 0.1 s
+  # for 20 s: bounded, and a read without a byte cap loses the opening.
+  mk_health '( yes HEALTH-NOISE | head -c 5000000; i=0; while [ $i -lt 200 ]; do echo HEALTH-NOISE; sleep 0.1; i=$((i+1)); done ) 3>&- & echo $! > child.pid; sleep 1; echo started'
+  t0=$SECONDS; run_hook session-start.sh '{}'; took=$((SECONDS - t0))
+  child="$(cat "$PROJ/child.pid")"; kill "$child" 2>/dev/null || true
+  echo "took ${took}s"
+  [ "$status" -eq 0 ]; [ "$took" -lt 12 ]
+  ctx | grep -qF 'Sıradaki adım: demo'
+  ctx | grep -qF '(output cut at 65536 bytes)'
+}
+@test "health limit: a fast script reads as before" {
+  mk_health 'echo HEALTH-OK'
+  run_hook session-start.sh '{}'
+  ctx | grep -qx '\[knowledge-health\] HEALTH-OK'
+  lacks "$(ctx)" 'did not finish'
+  run find "$TMPDIR" -name 'memokit-health.*'; [ -z "$output" ]
+}
+@test "health limit: control characters before a hang still yield valid json" {
+  mk_health 'printf "a\033b\001c\n"; sleep 60 3>&-'
+  run_hook session-start.sh '{}'
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | jq -e . >/dev/null
+  timed_out_text
+}
+@test "health limit: no place for a temp file, the opening still comes with the skipped text" {
+  mk_health 'echo HEALTH-OK'
+  shim="$(mktemp -d "${MK_FIXTMP}/shim.XXXXXX")"
+  printf '#!/bin/sh\ncase "$*" in *memokit-health*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v mktemp)" > "$shim/mktemp"
+  chmod +x "$shim/mktemp"
+  PATH="$shim:$PATH" run_hook session-start.sh '{}'
+  [ "$status" -eq 0 ]
+  ctx | grep -qF 'Sıradaki adım: demo'
+  ctx | grep -qF 'Health script not configured or not found -- skipped.'
+}
+@test "health limit: cut output is named, whether the script hung or finished" {
+  mk_health 'i=0; while [ $i -lt 60 ]; do echo 123456789012345678901234567890123456789; i=$((i+1)); done; exec sleep 60 3>&-'
+  run_hook session-start.sh '{}'
+  ctx | grep -qF '(output cut at 2000 bytes)'
+  timed_out_text
+  mk_health 'yes 123456789012345678901234567890123456789 | head -c 73000'
+  run_hook session-start.sh '{}'
+  ctx | grep -qF '(output cut at 65536 bytes)'
+  ctx | grep -qF 'Sıradaki adım: demo'
+  lacks "$(ctx)" 'did not finish'
+  mk_health 'echo HEALTH-OK'
+  run_hook session-start.sh '{}'
+  lacks "$(ctx)" 'output cut'
+}
+@test "health limit: TERM to the hook stops the script and removes the temp file" {
+  mk_health 'echo $$ > self.pid; exec sleep 60 3>&-'
+  printf '{}' > "$PROJ/payload"
+  "$MK_BASH" "$HOOKS/session-start.sh" < "$PROJ/payload" > "$PROJ/hook.out" 2>&1 3>&- &
+  hook=$!
+  i=0; while [ ! -s "$PROJ/self.pid" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  script="$(cat "$PROJ/self.pid")"
+  sleep 1
+  kill -TERM "$hook"
+  rc=0; wait "$hook" || rc=$?
+  alive=0; gone "$script" || alive=1
+  kill "$script" 2>/dev/null || true
+  echo "hook rc=$rc script alive=$alive"
+  [ "$alive" -eq 0 ]
+  [ "$rc" -eq 0 ]
+  run find "$TMPDIR" -name 'memokit-health.*'; [ -z "$output" ]
+}
+
+# ---- STATE ceiling (0.21.3) ---------------------------------------------------
+# state_of LINES BYTES: docs/STATE.md with exactly that many lines and bytes.
+state_of() {
+  { i=1; while [ "$i" -lt "$1" ]; do echo; i=$((i + 1)); done; printf '%*s\n' $(($2 - $1)) '' | tr ' ' x; } > "$PROJ/docs/STATE.md"
+  [ "$(wc -l < "$PROJ/docs/STATE.md")" -eq "$1" ]
+  [ "$(wc -c < "$PROJ/docs/STATE.md")" -eq "$2" ]
+}
+en_cfg='{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en"}'
+
+@test "state ceiling: at 5120 bytes and 150 lines there is no size line" {
+  mk_project "$en_cfg"; state_of 150 5120
+  run_hook session-start.sh '{}'
+  lacks "$(ctx)" 'over its ceiling'
+}
+@test "state ceiling: one byte over, or one line over, is named with both numbers" {
+  mk_project "$en_cfg"; state_of 150 5121
+  run_hook session-start.sh '{}'
+  ctx | grep -qF 'docs/STATE.md is over its ceiling: 150 lines / 5121 bytes (ceiling 150 / 5120); the next handoff moves the older text to docs/HISTORY.md'
+  state_of 151 400
+  run_hook session-start.sh '{}'
+  ctx | grep -qF 'over its ceiling: 151 lines / 400 bytes'
+  [ "$(ctx | grep -c 'over its ceiling')" -eq 1 ]
+  # lines as the handoff counts them (wc -l): an unterminated last line is not one
+  { i=0; while [ "$i" -lt 150 ]; do echo; i=$((i + 1)); done; printf x; } > "$PROJ/docs/STATE.md"
+  run_hook session-start.sh '{}'
+  lacks "$(ctx)" 'over its ceiling'
+}
+@test "state ceiling: named with a health script, in Turkish and with an invalid config" {
+  mk_health 'echo HEALTH-OK'; state_of 151 400
+  run_hook session-start.sh '{}'
+  ctx | grep -qF 'over its ceiling: 151 lines / 400 bytes'
+  mk_project; state_of 151 400
+  run_hook session-start.sh '{}'
+  ctx | grep -qF 'docs/STATE.md tavanını aşıyor: 151 satır / 400 bayt (tavan 150 / 5120)'
+  mk_project '{"version":1,"project":{"name":"D","tag":"DMO"},"language":"en","guardedDirs":[".."]}'; state_of 151 400
+  run_hook session-start.sh '{}'
+  ctx | grep -qF 'over its ceiling: 151 lines / 400 bytes'
+}
+@test "state ceiling: a missing or a linked STATE gets no size line" {
+  mk_project "$en_cfg"; rm "$PROJ/docs/STATE.md"
+  run_hook session-start.sh '{}'
+  [ "$status" -eq 0 ]; lacks "$(ctx)" 'over its ceiling'
+  state_of 151 400; mv "$PROJ/docs/STATE.md" "$PROJ/docs/big.md"; ln -s big.md "$PROJ/docs/STATE.md"
+  run_hook session-start.sh '{}'
+  lacks "$(ctx)" 'over its ceiling'
+}

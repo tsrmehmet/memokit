@@ -12,8 +12,9 @@ next to this file. Talk to the user in the project's language. `<root>` is the p
 3. Do not read large output into the session: a worker reads it and returns the finding.
 4. Run jobs in parallel when they share no output and neither needs the other's result: at most three at once.
    Decide yourself and say so in one line.
-5. A brief holds the goal, the inputs as paths, the output folder, the limits, the user's decisions that matter and
-   the form of the answer. A worker returns a short summary and paths, never the whole material.
+5. A brief holds the goal, why it is needed, what counts as done (a check, a length, a form or a source per claim),
+   the inputs as paths, the output folder, the limits, the user's decisions that matter and the form of the answer.
+   A worker returns a short summary and paths, never the whole material.
    Every brief tells the worker: do this job yourself, start no subagents.
 6. Each job has its own job folder, `<root>/.memokit/work/<date>-<job>/`. The worker writes only there.
    One exception, for your own subagents only: a project script that writes to fixed paths. The brief names those

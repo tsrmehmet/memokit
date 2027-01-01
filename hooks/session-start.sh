@@ -14,7 +14,7 @@
 # memokit ever running its own setup unprompted.
 #
 # MUST NEVER BLOCK THE SESSION: every branch below ends in `exit 0`. A
-# missing health script, an invalid config or a
+# missing or hanging health script, an invalid config or a
 # jq failure all degrade to a smaller (or absent) additionalContext, never
 # to a nonzero exit or a hung hook.
 set -u
@@ -123,14 +123,24 @@ if [ "${CLAUDE_CODE_CHILD_SESSION:-0}" != 1 ] &&
   fi
 fi
 
+nl=$'\n'
+
 # A project from someone else could point the file (or docs/) at a private
 # one: a link is not read into the opening.
 if [ -L "$MK_ROOT/docs" ] || [ -L "$MK_ROOT/docs/STATE.md" ]; then
   STATE="$(mk_msg SS_STATE_LINK)"
 else
   STATE="$(cat "$MK_ROOT/docs/STATE.md" 2>/dev/null || mk_msg SS_STATE_UNREADABLE)"
+  # Over its ceiling (150 lines, 5120 bytes): one line says so; nothing is cut.
+  if [ -f "$MK_ROOT/docs/STATE.md" ] && [ -r "$MK_ROOT/docs/STATE.md" ]; then
+    # lines as the handoff rule counts them (wc -l)
+    state_lines="$(wc -l < "$MK_ROOT/docs/STATE.md" 2>/dev/null | tr -d ' ')"
+    state_bytes="$(wc -c < "$MK_ROOT/docs/STATE.md" 2>/dev/null | tr -d ' ')"
+    if [ "${state_lines:-0}" -gt 150 ] || [ "${state_bytes:-0}" -gt 5120 ]; then
+      STATE="${STATE}${nl}${nl}$(mk_msg SS_STATE_SIZE "${state_lines:-0}" "${state_bytes:-0}")"
+    fi
+  fi
 fi
-nl=$'\n'
 
 # The tool of this session (the adapter sets MK_TOOL); any other value counts
 # as Claude Code, or a role section would be missing without a word. The other
@@ -175,13 +185,68 @@ fi
 # note (and is recorded as a missing file, see MISSING_LIST below) instead
 # of a raw "No such file or directory" stderr line masquerading as a health
 # result. A script outside the project root (mk_path_inside_root) is not run.
+# It gets 5 s, in a process group of its own, so that a slow one cannot use up
+# the hook's 15 s and cost the session its STATE. At the limit the whole group
+# gets TERM, and KILL 1 s later. The output goes through a file: a process the
+# script leaves behind would hold a pipe open. Such a process of a script that
+# ended in time is not waited for and not stopped.
+# _ss_health_stop PGID
+_ss_health_stop() {
+  local i
+  kill -TERM -- "-$1" 2>/dev/null || return 0
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    kill -0 -- "-$1" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  kill -KILL -- "-$1" 2>/dev/null
+  return 0
+}
+# _ss_health_run -- sets HEALTH; status 1 when there is no temp file (nothing ran).
+_ss_health_run() {
+  local out pid="" i=0 t0 stopped=0 cap=65536 size
+  out="$(mktemp "${TMPDIR:-/tmp}/memokit-health.XXXXXX" 2>/dev/null)" || return 1
+  # The group does not die with the hook: a signal to the hook stops it too.
+  trap '[ -n "$pid" ] && _ss_health_stop "$pid"; rm -f "$out"; exit 0' HUP INT TERM
+  set -m
+  ( cd "$MK_ROOT" && MEMOKIT_KH_SMOKE=0 exec bash "$MK_HEALTH_SCRIPT" --fast ) </dev/null >"$out" 2>&1 &
+  pid=$!
+  set +m
+  t0=$SECONDS
+  # Polled, not a watchdog process: nothing of ours is left to clean up.
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$i" -ge 50 ] || [ $((SECONDS - t0)) -gt 5 ]; then
+      stopped=1
+      _ss_health_stop "$pid"
+      break
+    fi
+    sleep 0.1
+    i=$((i + 1))
+  done
+  wait "$pid" 2>/dev/null
+  # Byte caps: a process left behind may still be writing, and a stopped script
+  # may have printed more than the opening can hold.
+  [ "$stopped" -eq 0 ] || cap=2000
+  HEALTH="$(head -c "$cap" "$out")"
+  size="$(wc -c < "$out" | tr -d ' ')"
+  if [ "${size:-0}" -gt "$cap" ]; then
+    HEALTH="${HEALTH}${nl}$(mk_msg SS_HEALTH_CUT "$cap")"
+  fi
+  if [ "$stopped" -eq 1 ]; then
+    HEALTH="${HEALTH}${HEALTH:+$nl}$(mk_msg SS_HEALTH_TIMEOUT "$MK_HEALTH_SCRIPT" "$MK_HEALTH_SCRIPT")"
+  fi
+  rm -f "$out"
+  trap - HUP INT TERM
+  return 0
+}
+
 HEALTH=""
 MISSING_LIST=""
 if [ -n "$MK_HEALTH_SCRIPT" ]; then
   if [ -x "$MK_ROOT/$MK_HEALTH_SCRIPT" ] && ! mk_path_inside_root "$MK_HEALTH_SCRIPT"; then
     HEALTH="$(mk_msg SS_HEALTH_OUTSIDE "$MK_HEALTH_SCRIPT")"
   elif [ -x "$MK_ROOT/$MK_HEALTH_SCRIPT" ]; then
-    HEALTH="$(if cd "$MK_ROOT"; then MEMOKIT_KH_SMOKE=0 bash "$MK_HEALTH_SCRIPT" --fast 2>&1 || true; fi)"
+    # stderr off: the shell's own job messages (the script's goes to the file)
+    _ss_health_run 2>/dev/null || HEALTH="$(mk_msg SS_HEALTH_SKIPPED)"
   else
     HEALTH="$(mk_msg SS_HEALTH_SKIPPED)"
     MISSING_LIST="$MK_HEALTH_SCRIPT"

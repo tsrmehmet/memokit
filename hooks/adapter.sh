@@ -164,7 +164,7 @@ fi
 
 # These read Claude Code's transcript or temp tree and cannot run elsewhere.
 case "$hook" in
-  check-context-budget.sh|check-handoff-close.sh|check-push-wait.sh|check-subagent-background.sh|check-subagent-scratch.sh) exit 0 ;;
+  check-context-budget.sh|check-handoff-close.sh|check-subagent-background.sh|check-subagent-scratch.sh) exit 0 ;;
 esac
 
 # First line: "sub:EVENT" or "main:EVENT"; second: the translated payload. A

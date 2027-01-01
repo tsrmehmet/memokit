@@ -113,7 +113,7 @@ open_cli() {
 
 @test "content project: every 0.12.0 hook prints nothing" {
   mk_content_project
-  for h in session-start.sh guard-edit.sh guard-subagent-authority.sh guard-destructive.sh inject-rules.sh check-state-stale.sh check-handoff-close.sh check-push-wait.sh check-context-budget.sh check-subagent-background.sh check-subagent-scratch.sh precompact-handoff.sh check-disk.sh check-background-never-exits.sh convert-read.sh mark-push.sh; do
+  for h in session-start.sh guard-edit.sh guard-subagent-authority.sh guard-destructive.sh inject-rules.sh check-state-stale.sh check-handoff-close.sh check-context-budget.sh check-subagent-background.sh check-subagent-scratch.sh precompact-handoff.sh check-disk.sh check-background-never-exits.sh convert-read.sh mark-push.sh; do
     silent "$h" "$(write_payload "$PROJ/notes.md" a1)"
     silent "$h" "$(start_payload "$PROJ")"
   done
@@ -203,12 +203,18 @@ open_cli() {
     sed -n '/^## §1 /,/^## §2 /p' "$MK_REPO/WORKING-MODEL.md" | sed '$d'
     sed -n '/^## §2 /,$p' "$old/WORKING-MODEL.md"; } > "$old/wm.new"
   mv "$old/wm.new" "$old/WORKING-MODEL.md"
-  # 0.20.0: two lines added to §4 and one changed in §8. They are written out
-  # here: the old hooks get exactly these, so today's file must say the same.
+  # 0.20.0: two lines added to §4 and one changed in §8. 0.21.4: one line
+  # changed in §2, the §6 heading and one line added under it. They are written
+  # out here: the old hooks get exactly these, so today's file must say the same.
   A='- Decisions and traps are written and read as memokit'\''s `core/procedures/records.md` says; `mk-find <word> …` looks one up.' \
     B='- Work put off in a design, a plan or a decision gets its `docs/BACKLOG.md` row in the same commit.' \
     C='- The project'\''s `docs/PATTERNS.md` wins over all of this; when it is an index, run `mk-find <word> …` and open only the files that fit.' \
+    D='**Phone push:** only a handoff sends one (`PushNotification`), as its procedure says; a question, an approval request or a long turn sends none, because the app notifies the user itself.' \
+    E='Reports to the user: the result in the first line; then what was not done or could not be verified, if anything; then short detail; last, in a paragraph of its own, a decision the user must make; fixed forms (the handoff'\''s final text with its closing sentence last, the §2 decision question) stay as they are.' \
     LC_ALL=C awk 'index($0, "- The project'\''s `docs/PATTERNS.md` wins") == 1 { print ENVIRON["C"]; next }
+      index($0, "**Push on wait:**") == 1 { print ENVIRON["D"]; next }
+      $0 == "## §6 Language" { print $0 " and reports"; next }
+      index($0, "Talk to the user in the project") == 1 { print; print ENVIRON["E"]; next }
       { print }
       index($0, "- `docs/STATE.md` is the single source") == 1 { print ENVIRON["A"]; print ENVIRON["B"] }' \
     "$old/WORKING-MODEL.md" > "$old/wm.new"

@@ -2,6 +2,21 @@
 
 Every change to `hooks/`, `skills/`, `agents/`, `core/` or `WORKING-MODEL.md` bumps `version` in `.claude-plugin/plugin.json` and adds an entry here (a pinned version means `/plugin update` delivers nothing otherwise).
 
+## 0.21.4 — 2027-01-01
+
+- A phone push (`PushNotification`) is sent only by a handoff. A question, an approval request or a long turn sends none: the "push on wait" rule of `WORKING-MODEL.md` §2 and its Stop check (`check-push-wait.sh`) are removed, and a parallel run no longer pushes before a decision question. The handoff push and its check are as before.
+- Why: the app notifies the user itself when it needs them, so the agent's push was a second notification.
+- The config key `notify` (`pushOnWait`, `pushAfterSeconds`) is accepted and ignored, so existing configs stay valid.
+- A brief now also says why the job is needed and what counts as done. Why: with goal and limits alone a subagent guesses at every small choice.
+- Reports to the user in code projects have one order: the result, then what was not done or not verified, short detail, and last the decision the user has to make. Why: a failed or unchecked step could sit deep in the text.
+- `hooks/` and `core/` changed, so Codex asks for a new approval of the hooks after this update.
+
+## 0.21.3 — 2027-01-01
+
+- The health script (`sessionStart.healthScript`) gets at most 5 s at the session opening. At the limit it and every process of its group are stopped (TERM, then KILL 1 s later), what it had printed (first 2,000 bytes) stays in the opening, and a line says to run it by hand with `--full`. Its output goes through a temp file, so a process it leaves behind does not hold the opening; of a finished script at most 65,536 bytes are read. Where output is cut, a line says so.
+- A `docs/STATE.md` over 5,120 bytes or 150 lines gets one line at the opening with both numbers, with or without a health script. Nothing is cut or blocked.
+- Why: measured in a real project, the health script took 14.5 s of the hook's 15 s, and one session opened without STATE, the role table and every warning.
+
 ## 0.21.2 — 2027-01-01
 
 - Parallel runs: when `docs/DECISIONS.md` or `docs/PATTERNS.md` is an index, the orchestrator looks up the traps and decisions once per task, and the coder's and the reviewer's brief name the records that fit, or say that none fits. The agents still search for what they meet on the way.

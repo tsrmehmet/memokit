@@ -190,26 +190,12 @@ lib() { "$MK_BASH" -c ". '$HOOKS/lib/common.sh'; $1"; }
   [ "$output" = "[]" ]
 }
 
-@test "notify defaults when absent" {
-  mk_project '{"version":1,"project":{"name":"Demo","tag":"DMO"}}'
-  run lib 'mk_resolve_root "{}"; mk_load_config; printf "%s|%s" "$MK_NOTIFY_PUSH_ON_WAIT" "$MK_NOTIFY_PUSH_AFTER"'
-  [ "$output" = "1|120" ]
-}
-
-@test "notify values are read" {
-  mk_project '{"version":1,"project":{"name":"D","tag":"DMO"},"notify":{"pushOnWait":false,"pushAfterSeconds":0}}'
-  run lib 'mk_resolve_root "{}"; mk_load_config; printf "%s|%s|[%s]" "$MK_NOTIFY_PUSH_ON_WAIT" "$MK_NOTIFY_PUSH_AFTER" "$MK_CONFIG_WARN"'
-  [ "$output" = "0|0|[]" ]
-  mk_project '{"version":1,"project":{"name":"D","tag":"DMO"},"notify":{"pushOnWait":true,"pushAfterSeconds":45}}'
-  run lib 'mk_resolve_root "{}"; mk_load_config; printf "%s|%s" "$MK_NOTIFY_PUSH_ON_WAIT" "$MK_NOTIFY_PUSH_AFTER"'
-  [ "$output" = "1|45" ]
-}
-
-@test "notify invalid values are rejected" {
-  for v in '{"pushOnWait":"yes"}' '{"pushOnWait":null}' '{"pushOnWait":1}' '{"pushAfterSeconds":-1}' '{"pushAfterSeconds":1.5}' '{"pushAfterSeconds":"60"}' '"x"' '[]'; do
+@test "notify is accepted and ignored, whatever its value" {
+  for v in '{}' '{"pushOnWait":false,"pushAfterSeconds":0}' '{"pushOnWait":true,"pushAfterSeconds":45}' \
+    '{"pushOnWait":"yes"}' '{"pushOnWait":null}' '{"pushAfterSeconds":-1}' '{"pushAfterSeconds":"60"}' '"x"' '[]' 'null'; do
     mk_project "{\"version\":1,\"project\":{\"name\":\"D\",\"tag\":\"DMO\"},\"notify\":$v}"
-    run lib 'mk_resolve_root "{}"; mk_load_config; echo "$MK_CONFIG_ERR"'
-    [ "$output" = "notify" ] || { echo "accepted: $v -> $output"; false; }
+    run lib 'mk_resolve_root "{}"; mk_load_config; printf "[%s][%s][%s]" "$MK_CONFIG_ERR" "$MK_CONFIG_WARN" "${MK_NOTIFY_PUSH_ON_WAIT-}${MK_NOTIFY_PUSH_AFTER-}"'
+    [ "$status" -eq 0 ] && [ "$output" = "[][][]" ] || { echo "$v -> $status $output"; false; }
   done
 }
 

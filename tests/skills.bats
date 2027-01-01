@@ -313,9 +313,11 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   [[ "$(tool_cell 'ask the user' 3)" == *'`AskUserQuestion`'* ]] || false
   has_all "$PAR" '**ask the user**' 'at most 4 questions' 'WORKING-MODEL.md §2' 'does not start' \
     'NEEDS_DECISION' 'only that lane' 'one question at a time' 'other lanes keep running' \
-    '**load a deferred tool** for **send a follow-up**, **notify the phone** and **wait for a background job**' 'project `language`' \
+    '**load a deferred tool** for **send a follow-up** and **wait for a background job**' 'project `language`' \
     'process every pending event' 'then ask'
-  [[ "$(tool_cell 'load a deferred tool' 3)" == *'select:SendMessage,PushNotification,Monitor'* ]] || false
+  [[ "$(tool_cell 'load a deferred tool' 3)" == *'select:SendMessage,Monitor'* ]] || false
+  lacks "$(cat "$PAR")" 'notify the phone'
+  lacks "$(cat "$PAR")" 'send the push'
 }
 @test "parallel: Tier 2 only after the explicit question; gates.md precondition" {
   has_all "$PAR" 'Tier-2 gates next, or more work first?' '.claude/memokit/gates.md' 'Tier-1 command' \
@@ -1026,7 +1028,7 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   grep -qF 'root `AGENTS.md`: "kept in place: unfilled template (not imported)"' "$f"
   grep -qF 'if `remove` refuses with exit 4, say so and leave the file' "$f"
 }
-@test "0.9.2: handoff step 11 names the no-tool line, step 10 ends on the closing sentence, push sites follow §2" {
+@test "0.9.2: handoff step 11 names the no-tool line, step 10 ends on the closing sentence, a not-sent push is left alone" {
   f="$HAN"
   s11="$(sed -n '/^11\. \*\*Notify/,/^## Don/p' "$f")"; s10="$(sed -n '/^10\. \*\*VERIFY/,/^11\. /p' "$f")"; s1="$(sed -n '/^1\. \*\*Live/,/^2\. /p' "$f")"
   printf '%s' "$s11" | grep -qF 'Without such a tool: write the line of that row in the project language instead, before the final text' || { echo notool; false; }
@@ -1038,9 +1040,9 @@ has_all() { local f="$1" s; shift; for s in "$@"; do grep -qF -- "$s" "$f" || { 
   printf '%s' "$s10" | grep -qF 'do step 11 first (the push, or the no-tool line), then write the final text' || { echo order; false; }
   printf '%s' "$s10" | grep -qF 'Handoff TAMAMLANAMADI: <what failed>' || { echo failtr; false; }
   printf '%s' "$s10" | grep -qF 'Handoff NOT complete: <what failed>' || { echo failen; false; }
-  printf '%s' "$s1" | grep -qF 'WORKING-MODEL.md §2' || { echo s1; false; }
+  if printf '%s' "$s1" | grep -qF 'WORKING-MODEL.md §2'; then echo s1; false; fi
   if printf '%s' "$s1" | grep -qF 'may be away'; then echo away1; false; fi
-  has_all "$PAR" 'send the push of WORKING-MODEL.md §2'
+  if grep -qF 'send the push' "$PAR"; then echo push5; false; fi
   if grep -qF 'may be away' "$PAR"; then echo away5; false; fi
 }
 
@@ -1456,7 +1458,8 @@ pin() {
 
 @test "handoff: pointers the short model lacks are named as Claude Code's" {
   pin "$HAN" 'A background shell that ends by itself' '(`nohup`; Claude Code: WORKING-MODEL.md §7)'
-  pin "$HAN" 'An agent still unfinished' '(Claude Code: the push-on-wait rule of WORKING-MODEL.md §2 applies)'
+  pin "$HAN" 'An agent still unfinished' 'ask the user and keep waiting'
+  lacks "$(cat "$HAN")" 'push-on-wait'
 }
 @test "tools.md: the Claude Code dispatch names the row's effort" {
   c="$(tool_cell 'dispatch a subagent' 3)"
